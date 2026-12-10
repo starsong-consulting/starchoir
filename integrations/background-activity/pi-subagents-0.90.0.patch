@@ -1,0 +1,14 @@
+--- a/bundle/chunk-4DA22WRU.js
++++ b/bundle/chunk-4DA22WRU.js
+@@ -9348,6 +9348,11 @@
+     fleetStatus?.refresh();
+   };
+   const eventUnsubscribes = [
++    pi.events.on("starchoir:background-snapshot:v1", request => {
++      if (!request?.sessionId || request.sessionId !== state.supervisorOwnerSessionId || !state.currentSessionId) return;
++      request.asyncRuns = [...state.asyncJobs.values()].filter(job => job.sessionId === state.currentSessionId && (job.status === "queued" || job.status === "running")).length;
++      request.subscriptions = [...state.waitSubscriptions.values()].filter(record => record.sessionId === state.currentSessionId).length;
++    }),
+     registerRuntimeAgentEventListener(pi),
+     registerInspectorEventListener(pi),
+     pi.events.on(SUBAGENT_ASYNC_STARTED_EVENT, asyncStartedHandler),

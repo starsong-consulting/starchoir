@@ -1,0 +1,3 @@
+Blender Web Viewer, MIT license, commit 90b370251056cd3931686a4f58b1d9817dc13c8c.
+https://github.com/AliNasserDev/blender-web-viewer
+Adapted from js.blend and @threepipe/plugin-blend-importer. See included licenses.

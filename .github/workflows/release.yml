@@ -1,0 +1,38 @@
+name: Release
+
+# Publishes each public package whose version is not yet on npm. Push a tag such as v0.2.0 after bumping versions.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          toolkit-token: ${{ secrets.TOOLKIT_TOKEN }}
+      - run: npm install -g npm@latest
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run check:package
+      - name: Publish with provenance
+        env:
+          # Empty when the packages use npm trusted publishing instead of a token.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          npm config set registry https://registry.npmjs.org/
+          for workspace in apps/coordinator packages/pi-extension packages/openclaw-extension; do
+            name=$(node -p "require('./$workspace/package.json').name")
+            version=$(node -p "require('./$workspace/package.json').version")
+            if npm view "$name@$version" version >/dev/null 2>&1; then echo "$name@$version is already published"; continue; fi
+            npm publish --workspace "$workspace" --provenance --access public
+          done

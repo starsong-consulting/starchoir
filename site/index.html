@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starchoir: one page for every coding agent session on your machines</title>
+<meta name="description" content="Starchoir is a self-hosted dashboard for the coding agent sessions on your own machines. Pi, Claude Code, Codex, Gemini CLI and Antigravity report to one page; answer, steer and hand off from a desk or a phone.">
+<meta name="theme-color" content="#f5f5f7">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="canonical" href="https://starchoir.com/">
+<meta property="og:url" content="https://starchoir.com/">
+<meta property="og:title" content="Starchoir">
+<meta property="og:description" content="One page for every coding agent session on your machines.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://starchoir.com/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/funnel-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <a class="brand" href="#"><img src="icon.svg" alt="" width="30" height="30">Starchoir</a>
+  <nav aria-label="Site">
+    <a href="#install">Install</a>
+    <a href="https://github.com/starsong-consulting/starchoir#documentation">Docs</a>
+    <a href="https://github.com/starsong-consulting/starchoir/blob/main/docs/threat-model.md">Threat model</a>
+    <a href="https://github.com/starsong-consulting/starchoir">GitHub</a>
+  </nav>
+</header>
+
+<main>
+
+<section class="hero grid">
+  <h1>Seven agents are running. Two are waiting for you.</h1>
+  <p class="lede">Starchoir is a self-hosted dashboard for the coding agent sessions on your own machines. Pi, Claude Code, Codex, Gemini CLI and Antigravity report to one page, and you answer, steer or hand off from a desk or a phone.</p>
+  <div class="act">
+    <code>npm install -g @starsong/starchoir</code>
+    <a href="#install">Read the setup steps</a>
+  </div>
+</section>
+
+<figure class="figure-score">
+<!-- figure:score -->
+<svg viewBox="0 0 1200 402" class="score" role="img" aria-label="A working day of seven agent sessions drawn as staves. Thick lines show when each session worked, circles show when it waited for an answer, and vertical lines show when you answered.">
+<text x="356.0" y="22" class="hour">09:00</text>
+<text x="458.0" y="22" class="hour">10:00</text>
+<text x="560.0" y="22" class="hour">11:00</text>
+<text x="662.0" y="22" class="hour">12:00</text>
+<text x="764.0" y="22" class="hour">13:00</text>
+<text x="866.0" y="22" class="hour">14:00</text>
+<text x="1172.0" y="22" class="hour">17:00</text>
+<line x1="531.4" x2="531.4" y1="34" y2="348" class="bar"/>
+<line x1="653.8" x2="653.8" y1="34" y2="348" class="bar"/>
+<line x1="715.0" x2="715.0" y1="34" y2="348" class="bar"/>
+<line x1="1029.2" x2="1029.2" y1="10" y2="348" class="now"/>
+<text x="1037.2" y="22" class="nowlabel">now</text>
+<text x="0" y="49" class="name">Migrate billing to the new API</text>
+<text x="0" y="66" class="meta">Claude Code, workstation</text>
+<line x1="356" x2="1172" y1="50" y2="50" class="staff"/>
+<line x1="376.4" x2="519.2" y1="50" y2="50" class="work"/>
+<line x1="560.0" x2="753.8" y1="50" y2="50" class="work"/>
+<line x1="804.8" x2="1019.0" y1="50" y2="50" class="work"/>
+<circle cx="529.4" cy="50" r="6.5" class="wait"/>
+<circle cx="1024.1" cy="50" r="6.5" class="wait open"/>
+<text x="0" y="95" class="name">Firmware log parser</text>
+<text x="0" y="112" class="meta">Pi, laptop</text>
+<line x1="356" x2="1172" y1="96" y2="96" class="staff"/>
+<line x1="407.0" x2="641.6" y1="96" y2="96" class="work"/>
+<line x1="682.4" x2="876.2" y1="96" y2="96" class="work"/>
+<line x1="896.6" x2="1013.9" y1="96" y2="96" class="work"/>
+<circle cx="651.8" cy="96" r="6.5" class="wait"/>
+<circle cx="1019.0" cy="96" r="6.5" class="wait open"/>
+<text x="0" y="141" class="name">Fix flaky upload test</text>
+<text x="0" y="158" class="meta">Pi, build-server</text>
+<line x1="356" x2="1172" y1="142" y2="142" class="staff"/>
+<line x1="468.2" x2="702.8" y1="142" y2="142" class="work"/>
+<line x1="764.0" x2="1029.2" y1="142" y2="142" class="work"/>
+<circle cx="713.0" cy="142" r="6.5" class="wait"/>
+<text x="0" y="187" class="name">Review release notes</text>
+<text x="0" y="204" class="meta">Codex, workstation</text>
+<line x1="356" x2="1172" y1="188" y2="188" class="staff"/>
+<line x1="845.6" x2="1029.2" y1="188" y2="188" class="work"/>
+<text x="0" y="233" class="name">Write parser fixtures</text>
+<text x="0" y="250" class="meta">Gemini CLI, laptop, thread</text>
+<line x1="356" x2="1172" y1="234" y2="234" class="staff"/>
+<line x1="692.6" x2="855.8" y1="234" y2="234" class="work"/>
+<text x="0" y="279" class="name">Docs site redesign</text>
+<text x="0" y="296" class="meta">Antigravity, workstation</text>
+<line x1="356" x2="1172" y1="280" y2="280" class="staff"/>
+<line x1="356.0" x2="478.4" y1="280" y2="280" class="work"/>
+<line x1="539.6" x2="662.0" y1="280" y2="280" class="work"/>
+<circle cx="488.6" cy="280" r="6.5" class="wait"/>
+<text x="0" y="325" class="name">Backup rotation script</text>
+<text x="0" y="342" class="meta">Pi, build-server</text>
+<line x1="356" x2="1172" y1="326" y2="326" class="staff"/>
+<line x1="396.8" x2="447.8" y1="326" y2="326" class="work"/>
+<line x1="927.2" x2="988.4" y1="326" y2="326" class="work"/>
+<text x="537.4" y="370" class="barlabel">You answered three questions from a phone between 10:43 and 12:31.</text>
+</svg>
+<!-- /figure:score -->
+</figure>
+
+<figure class="shot-desktop grid">
+  <figcaption>
+    <p class="note">The question reaches you, not the terminal.</p>
+    <p>A Pi session on the laptop asks how to treat repeated log headers. Pick an option here or in its terminal; the first answer wins.</p>
+  </figcaption>
+  <img src="screens/desktop.webp" width="1440" height="900" loading="lazy" alt="The dashboard on a desktop: sessions grouped by state on the left, and a Pi session asking how to handle repeated log headers, with three answer options.">
+</figure>
+
+<section class="doing grid">
+  <figure class="shot-phone">
+    <img src="screens/phone.webp" width="390" height="844" loading="lazy" alt="The dashboard on a phone: a Claude Code session asks for permission to run a database migration dry run, with Deny, Allow once and Always allow buttons.">
+    <figcaption>A Claude Code approval, answered from a phone.</figcaption>
+  </figure>
+  <div class="doing-list">
+    <h2>What you do from it</h2>
+    <dl>
+      <dt>Answer the question that stopped a session.</dt>
+      <dd>Questions, forms, terminal confirmations and tool approvals. A sound or a push notification tells you one is waiting.</dd>
+      <dt>Steer without opening a terminal.</dt>
+      <dd>Prompt, steer, queue a follow-up, abort, change model or thinking level, compact. A delivery that may not have arrived is reported as uncertain and never resent on its own.</dd>
+      <dt>Split work into threads.</dt>
+      <dd>Start a thread from a conversation or fork at any message. The thread reports back to the session that started it.</dd>
+      <dt>Hand a conversation to another harness.</dt>
+      <dd>Continue in Claude Code what started in Pi, in the same directory. Messages you send during the switch wait until the new session is ready.</dd>
+      <dt>Launch and resume on any machine.</dt>
+      <dd>Start sessions in tmux on an enrolled machine, resume ended ones, or move one to another machine with selected files.</dd>
+      <dt>Keep groups of sessions apart.</dt>
+      <dd>Workspaces group sessions. A message from an agent in one workspace to another waits for your approval.</dd>
+    </dl>
+  </div>
+</section>
+
+<section class="connects">
+  <div class="grid">
+    <h2>How it connects</h2>
+    <p class="lede">Every agent machine dials out to a coordinator you run. Nothing listens on the agent machines, and nothing goes to a hosted service.</p>
+  </div>
+  <figure class="figure-seating">
+<!-- figure:seating -->
+<svg viewBox="0 0 1200 610" class="seating" role="img" aria-label="Agent sessions seated in arcs by machine. Each connects out to the coordinator in the middle, which you reach from a browser or phone through your HTTPS proxy.">
+<text x="289" y="180" class="section">workstation</text>
+<circle cx="404.5" cy="393.4" r="2.2" class="seat"/>
+<circle cx="422.3" cy="358.1" r="2.2" class="seat"/>
+<circle cx="446.4" cy="326.8" r="2.2" class="seat"/>
+<circle cx="476.0" cy="300.5" r="2.2" class="seat"/>
+<circle cx="509.9" cy="280.3" r="2.2" class="seat"/>
+<circle cx="317.8" cy="368.1" r="2.2" class="seat"/>
+<circle cx="334.1" cy="331.1" r="2.2" class="seat"/>
+<circle cx="355.1" cy="296.7" r="2.2" class="seat"/>
+<circle cx="380.6" cy="265.4" r="2.2" class="seat"/>
+<circle cx="410.0" cy="237.8" r="2.2" class="seat"/>
+<circle cx="442.9" cy="214.4" r="2.2" class="seat"/>
+<circle cx="478.7" cy="195.6" r="2.2" class="seat"/>
+<circle cx="231.2" cy="343.0" r="2.2" class="seat"/>
+<circle cx="246.5" cy="305.2" r="2.2" class="seat"/>
+<circle cx="265.7" cy="269.1" r="2.2" class="seat"/>
+<circle cx="288.5" cy="235.3" r="2.2" class="seat"/>
+<circle cx="314.8" cy="204.0" r="2.2" class="seat"/>
+<circle cx="344.1" cy="175.7" r="2.2" class="seat"/>
+<circle cx="376.3" cy="150.5" r="2.2" class="seat"/>
+<circle cx="410.9" cy="128.9" r="2.2" class="seat"/>
+<circle cx="447.6" cy="111.0" r="2.2" class="seat"/>
+<text x="674" y="51" class="section">laptop</text>
+<circle cx="566.4" cy="262.7" r="2.2" class="seat"/>
+<circle cx="601.5" cy="260.0" r="2.2" class="seat"/>
+<circle cx="636.5" cy="263.2" r="2.2" class="seat"/>
+<circle cx="670.4" cy="272.2" r="2.2" class="seat"/>
+<circle cx="702.5" cy="286.7" r="2.2" class="seat"/>
+<circle cx="545.0" cy="175.1" r="2.2" class="seat"/>
+<circle cx="580.6" cy="170.6" r="2.2" class="seat"/>
+<circle cx="616.4" cy="170.5" r="2.2" class="seat"/>
+<circle cx="652.1" cy="174.6" r="2.2" class="seat"/>
+<circle cx="687.0" cy="182.9" r="2.2" class="seat"/>
+<circle cx="720.7" cy="195.3" r="2.2" class="seat"/>
+<circle cx="752.6" cy="211.7" r="2.2" class="seat"/>
+<circle cx="523.4" cy="87.6" r="2.2" class="seat"/>
+<circle cx="559.2" cy="82.1" r="2.2" class="seat"/>
+<circle cx="595.5" cy="80.0" r="2.2" class="seat"/>
+<circle cx="631.7" cy="81.3" r="2.2" class="seat"/>
+<circle cx="667.7" cy="85.9" r="2.2" class="seat"/>
+<circle cx="703.1" cy="93.9" r="2.2" class="seat"/>
+<circle cx="737.6" cy="105.1" r="2.2" class="seat"/>
+<circle cx="771.0" cy="119.5" r="2.2" class="seat"/>
+<circle cx="802.8" cy="136.9" r="2.2" class="seat"/>
+<text x="956" y="239" class="section">build-server</text>
+<circle cx="744.3" cy="317.4" r="2.2" class="seat"/>
+<circle cx="761.3" cy="335.6" r="2.2" class="seat"/>
+<circle cx="776.1" cy="355.6" r="2.2" class="seat"/>
+<circle cx="788.4" cy="377.3" r="2.2" class="seat"/>
+<circle cx="798.1" cy="400.2" r="2.2" class="seat"/>
+<circle cx="802.4" cy="248.6" r="2.2" class="seat"/>
+<circle cx="820.4" cy="266.5" r="2.2" class="seat"/>
+<circle cx="836.9" cy="285.9" r="2.2" class="seat"/>
+<circle cx="851.6" cy="306.6" r="2.2" class="seat"/>
+<circle cx="864.5" cy="328.5" r="2.2" class="seat"/>
+<circle cx="875.6" cy="351.4" r="2.2" class="seat"/>
+<circle cx="884.6" cy="375.2" r="2.2" class="seat"/>
+<circle cx="860.4" cy="179.7" r="2.2" class="seat"/>
+<circle cx="879.0" cy="197.5" r="2.2" class="seat"/>
+<circle cx="896.3" cy="216.4" r="2.2" class="seat"/>
+<circle cx="912.4" cy="236.5" r="2.2" class="seat"/>
+<circle cx="927.1" cy="257.6" r="2.2" class="seat"/>
+<circle cx="940.4" cy="279.6" r="2.2" class="seat"/>
+<circle cx="952.2" cy="302.4" r="2.2" class="seat"/>
+<circle cx="962.4" cy="326.0" r="2.2" class="seat"/>
+<circle cx="971.1" cy="350.2" r="2.2" class="seat"/>
+<line x1="260.6" y1="278.0" x2="600" y2="470" class="link wait"/>
+<line x1="422.8" y1="227.9" x2="600" y2="470" class="link busy"/>
+<line x1="404.5" y1="393.4" x2="600" y2="470" class="link idle"/>
+<line x1="699.6" y1="92.9" x2="600" y2="470" class="link wait"/>
+<line x1="746.4" y1="208.1" x2="600" y2="470" class="link idle"/>
+<line x1="836.1" y1="284.9" x2="600" y2="470" class="link busy"/>
+<line x1="959.5" y1="318.9" x2="600" y2="470" class="link idle"/>
+<circle cx="260.6" cy="278.0" r="8" class="v wait"/>
+<text x="246.6" y="276.0" text-anchor="end" class="vname">Migrate billing to the new API</text>
+<text x="246.6" y="293.0" text-anchor="end" class="vmeta">Claude Code, waiting for you</text>
+<circle cx="422.8" cy="227.9" r="6" class="v busy"/>
+<text x="408.8" y="225.9" text-anchor="end" class="vname">Review release notes</text>
+<text x="408.8" y="242.9" text-anchor="end" class="vmeta">Codex</text>
+<circle cx="404.5" cy="393.4" r="6" class="v idle"/>
+<text x="390.5" y="391.4" text-anchor="end" class="vname">Docs site redesign</text>
+<text x="390.5" y="408.4" text-anchor="end" class="vmeta">Antigravity</text>
+<circle cx="699.6" cy="92.9" r="8" class="v wait"/>
+<text x="713.6" y="90.9" text-anchor="start" class="vname">Firmware log parser</text>
+<text x="713.6" y="107.9" text-anchor="start" class="vmeta">Pi, waiting for you</text>
+<circle cx="746.4" cy="208.1" r="6" class="v idle"/>
+<text x="760.4" y="206.1" text-anchor="start" class="vname">Write parser fixtures</text>
+<text x="760.4" y="223.1" text-anchor="start" class="vmeta">Gemini CLI</text>
+<circle cx="836.1" cy="284.9" r="6" class="v busy"/>
+<text x="850.1" y="282.9" text-anchor="start" class="vname">Fix flaky upload test</text>
+<text x="850.1" y="299.9" text-anchor="start" class="vmeta">Pi</text>
+<circle cx="959.5" cy="318.9" r="6" class="v idle"/>
+<text x="973.5" y="316.9" text-anchor="start" class="vname">Backup rotation script</text>
+<text x="973.5" y="333.9" text-anchor="start" class="vmeta">Pi</text>
+<circle cx="600" cy="470" r="12" class="hub"/>
+<text x="622" y="475" class="hublabel">coordinator on 127.0.0.1</text>
+<line x1="600" y1="482" x2="600" y2="574" class="proxy"/>
+<text x="614" y="534" class="vmeta">HTTPS proxy, e.g. Tailscale Serve</text>
+<circle cx="600" cy="584" r="9" class="you"/>
+<text x="622" y="589" class="hublabel">you, in a browser or on a phone</text>
+</svg>
+<!-- /figure:seating -->
+  </figure>
+  <div class="facts grid">
+    <div class="facts-cols">
+      <p>The coordinator listens on localhost by default, and we recommend Tailscale Serve in front of it. Listening on another address takes <code>--host</code> together with <code>--dangerously-expose-to-network</code>.</p>
+      <p>Each machine enrolls with a one-time token valid for ten minutes and then signs in with its own Ed25519 key. You can revoke a machine at any time.</p>
+      <p>There is one administrator. Dashboard access lets agents act with their host user's permissions, so treat it like shell access to every enrolled machine. <a href="https://github.com/starsong-consulting/starchoir/blob/main/docs/threat-model.md">Read the threat model.</a></p>
+    </div>
+  </div>
+</section>
+
+<section id="install" class="install grid">
+  <h2>Install</h2>
+  <div class="install-body">
+    <p class="lede">A coordinator on one host, reachable over Tailscale, with agents on that host and on other machines. Every machine needs Node.js 24. The <a href="https://github.com/starsong-consulting/starchoir/blob/main/docs/deployment.md">deployment guide</a> covers service files, other proxies and each harness in detail.</p>
+    <ol class="steps">
+      <li>
+        <h3>Start the coordinator</h3>
+        <p>Set <code>STARCHOIR_ORIGIN</code> to the host's HTTPS tailnet name. The first start prints the admin token once and opens the dashboard. Without <code>STARCHOIR_ORIGIN</code> it runs at <code>http://localhost:8787</code> for a local try.</p>
+<pre><code>npm install -g @starsong/starchoir
+STARCHOIR_ORIGIN=https://coordinator.example.ts.net starchoir start</code></pre>
+      </li>
+      <li>
+        <h3>Publish it inside your tailnet</h3>
+<pre><code>tailscale serve --bg --https=443 http://127.0.0.1:8787</code></pre>
+        <p>Keep the admin token in a password manager, and never paste it into an agent session.</p>
+      </li>
+      <li>
+        <h3>Offer agents on this host</h3>
+        <p>Restart the coordinator with <code>STARCHOIR_LAUNCH_SESSIONS=on</code>. Claude Code, Codex, Gemini CLI and Antigravity are offered when their CLIs are on the <code>PATH</code>; start sessions from the dashboard.</p>
+      </li>
+      <li>
+        <h3>Add another machine</h3>
+        <p>Write a one-time token on the coordinator host, copy it over SSH to a private directory on the other machine, and enroll there.</p>
+<pre><code>starchoir enroll-token ~/.local/state/starchoir/enrollment-token</code></pre>
+<pre><code>npx -p @starsong/starchoir-agent starchoir-enroll \
+  https://coordinator.example.ts.net /path/to/enrollment-token my-laptop</code></pre>
+        <p>For Pi sessions, install the agent package with Pi:</p>
+<pre><code>pi install npm:@starsong/starchoir-agent</code></pre>
+        <p>To start Claude Code, Codex, Gemini CLI or Antigravity on that machine from the dashboard, with or without Pi, run the launcher. It offers the CLIs it finds on the <code>PATH</code>:</p>
+<pre><code>npm install -g @starsong/starchoir-agent
+starchoir-launcher</code></pre>
+      </li>
+    </ol>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot grid">
+  <p class="brand">Starchoir</p>
+  <ul>
+    <li><a href="https://github.com/starsong-consulting/starchoir">Source</a></li>
+    <li><a href="https://github.com/starsong-consulting/starchoir#documentation">Documentation</a></li>
+    <li><a href="https://github.com/starsong-consulting/starchoir/blob/main/CHANGELOG.md">Changelog</a></li>
+    <li><a href="https://www.npmjs.com/package/@starsong/starchoir">npm</a></li>
+    <li><a href="https://github.com/starsong-consulting/starchoir/blob/main/LICENSE">AGPL-3.0-or-later</a></li>
+  </ul>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,52 @@
+{
+  "name": "@starsong/starchoir-openclaw",
+  "version": "0.1.4",
+  "description": "Starchoir channel plugin for OpenClaw: an authenticated coordinator channel and agent messaging tools.",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "files": [
+    "dist",
+    "openclaw.plugin.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/starsong-consulting/starchoir.git",
+    "directory": "packages/openclaw-extension"
+  },
+  "homepage": "https://github.com/starsong-consulting/starchoir#readme",
+  "openclaw": {
+    "extensions": [
+      "./dist/index.js"
+    ],
+    "compat": {
+      "pluginApi": ">=2026.10.9",
+      "minGatewayVersion": "2026.10.9"
+    },
+    "build": {
+      "openclawVersion": "2026.10.9",
+      "pluginSdkVersion": "2026.10.9"
+    }
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.10.9"
+  },
+  "peerDependenciesMeta": {
+    "openclaw": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "ws": "^8.18.0",
+    "zod": "^3.25.0",
+    "typebox": "^1.0.0"
+  },
+  "engines": {
+    "node": ">=24.16.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

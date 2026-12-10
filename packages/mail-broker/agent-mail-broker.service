@@ -1,0 +1,45 @@
+[Unit]
+Description=Bounded Agent Mail credential broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=agentmail
+Group=agentmail
+ExecStart=/opt/node24/bin/node /opt/agent-mail-broker/dist/daemon.js /etc/agent-mail-broker/config.json
+LoadCredentialEncrypted=mail-secrets:/etc/credstore.encrypted/agent-mail/mail-secrets.cred
+LoadCredentialEncrypted=coordinator:/etc/credstore.encrypted/agent-mail/coordinator.cred
+LoadCredentialEncrypted=relay.key:/etc/credstore.encrypted/agent-mail/relay-key.cred
+StateDirectory=agent-mail-broker
+StateDirectoryMode=0700
+RuntimeDirectory=agent-mail-broker
+RuntimeDirectoryMode=0700
+UMask=0077
+LimitCORE=0
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=5
+KillMode=control-group
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=384M
+MemorySwapMax=0
+TasksMax=64
+Environment=NODE_OPTIONS=--max-old-space-size=192
+Environment=TOKIO_WORKER_THREADS=2
+
+[Install]
+WantedBy=multi-user.target

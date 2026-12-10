@@ -1,0 +1,47 @@
+/* Workflow library (Settings, Workflows) and the composer workflow picker. Values come from tokens.css. */
+.workflow-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2); }
+.workflow-toolbar > .command-field { flex:1 1 12rem; }
+.workflow-list { display:grid; margin:0; padding:0; border:1px solid var(--line); border-radius:var(--r-2); list-style:none; font-size:var(--t-sm); }
+.workflow-list > li { min-width:0; }
+.workflow-list > li + li { border-top:1px solid var(--line); }
+.workflow-list > li[data-muted] .workflow-row-text { color:var(--muted); }
+.workflow-row { display:flex; align-items:flex-start; gap:var(--s-2); padding:var(--s-2) var(--s-1) var(--s-2) var(--s-3); }
+.workflow-row > .action-icon,.workflow-choice > .action-icon { flex:none; width:14px; height:14px; margin-top:var(--s-0); color:var(--muted); }
+.workflow-row-text { display:grid; gap:var(--s-0); flex:1; min-width:0; }
+.workflow-row-text small { color:var(--text-2); font-size:var(--t-sm); }
+.workflow-row-text .workflow-meta { color:var(--muted); font-size:var(--t-xs); }
+.workflow-row-title { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-1) var(--s-2); }
+.workflow-row-title strong,.workflow-choice strong { font-family:var(--mono); font-size:var(--t-mono); font-weight:var(--w-medium); }
+
+.workflow-editor-head { display:flex; align-items:center; gap:var(--s-2); }
+.workflow-editor-head h3 { margin:0; font-size:var(--t-md); font-weight:var(--w-bold); }
+.workflow-fields { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s-3); }
+.workflow-editor textarea.command-field { font-family:var(--mono); font-size:var(--t-mono); }
+.workflow-parameters { display:grid; gap:var(--s-2); margin:0; padding:var(--s-2) var(--s-3) var(--s-3); border:1px solid var(--line); border-radius:var(--r-2); }
+.workflow-parameters legend { padding:0 var(--s-1); color:var(--text-2); font-size:var(--t-sm); font-weight:var(--w-medium); }
+.workflow-parameter { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto auto; align-items:center; gap:var(--s-1) var(--s-2); padding-bottom:var(--s-2); border-bottom:1px solid var(--line); }
+.workflow-parameter > .command-field:nth-child(n+6) { grid-column:1 / -1; }
+.workflow-parameter > .command-field:first-child { font-family:var(--mono); font-size:var(--t-mono); }
+.workflow-check { display:inline-flex; align-items:center; gap:var(--s-2); min-height:var(--h-md); font-size:var(--t-sm); }
+.workflow-hint { color:var(--muted); font-size:var(--t-xs); }
+
+.workflow-version > summary { display:flex; width:auto; flex-wrap:wrap; align-items:center; gap:var(--s-1) var(--s-2); min-height:var(--h-row); padding:var(--s-1) var(--s-3); cursor:pointer; list-style:none; }
+.workflow-version > summary::-webkit-details-marker { display:none; }
+.workflow-version > summary > .action-icon { width:14px; height:14px; color:var(--muted); transition:transform .12s; }
+.workflow-version[open] > summary > .action-icon { transform:rotate(90deg); }
+.workflow-version > summary small { margin-inline-start:auto; color:var(--muted); font-size:var(--t-xs); }
+.workflow-version-body { display:grid; gap:var(--s-2); padding:0 var(--s-3) var(--s-3); }
+.workflow-version-body p { margin:0; color:var(--text-2); }
+.workflow-version-body pre,.workflow-preview { max-height:16rem; margin:0; padding:var(--s-2) var(--s-3); overflow:auto; border:1px solid var(--line); border-radius:var(--r-1); background:var(--surface); font-family:var(--mono); font-size:var(--t-mono); white-space:pre-wrap; overflow-wrap:anywhere; }
+
+.workflow-picker .dialog-body { gap:var(--s-3); }
+.workflow-choices { max-height:min(24rem,60dvh); overflow-y:auto; }
+.workflow-choice { display:flex; align-items:flex-start; gap:var(--s-2); width:100%; min-height:var(--h-row); padding:var(--s-2) var(--s-3); border:0; border-radius:0; background:transparent; color:var(--text); font:inherit; font-weight:400; text-align:start; cursor:pointer; }
+.workflow-choice:hover:not(:disabled),.workflow-choice:focus-visible { background:var(--hover); }
+.workflow-form input[data-kind=path] { font-family:var(--mono); font-size:var(--t-mono); }
+
+@media (max-width:700px) {
+  .workflow-fields { grid-template-columns:minmax(0,1fr); }
+  .workflow-parameter { grid-template-columns:minmax(0,1fr) auto; }
+  .workflow-parameter > .command-field:nth-child(3) { grid-column:1 / -1; }
+}

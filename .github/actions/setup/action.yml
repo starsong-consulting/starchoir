@@ -1,0 +1,22 @@
+name: Setup
+description: Node 24 and dependencies, including the agentic toolkit git dependency.
+inputs:
+  toolkit-token:
+    description: Token with read access to starsong-consulting/agentic-toolkit while that repository is private.
+    required: false
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: npm
+    # package.json pins the toolkit as git+ssh; CI fetches it over HTTPS.
+    - shell: bash
+      env:
+        TOKEN: ${{ inputs.toolkit-token }}
+      run: |
+        auth=${TOKEN:+x-access-token:$TOKEN@}
+        git config --global url."https://${auth}github.com/starsong-consulting/agentic-toolkit.git".insteadOf ssh://git@github.com/starsong-consulting/agentic-toolkit.git
+    - shell: bash
+      run: npm ci --no-audit --no-fund

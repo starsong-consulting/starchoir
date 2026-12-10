@@ -1,0 +1,25 @@
+# Example systemd USER unit for the standalone launcher on an agent machine
+# (npm install -g @starsong/starchoir-agent, then enroll with starchoir-enroll).
+# Replace the /ABSOLUTE/PATH placeholders: `command -v node` and `npm prefix -g`
+# show them. Install as ~/.config/systemd/user/starchoir-launcher.service.
+[Unit]
+Description=Starchoir launcher
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h
+ExecStart=/ABSOLUTE/PATH/node /ABSOLUTE/PATH/bin/starchoir-launcher
+# Harness CLIs (claude, codex, gemini, agy) on this PATH, next to node or in
+# ~/.local/bin are offered; STARCHOIR_<HARNESS>_BIN overrides one with an absolute path.
+# Launched sessions inherit this PATH through tmux.
+Environment=PATH=/ABSOLUTE/PATH:/usr/local/bin:/usr/bin:/bin
+UMask=0077
+# Sessions run on the user's normal tmux server and must outlive this service.
+PrivateTmp=false
+KillMode=process
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

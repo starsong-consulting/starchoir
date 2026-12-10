@@ -1,0 +1,4 @@
+KiCanvas, copyright Alethea Katherine Flowers and contributors, MIT license.
+Source: https://github.com/theacodes/kicanvas/tree/b031159eb74aaa7eef2b026fd85d35bc05ff2095
+Built with npm ci --ignore-scripts and npm run build:no-check from that revision.
+See kicanvas-LICENSE.md for all included notices.

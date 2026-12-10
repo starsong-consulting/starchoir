@@ -1,0 +1,223 @@
+.workspace-tiling { position:relative; min-width:0; min-height:0; --mini-row-h:2.5rem; background:var(--line-strong); }
+.workspace-view { position:absolute; display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--bg); }
+.workspace-view[hidden],.workspace-pane-header[hidden] { display:none; }
+.workspace-pane-header { --pane-heading-bg:var(--surface); position:relative; z-index:3; display:flex; flex:none; align-items:center; gap:var(--s-1); height:var(--bar-h); min-width:0; padding:0 var(--s-1); border-bottom:1px solid var(--line); background:var(--pane-heading-bg); }
+.workspace-pane-header[data-organized] { --pane-heading-bg:color-mix(in srgb,var(--label-color,var(--info)) 12%,var(--surface)); }
+.workspace-view[data-focused] > .workspace-pane-header { box-shadow:inset 0 2px var(--accent); }
+.workspace-pane-organization { display:flex; align-items:center; gap:var(--s-1); min-width:0; max-width:min(12rem,27%); }
+.workspace-pane-chrome { display:flex; flex:1; align-items:center; gap:var(--s-1); min-width:0; }
+.workspace-pane-chrome:empty { flex:none; }
+.pane-heading { display:flex; flex:1; align-items:center; gap:var(--s-1); min-width:0; min-height:var(--bar-h); padding:0 var(--s-2); border-bottom:1px solid var(--line); background:var(--surface); }
+.pane-heading-identity,.pane-heading-meta,.pane-heading-icon,.pane-heading-status { display:flex; align-items:center; gap:var(--s-1); min-width:0; }
+.pane-heading-identity { flex:1 1 0; }
+.pane-heading-icon,.pane-heading-status { flex:none; color:var(--muted); }
+.pane-heading-status > .status-dot { width:8px; height:8px; }
+.pane-heading-icon :is(.harness-mark,.file-type-icon svg,.action-icon) { width:16px; height:16px; }
+.pane-heading-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--t-md); font-weight:var(--w-bold); }
+.pane-heading-meta { flex:0 1 auto; max-width:45%; overflow:hidden; font-size:var(--t-xs); color:var(--muted); }
+.pane-heading-meta:empty { display:none; }
+.pane-heading-actions { flex:0 1 auto; }
+.workspace-pane-tools,.workspace-pane-action-slot { display:flex; align-items:center; gap:var(--s-1); min-width:0; }
+.workspace-pane-tools { flex:none; }
+.workspace-pane-tools:empty,.workspace-pane-action-slot:empty { display:none; }
+.workspace-pane-chrome > .pane-heading { min-height:0; padding:0; border:0; background:transparent; cursor:default; touch-action:auto; }
+.workspace-grab { flex:none; display:grid; place-items:center; width:1rem; color:var(--muted); cursor:grab; }
+.workspace-grab > svg { width:.85rem; height:.85rem; }
+.workspace-pane-body,.workspace-pane-content { position:relative; display:flex; flex:1; min-width:0; min-height:0; }
+.workspace-pane-body { flex-direction:column; }
+.workspace-pane-body > .nav-details-panel { position:absolute; inset:0 0 0 auto; width:min(28rem,100%); }
+.workspace-pane-notices { position:relative; flex:0 0 0; height:0; align-self:stretch; z-index:5; pointer-events:none; }
+/* The stack scrolls, which clips; its padding leaves room for the cards' shadows, and the offsets take the padding back. */
+.workspace-pane-notices > .in-page-alerts { position:absolute; right:0; top:0; width:min(26rem + 2rem, 100%); max-height:min(20rem,45dvh); padding:var(--s-1) var(--s-3) 1.5rem; pointer-events:none; }
+.workspace-pane-notices > .in-page-alerts > * { pointer-events:auto; }
+/* With room beside the conversation column, the alerts sit in that gutter instead of over the text. */
+.workspace { container-type:inline-size; }
+@container (min-width: 1776px) { .workspace-pane-notices > .in-page-alerts { width:calc((100cqw - 1200px) / 2); } }
+.workspace-pane-notices:empty { display:none; }
+.workspace-pane-content > .workspace { flex:1; }
+.workspace-view:not([data-floating-preview]) .workspace-pane-content > .file-preview:not(.media-mini) {
+  position:absolute; inset:0; width:100%; height:100%; min-width:0; min-height:0; max-width:none; max-height:none;
+  border:0; border-radius:0; box-shadow:none; resize:none; z-index:auto !important;
+}
+.workspace-view[data-tabbed]:not([data-compact]) :is(.pane-heading-status,.pane-heading-icon,.pane-heading-name,.pane-heading-meta) { display:none; }
+.workspace-view[data-tabbed]:not([data-compact]) .workspace-pane-chrome:not(:has(.inline-session-name)),
+.workspace-view[data-tabbed]:not([data-compact]) .pane-heading-identity { flex:0 1 auto; }
+.workspace-view[data-tabbed]:not([data-compact]) .pane-heading-identity:has(.inline-session-name) { flex:1; }
+.workspace-pane-header .nav-session-name[data-compact] { display:grid; flex:none; place-items:center; width:var(--h-sm); padding:0; }
+.workspace-pane-header .nav-session-name[data-compact] .action-icon { width:14px; height:14px; }
+.workspace-view[data-tabbed] > .workspace-pane-header {
+  border-bottom:0; background:linear-gradient(to top,var(--line) 1px,var(--pane-heading-bg) 1px);
+}
+/* Pane tabs: the shared Tabs component as classic tabs standing on the pane body, mirroring the thread strip that hangs from it. */
+.workspace-tabs { display:flex; flex:1 1 0; align-self:stretch; min-width:3rem; padding-block-start:var(--s-2); overflow:auto hidden; scrollbar-width:thin; }
+.workspace-tabs > .command-tabs { flex:none; align-items:stretch; gap:var(--s-1); border-bottom:0; }
+.workspace-tabs .command-tab { display:flex; flex:none; align-items:center; min-width:2.5rem; max-width:12rem; border:1px solid transparent; border-bottom:0; border-radius:var(--r-1) var(--r-1) 0 0; color:var(--muted); }
+.workspace-tabs .command-tab:hover:not([data-selected]) { background:var(--hover); color:var(--text); }
+.workspace-tabs .command-tab[data-selected] { border-color:var(--line); background:var(--bg); color:var(--text); }
+.workspace-tabs .command-tabs[data-orientation] .command-tab > [role=tab] { flex:0 1 auto; min-width:0; min-height:0; height:100%; margin:0; padding:0 var(--s-3); border:0; border-radius:0; background:transparent; color:inherit; font-weight:400; }
+.workspace-tabs .command-tabs[data-orientation] .command-tab > [role=tab][aria-selected=true] { color:inherit; font-weight:var(--w-medium); }
+.workspace-tabs .command-tab-label { display:flex; align-items:center; gap:var(--s-2); min-width:0; }
+.workspace-tabs .status-dot { flex:none; width:8px; height:8px; }
+.workspace-tab-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.workspace-pane-tools > .command-menu { flex:none; }
+.workspace-view[data-compact] > .workspace-pane-header { height:auto; min-height:var(--bar-h); flex-wrap:wrap; row-gap:var(--s-0); padding-block-start:var(--s-0); }
+.workspace-view[data-compact] .workspace-pane-chrome > .pane-heading { min-height:var(--h-md); }
+/* A phone keeps the title and the actions on one row; the tabs, when there are some, get the row below. */
+.workspace-view[data-compact] .workspace-pane-chrome { flex:1 1 0; min-width:0; }
+.workspace-view[data-compact] .workspace-pane-tools { order:0; flex:0 0 auto; justify-content:flex-end; flex-wrap:nowrap; padding-block-end:0; }
+.workspace-view[data-compact] .pane-heading-actions { flex-wrap:nowrap; }
+.workspace-view[data-compact] :is([aria-label="Copy local session ID"],[aria-label^="Open or arrange sessions"]) { display:none; }
+.pane-heading-extra { display:contents; }
+/* Heading actions portal into the pane tools, and a thread pane portals its files button into the header itself. */
+.workspace-view[data-compact] .workspace-pane-header :is(.nav-details-toggle,[aria-label="Shared media, files and links"]) { display:none; }
+.workspace-view[data-compact] .workspace-pane-tools .command-icon-button[data-size=sm] { --icon-box:var(--h-md); }
+.workspace-view[data-compact] .workspace-tabs { order:2; flex:1 0 100%; min-width:0; height:var(--bar-h); padding-block-start:var(--s-0); }
+.workspace-view[data-compact] .workspace { --conversation-gutter:var(--s-4); }
+.workspace-view[data-compact] :is(.conversation-controls,.composer-readout) { flex-wrap:wrap; }
+.workspace-view[data-compact] .conversation-controls { padding-block:var(--s-0); }
+.workspace-view[data-compact] .conversation-filters { flex:1 1 5rem; }
+/* Model, thinking, delivery mode and the status dot share one row; only the model name gives way. */
+.workspace-view[data-compact] .composer-toolbar { flex-wrap:nowrap; }
+.workspace-view[data-compact] .composer-settings { flex:1 1 0; flex-wrap:nowrap; }
+.workspace-view[data-compact] .composer-settings > .model-chooser { flex:1 1 4rem; min-width:0; max-width:none; }
+.workspace-view[data-compact] .composer-settings > .setting-select { flex:0 0 auto; max-width:100%; }
+.workspace-view[data-compact] .composer-readout { flex:none; max-width:100%; }
+.workspace-view[data-compact] .composer-status:is(.idle,.busy) > span:not(.composer-status-dot) { display:none; }
+.workspace-splitter { position:absolute; z-index:4; display:grid; place-items:center; touch-action:none; }
+.workspace-splitter[data-axis=horizontal] { width:9px; transform:translateX(-50%); cursor:col-resize; }
+.workspace-splitter[data-axis=vertical] { height:9px; transform:translateY(-50%); cursor:row-resize; }
+.workspace-splitter::before { content:''; z-index:1; border-radius:var(--r-2); background:var(--muted); box-shadow:0 0 0 2px var(--bg); pointer-events:none; }
+.workspace-splitter::after { content:''; position:absolute; background:var(--line-strong); }
+.workspace-splitter[data-axis=horizontal]::before { width:3px; height:var(--s-6); }
+.workspace-splitter[data-axis=vertical]::before { width:var(--s-6); height:3px; }
+.workspace-splitter[data-axis=horizontal]::after { inset:0 3px; }
+.workspace-splitter[data-axis=vertical]::after { inset:3px 0; }
+.workspace-splitter:is(:hover,:focus-visible,:active)::before,.workspace-splitter:is(:hover,:focus-visible,:active)::after { background:var(--accent); }
+.workspace-drop-target { position:absolute; inset:0; z-index:5; border:2px solid var(--accent); background:var(--accent-tint); pointer-events:none; }
+.workspace-drop-target[data-placement=left] { right:50%; }
+.workspace-drop-target[data-placement=right] { left:50%; }
+.workspace-drop-target[data-placement=above] { bottom:50%; }
+.workspace-drop-target[data-placement=below] { top:50%; }
+.workspace-drop-target[data-placement=tab] { inset:25%; }
+.workspace-view:is([data-mini-player],[data-floating-preview]) { inset:0; width:0; height:0; }
+.workspace-view[data-mini-player] { z-index:5; }
+.workspace-view:is([data-mini-player],[data-floating-preview]) :is(.workspace-pane-body,.workspace-pane-content) { position:static; }
+.workspace-tiling:not([data-workspace-miniplayer]) .media-mini { display:none; }
+.workspace-view[data-mini-target] .media-mini-slot { display:block; }
+.workspace-session-picker { display:flex; flex-direction:column; gap:var(--s-1); min-height:0; }
+.workspace-session-picker-list { overflow:auto; max-height:45dvh; }
+.workspace-session-picker-list small { display:block; overflow:hidden; text-overflow:ellipsis; color:var(--muted); }
+.workspace-session-picker-list > button { display:block; height:auto; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
+
+.workspace-session-row { position:relative; }
+:is(.sidebar,.search-dialog) .workspace-session-row .session-row { padding-right:calc(var(--h-sm) + var(--s-2)); }
+.workspace-session-row > .command-menu { position:absolute; inset-block:0; inset-inline-end:var(--s-1); display:flex; align-items:center; }
+.workspace-session-row > .command-menu > .command-icon-button { color:var(--muted); }
+@media (hover:hover) {
+  .workspace-session-row:not(:hover,:focus-within) > .command-menu > .command-icon-button:not([aria-expanded=true]) { opacity:0; }
+}
+
+/* The sidebar owns its column from the first row to its footer. */
+.app-shell.workspace-shell { grid-template-rows:minmax(0,1fr); }
+.workspace-shell > .workspace-tiling { grid-column:-2/-1; grid-row:1; }
+.workspace-shell > .sidebar { grid-column:1; grid-row:1; }
+.workspace-sidebar-header { display:flex; flex:none; align-items:center; gap:var(--s-1); height:var(--bar-h); min-width:0; padding:0 var(--s-2); border-bottom:1px solid var(--line); }
+.workspace-sidebar-header > .nav-brand { min-width:0; width:100%; }
+.workspace-sidebar-header .brand { min-width:0; }
+.workspace-sidebar-header .brand-label { overflow:hidden; text-overflow:ellipsis; }
+/* A closed desktop sidebar leaves a thin strip at the left edge that opens it again. */
+@media (min-width:701px) { .workspace-shell.sidebar-closed { grid-template-columns:1.75rem minmax(0,1fr); } }
+/* The strip opens the sidebar anywhere except its small tools at the bottom: Jump and Layout. */
+.sidebar-rail { position:relative; grid-column:1; grid-row:1; display:flex; flex-direction:column; width:100%; min-width:0; min-height:0; border-right:1px solid var(--line); background:var(--bg-subtle); }
+.sidebar-rail-expand { position:relative; display:grid; place-items:center; flex:1; width:100%; min-height:0; padding:0; border:0; border-radius:0; background:transparent; color:var(--muted); cursor:pointer; }
+.sidebar-rail-expand:hover { background:var(--hover); color:var(--text); }
+.sidebar-rail-expand:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+.sidebar-rail .action-icon { width:14px; height:14px; }
+.sidebar-rail-tools { display:flex; flex:none; flex-direction:column; align-items:center; gap:var(--s-1); padding:var(--s-1) 0 var(--s-2); }
+.sidebar-rail-tools .command-icon-button { --icon-box:var(--h-sm); }
+.sidebar-rail-dots { position:absolute; top:var(--s-2); left:0; right:0; display:flex; flex-direction:column; align-items:center; gap:var(--s-1); pointer-events:none; }
+.sidebar-rail-dots > .attention-dot { display:block; flex:none; width:6px; height:6px; border-radius:50%; }
+.workspace-sidebar-trigger { display:none; }
+.workspace-shell.sidebar-closed .workspace-sidebar-trigger { display:flex; flex:none; }
+@media (max-width:700px) {
+  .workspace-shell > .sidebar { position:relative; inset:auto; height:auto; border-bottom:0; box-shadow:none; }
+  .workspace-shell > .workspace-tiling[inert] { visibility:hidden; }
+  .workspace-sidebar-header .brand { margin-inline-end:auto; }
+  .workspace-pane-header .workspace-grab { display:none; }
+  .workspace-view[data-compact] .workspace { --conversation-gutter:var(--s-3); }
+}
+/* On a phone the pane's actions menu is a sheet from the right edge; a swipe from the right opens it. */
+.workspace-view[data-compact] .command-menu-list[data-sheet] {
+  position:fixed !important; inset:0 0 0 auto !important; width:min(20rem,86vw) !important; max-width:none; max-height:none !important; min-width:0 !important;
+  overflow-y:auto; border-radius:0; padding-block:var(--s-3); z-index:1200; box-shadow:var(--shadow);
+}
+.workspace-view[data-compact] .command-menu-list[data-sheet] button { min-height:var(--h-lg, 2.75rem); }
+.workspace-tab-text { display:grid; min-width:0; line-height:1.15; }
+.workspace-tab-parent { overflow:hidden; color:var(--muted); font-size:.6rem; text-overflow:ellipsis; white-space:nowrap; opacity:.85; }
+.workspace-tabs { padding-block-start:var(--s-0); }
+.workspace-tabs .command-tabs[data-orientation] .command-tab > [role=tab] { justify-content:flex-start; text-align:left; }
+.workspace-tab-text { justify-items:start; text-align:left; }
+/* Phone tabs: the X only on the active tab, close to its title; the active tab scrolls fully into view with a bit of its neighbours showing. */
+.workspace-view[data-compact] .workspace-tabs { scroll-padding-inline:2.5rem; }
+.workspace-view[data-compact] .workspace-tabs .command-tabs[data-orientation] .command-tab > [role=tab] { padding-inline:var(--s-2) var(--s-1); }
+.workspace-view[data-compact] .workspace-tabs .command-tab:not([data-selected]) > :not([role=tab]) { display:none; }
+.workspace-view[data-compact] .workspace-tabs .command-tab:not([data-selected]) > [role=tab] { padding-inline:var(--s-2); }
+/* A phone composer shows thinking and delivery as icon plus a letter or icon alone, without the chevron. */
+.workspace-view[data-compact] .composer-settings .command-select-value[data-short] > .command-select-full { display:none; }
+.workspace-view[data-compact] .composer-settings .command-select-value[data-short] > .command-select-short { display:inline; }
+.workspace-view[data-compact] .composer-settings .command-select-value[data-short]:has(> .command-select-short:empty) { display:none; }
+.workspace-view[data-compact] .composer-settings .setting-select .command-select-trigger > svg:last-child:not(:first-child) { display:none; }
+.workspace-view[data-compact] .composer-settings .setting-select .command-select-trigger { padding-inline:var(--s-1); }
+.sidebar-rail-badged { position:relative; display:inline-grid; }
+.sidebar-rail-badge { position:absolute; top:0; right:0; min-width:12px; height:12px; padding:0 2px; border-radius:6px; background:var(--attention); color:var(--bg); font-size:8px; font-weight:600; line-height:12px; text-align:center; pointer-events:none; }
+/* On the rail the footer controls stack as icons; their menus still open upward. */
+.sidebar-rail > .account-footer { flex-direction:column; align-items:center; gap:var(--s-1); padding:var(--s-1) 0 var(--s-2); border-top:1px solid var(--line); background:transparent; }
+.sidebar-rail > .account-footer .command-label { display:none; }
+.sidebar-rail > .account-footer :is(.command-button,.command-icon-button) { width:var(--h-sm); min-width:var(--h-sm); height:var(--h-sm); min-height:var(--h-sm); padding:0; justify-content:center; }
+.sidebar-rail-tools { padding-bottom:var(--s-1); }
+.workspace-tabs .command-tab[data-labelled] { background:color-mix(in srgb,var(--label-color) 14%,transparent); box-shadow:inset 0 2px 0 var(--label-color); }
+.workspace-tabs .command-tab[data-labelled][data-selected] { background:color-mix(in srgb,var(--label-color) 22%,var(--bg)); }
+/* The active tab reads clearly even when tabs carry label colors: a strong top edge, the page background and a heavier title. */
+.workspace-tabs .command-tab[data-selected] { background:var(--bg); border-color:var(--line-strong); box-shadow:inset 0 3px 0 var(--accent); color:var(--text); }
+.workspace-tabs .command-tab[data-selected][data-labelled] { background:color-mix(in srgb,var(--label-color) 10%,var(--bg)); box-shadow:inset 0 3px 0 var(--label-color); }
+.workspace-tabs .command-tab[data-selected] .workspace-tab-title { font-weight:600; }
+.workspace-tabs .command-tab:not([data-selected]) { opacity:.82; }
+.workspace-tabs .command-tab:not([data-selected]):hover { opacity:1; }
+/* Where a dragged tab will land. */
+.workspace-tabs .command-tab[data-drop=before] { box-shadow:inset 3px 0 0 var(--accent); }
+.workspace-tabs .command-tab[data-drop=after] { box-shadow:inset -3px 0 0 var(--accent); }
+/* Alerts belong to the browser tab, not to a pane: they float at the top right of the window, below the pane header row. */
+.in-page-alerts.window-alerts { position:fixed; z-index:1050; top:calc(var(--bar-h) * 2 + var(--s-1)); right:0; width:min(26rem + 2rem, 100vw); max-height:min(24rem,50dvh); padding:var(--s-1) var(--s-3) 1.5rem; pointer-events:none; }
+.in-page-alerts.window-alerts > * { pointer-events:auto; }
+/* Calmer tab rows: no fills on inactive tabs, label colors as a thin top line, close buttons only on hover or the active tab,
+   and the focus accent on the active tab of the focused pane instead of across the whole header. */
+.workspace-view[data-tabbed][data-focused] > .workspace-pane-header { box-shadow:none; }
+.workspace-tabs > .command-tabs { gap:0; }
+.workspace-tabs .command-tab { border:0; border-radius:var(--r-1) var(--r-1) 0 0; }
+.workspace-tabs .command-tab:not([data-selected]) + .command-tab:not([data-selected])::before { content:""; align-self:center; width:1px; height:55%; margin-inline-end:-1px; background:var(--line); }
+.workspace-tabs .command-tab[data-labelled]:not([data-selected]) { background:transparent; box-shadow:inset 0 2px 0 color-mix(in srgb,var(--label-color) 70%,transparent); }
+.workspace-tabs .command-tab[data-selected] { background:var(--bg); box-shadow:inset 0 2px 0 var(--line-strong), inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); }
+.workspace-tabs .command-tab[data-selected][data-labelled] { background:var(--bg); box-shadow:inset 0 2px 0 var(--label-color), inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); }
+.workspace-view[data-focused] .workspace-tabs .command-tab[data-selected]:not([data-labelled]) { box-shadow:inset 0 3px 0 var(--accent), inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); }
+.workspace-view[data-focused] .workspace-tabs .command-tab[data-selected][data-labelled] { box-shadow:inset 0 3px 0 var(--label-color), inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); }
+.workspace-tabs .command-tab:not([data-selected]) { opacity:1; color:var(--muted); }
+@media (hover:hover) and (pointer:fine) {
+  .workspace-tabs .command-tab:not([data-selected]):not(:hover):not(:focus-within) > :not([role=tab]) { visibility:hidden; }
+}
+/* With tabs the label colors live on the tabs' top lines; the row itself stays neutral: white for the active tab, light grey around it. */
+.workspace-view[data-tabbed] > .workspace-pane-header { --pane-heading-bg:var(--bg-subtle); }
+/* Tighter tabs: the close button sits right after the title, and the status dot is small. */
+.workspace-tabs .command-tabs[data-orientation] .command-tab > [role=tab] { padding-inline-end:var(--s-1); }
+.workspace-tabs .command-tab > .command-icon-button { margin-inline-start:calc(-1 * var(--s-1)); margin-inline-end:var(--s-1); }
+.workspace-tabs [role=tab] .status-dot { width:6px; height:6px; flex:none; }
+/* Every tab has a light outline; labelled ones carry their color on the top edge. */
+.workspace-tabs > .command-tabs { gap:2px; }
+.workspace-tabs .command-tab:not([data-selected]) + .command-tab:not([data-selected])::before { content:none; }
+.workspace-tabs .command-tab:not([data-selected]) { box-shadow:inset 0 1px 0 var(--line), inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); }
+.workspace-tabs .command-tab[data-labelled]:not([data-selected]) { box-shadow:inset 0 2px 0 color-mix(in srgb,var(--label-color) 70%,transparent), inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); }
+.in-page-alerts.window-alerts { padding:var(--s-2) var(--s-4) var(--s-4); }
+.sidebar-rail-top { display:flex; flex:none; justify-content:center; padding:var(--s-2) 0 var(--s-1); }
+.sidebar-rail-top .command-icon-button { --icon-box:var(--h-sm); }
+/* The Work tab shows only its icon: even padding, and no reserved room for a hidden close button. */
+.workspace-tabs .command-tab:not(:has(.workspace-tab-text)) > [role=tab] { padding-inline:var(--s-2); }
+.workspace-tabs .command-tab:not(:has(.workspace-tab-text)):not([data-selected]):not(:hover):not(:focus-within) > :not([role=tab]) { display:none; }

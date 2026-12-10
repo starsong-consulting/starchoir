@@ -1,0 +1,15 @@
+--- a/index.ts
++++ b/index.ts
+@@ -171,6 +171,12 @@
+ export default function backgroundExtension(pi: ExtensionAPI) {
+ 	let watcher: BackgroundWatcher | undefined;
+ 	let uiContext: ExtensionContext | undefined;
++
++	pi.events.on("starchoir:background-snapshot:v1", (raw) => {
++		const request = raw as { sessionId?: string; shellJobs?: number } | undefined;
++		if (!watcher || !request?.sessionId || request.sessionId !== uiContext?.sessionManager.getSessionId()) return;
++		request.shellJobs = watcher.list().filter(job => job.meta.owner.sessionId === request.sessionId && job.deadAt === undefined).length;
++	});
+ 
+ 	const sink: WatcherSink = {
+ 		inject: (text, options) => {

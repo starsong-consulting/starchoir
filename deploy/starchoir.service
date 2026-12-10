@@ -1,0 +1,28 @@
+# Example systemd USER unit for the npm-installed coordinator
+# (npm install -g @starsong/starchoir). Replace all /ABSOLUTE/PATH placeholders:
+# `command -v node` and `npm prefix -g` show the paths. The starchoir bin links to
+# the package's dist/cli.js, which can be used directly instead.
+# Install as ~/.config/systemd/user/starchoir.service.
+[Unit]
+Description=Starchoir (loopback only)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h
+ExecStart=/ABSOLUTE/PATH/node /ABSOLUTE/PATH/bin/starchoir serve
+Environment=STARCHOIR_ORIGIN=https://coordinator.EXAMPLE.ts.net
+Environment=STARCHOIR_PORT=8787
+UMask=0077
+NoNewPrivileges=true
+# With STARCHOIR_LAUNCH_SESSIONS=on, set PrivateTmp=false so local terminals can
+# attach to launched sessions on the user's normal tmux socket.
+PrivateTmp=true
+# Pi TUIs launched in tmux must outlive the coordinator service.
+KillMode=process
+# Unclean exits leave a fail-closed server.lock; inspect before manual restart.
+Restart=no
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,47 @@
+{
+  "challenge": {
+    "v": 1,
+    "type": "challenge",
+    "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "command": {
+    "v": 1,
+    "type": "command",
+    "id": "11111111-1111-4111-8111-111111111111",
+    "runtime": "22222222-2222-4222-8222-222222222222",
+    "localId": "shared-local-session",
+    "seq": 1,
+    "issuedAt": 1700000000000,
+    "expiresAt": 1700000030000,
+    "control": {
+      "kind": "prompt",
+      "text": "fixture prompt"
+    }
+  },
+  "heartbeat": {
+    "v": 1,
+    "type": "heartbeat",
+    "summary": {
+      "localId": "shared-local-session",
+      "cwd": "/work/project",
+      "state": "idle",
+      "pending": false
+    }
+  },
+  "result": {
+    "v": 1,
+    "type": "result",
+    "id": "11111111-1111-4111-8111-111111111111",
+    "seq": 1,
+    "outcome": "invoked"
+  },
+  "media": {
+    "v": 1,
+    "type": "media",
+    "generation": "22222222-2222-4222-8222-222222222222",
+    "rowId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "seq": 2,
+    "mime": "image/png",
+    "data": "aGVsbG8="
+  }
+}

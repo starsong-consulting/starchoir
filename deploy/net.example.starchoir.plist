@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Example launchd user agent for the npm-installed coordinator (npm install -g @starsong/starchoir).
+     Replace absolute paths and origin; do not load unchanged. `command -v node` and `npm prefix -g`
+     show the paths. The starchoir bin links to the package's dist/cli.js, which can be used directly instead.
+     Install as ~/Library/LaunchAgents/net.example.starchoir.plist. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>net.example.starchoir</string>
+  <key>ProgramArguments</key><array>
+    <string>/ABSOLUTE/PATH/node</string>
+    <string>/ABSOLUTE/PATH/bin/starchoir</string>
+    <string>serve</string>
+  </array>
+  <key>WorkingDirectory</key><string>/ABSOLUTE/PATH/HOME</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>STARCHOIR_ORIGIN</key><string>https://coordinator.EXAMPLE.ts.net</string>
+    <key>STARCHOIR_PORT</key><string>8787</string>
+  </dict>
+  <key>Umask</key><integer>63</integer>
+  <key>RunAtLoad</key><true/>
+  <!-- Unclean exits leave a fail-closed server.lock; inspect before manual restart. -->
+  <key>KeepAlive</key><false/>
+</dict></plist>

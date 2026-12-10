@@ -1,0 +1,22 @@
+/* Links: icon, menu and Settings > Links. */
+.link-icon { display:inline-grid; flex:none; place-items:center; width:16px; height:16px; }
+.link-icon > .action-icon { width:100%; height:100%; }
+.link-icon.link-card-tile { width:1.125rem; height:1.125rem; border-radius:var(--r-1); font-size:var(--t-xs); line-height:1; }
+
+.links-menu-list { min-width:14rem; max-width:min(22rem,calc(100vw - 8px)); }
+.links-menu-list a {
+  display:flex; align-items:center; gap:var(--s-2); min-height:var(--h-md); padding:var(--s-1) var(--s-3);
+  border-radius:var(--r-1); color:var(--text); text-decoration:none;
+}
+.links-menu-list a:is(:focus,:hover) { outline:0; background:var(--accent-tint); color:var(--accent-ink); }
+.links-menu-text { display:grid; min-width:0; }
+.links-menu-text > * { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.links-menu-text small { color:var(--muted); font-size:var(--t-xs); }
+
+.links-list .workflow-row > .link-icon { margin-top:var(--s-0); }
+.links-list .workflow-row-title strong { font-family:inherit; font-size:var(--t-sm); }
+.links-row-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; }
+
+.jump-links { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-1); padding:var(--s-1) var(--s-3) var(--s-2); border-top:1px solid var(--line); }
+.jump-links > span { color:var(--muted); font-size:var(--t-xs); font-weight:var(--w-bold); margin-right:var(--s-1); }
+.jump-links small { color:var(--muted); font-size:var(--t-xs); }

@@ -1,0 +1,24 @@
+/* Sidebar families: a root with threads, its child rows and the reparenting drop targets. */
+.sidebar-pane-mark { display:inline-flex; flex:none; color:var(--accent-ink); }
+.sidebar-pane-mark svg { width:14px; height:11px; }
+.thread-dots { display:inline-flex; flex:none; align-items:center; gap:3px; }
+.session-row .thread-dot { width:6px; height:6px; }
+.thread-dots-more { color:var(--muted); font-size:var(--t-xs); font-variant-numeric:tabular-nums; line-height:1; }
+/* Thread rows: smaller and quieter than ordinary rows, indented a little under their root. */
+.sidebar .thread-group .session-row { height:calc(var(--h-row) - 6px); margin-inline-start:var(--s-4); width:auto; color:var(--muted); font-size:var(--t-sm); }
+.thread-group > .thread-group { margin-inline-start:var(--s-4); }
+.sidebar .thread-group .session-row strong { font-size:var(--t-sm); font-weight:400; }
+.sidebar .thread-group .session-row.selected,.sidebar .thread-group .session-row.selected strong { color:var(--text); }
+.thread-group .session-row .harness-mark { width:11px; height:11px; }
+.thread-group .session-row .status-dot { width:6px; height:6px; }
+.thread-prefix,.session-row.thread-context,.session-row.thread-context strong { color:var(--muted); }
+.thread-prefix { font-weight:400; }
+.session-row[draggable=true] { -webkit-user-drag:element; }
+.session-row[data-drop-zone=inside] { position:relative; background:var(--hover); box-shadow:inset 0 0 0 1px var(--accent-border); }
+.session-row[data-drop-zone=before] { box-shadow:inset 0 2px var(--accent); }
+.session-row[data-drop-zone=after] { box-shadow:inset 0 -2px var(--accent); }
+.session-row[data-drop-hint]::after { content:attr(data-drop-hint); position:absolute; inset-block:2px; inset-inline-end:2px; display:flex; align-items:center; max-width:80%; padding:0 var(--s-2); overflow:hidden; border-radius:var(--r-1); background:var(--accent-tint); color:var(--accent-ink); font-size:var(--t-xs); white-space:nowrap; text-overflow:ellipsis; pointer-events:none; }
+.thread-detach-bar { position:sticky; top:0; z-index:2; display:flex; align-items:center; justify-content:center; height:var(--h-row); margin-bottom:var(--s-1); border:1px dashed var(--line-strong); border-radius:var(--r-1); background:var(--surface); color:var(--muted); font-size:var(--t-sm); }
+.thread-detach-bar[data-drop-zone=inside] { border-color:var(--accent); background:var(--accent-tint); color:var(--accent-ink); }
+/* The bar overlays the top of the list instead of pushing the rows down while dragging. */
+.thread-detach-bar { margin-bottom:calc(-1 * var(--h-row)); background:color-mix(in srgb, var(--bg) 92%, transparent); box-shadow:var(--shadow); }

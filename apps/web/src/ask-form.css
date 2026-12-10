@@ -1,0 +1,66 @@
+/* ask_form: agent-defined forms inside the question surface (.questionnaire). */
+.ask-form { max-height:min(80vh, 60rem); overflow:auto; overscroll-behavior:contain; }
+.ask-form-intro { margin:var(--s-1) 0 var(--s-3); font-size:var(--t-md); }
+.ask-form-fields { display:flex; flex-direction:column; gap:var(--s-4); min-width:0; }
+.ask-form-field { display:flex; flex-direction:column; gap:var(--s-1); min-width:0; }
+.ask-form-label { font-size:var(--t-sm); font-weight:var(--w-medium); color:var(--text); }
+.ask-form-required { color:var(--danger); }
+.ask-form-help { font-size:var(--t-xs); color:var(--text-2); }
+.ask-form-help > :first-child, .ask-form-intro > :first-child, .ask-form-detail > :first-child { margin-top:0; }
+.ask-form-help > :last-child, .ask-form-intro > :last-child, .ask-form-detail > :last-child { margin-bottom:0; }
+.ask-form-error { margin:0; font-size:var(--t-xs); color:var(--danger); }
+.ask-form-field[data-invalid] .command-field { border-color:var(--danger); }
+.ask-form-section { border-top:1px solid var(--line); padding-top:var(--s-3); }
+.ask-form-section h3, .ask-form-markdown h3 { margin:0 0 var(--s-1); font-size:var(--t-lg); }
+.ask-form-section > :not(h3) { font-size:var(--t-sm); color:var(--text-2); }
+.ask-form-field .command-field { width:100%; max-width:32rem; }
+.ask-form-field textarea.command-field { max-width:none; min-height:4rem; resize:vertical; }
+.ask-form-textarea { display:flex; flex-direction:column; align-items:start; gap:var(--s-1); min-width:0; }
+.ask-form-textarea textarea { width:100%; }
+.ask-form-preview { width:100%; padding:var(--s-2) var(--s-3); border:1px solid var(--line); border-radius:var(--r-2); background:var(--bg-subtle); font-size:var(--t-sm); }
+.ask-form-check { display:inline-flex; align-items:center; gap:var(--s-2); font-size:var(--t-sm); cursor:pointer; }
+.ask-form-check[data-toggle] input { appearance:none; width:28px; height:16px; margin:0; border:1px solid var(--line-strong); border-radius:8px; background:var(--bg-subtle); position:relative; cursor:pointer; }
+.ask-form-check[data-toggle] input::after { content:''; position:absolute; top:1px; left:1px; width:12px; height:12px; border-radius:50%; background:var(--muted); transition:transform .12s; }
+.ask-form-check[data-toggle] input:checked { background:var(--accent); border-color:var(--accent); }
+.ask-form-check[data-toggle] input:checked::after { transform:translateX(12px); background:var(--on-accent); }
+.ask-form-range { display:flex; align-items:center; gap:var(--s-3); max-width:32rem; }
+.ask-form-range input { flex:1; min-width:0; }
+.ask-form-range output { min-width:4rem; font-size:var(--t-sm); font-variant-numeric:tabular-nums; color:var(--text-2); }
+.ask-form .command-segmented { flex-wrap:wrap; height:auto; min-height:var(--h-md); }
+.ask-form .command-segmented[data-size=sm] { min-height:var(--h-sm); }
+.ask-form .command-segmented button { min-height:calc(var(--h-sm) - 4px); }
+
+/* Tables: one card per row; columns stack on narrow surfaces. */
+.ask-form-table { display:flex; flex-direction:column; gap:var(--s-2); min-width:0; }
+.ask-form-table-head { display:flex; flex-direction:column; gap:var(--s-1); }
+.ask-form-toolbar { position:sticky; top:calc(-1 * .65rem); z-index:1; display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2) var(--s-4); padding:var(--s-2) 0; background:var(--bg); border-bottom:1px solid var(--line); }
+.ask-form-bulk { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2) var(--s-3); min-width:0; }
+.ask-form-counts { display:flex; flex-wrap:wrap; gap:var(--s-1) var(--s-3); font-size:var(--t-xs); color:var(--text-2); }
+.ask-form-counts > span { display:inline-flex; align-items:center; gap:var(--s-1); }
+.ask-form-bulk-controls { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-1); }
+.ask-form-rows { display:flex; flex-direction:column; gap:var(--s-1); margin:0; padding:0; list-style:none; }
+.ask-form-row { display:flex; flex-direction:column; gap:var(--s-2); padding:var(--s-2) var(--s-3); border:1px solid var(--line); border-radius:var(--r-2); background:var(--bg); }
+.ask-form-row[data-decided] { border-left:3px solid var(--accent-border); }
+.ask-form-row[data-selected] { background:var(--selected); }
+.ask-form-row[data-invalid] { border-color:var(--danger); }
+.ask-form-row-main { display:grid; grid-template-columns:auto minmax(0,1fr); gap:var(--s-2) var(--s-3); align-items:start; }
+.ask-form-row-main > .command-check { margin-top:2px; }
+.ask-form-row-text { display:flex; flex-direction:column; gap:var(--s-0); min-width:0; }
+.ask-form-row-title { font-size:var(--t-md); font-weight:var(--w-medium); line-height:1.35; }
+.ask-form-cells { display:flex; flex-wrap:wrap; gap:var(--s-0) var(--s-3); margin:0; font-size:var(--t-xs); color:var(--text-2); }
+.ask-form-cells > div { display:flex; gap:var(--s-1); min-width:0; }
+.ask-form-cells dt { color:var(--muted); }
+.ask-form-cells dd { margin:0; font-family:var(--mono); overflow-wrap:anywhere; }
+.ask-form-row-controls { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2); }
+.ask-form-cell { display:flex; align-items:center; gap:var(--s-1); min-width:0; }
+.ask-form-cell-label { font-size:var(--t-xs); color:var(--text-2); }
+.ask-form-cell .command-field { height:var(--h-sm); max-width:14rem; }
+.ask-form-multi { display:flex; flex-wrap:wrap; gap:var(--s-1) var(--s-3); }
+.ask-form-row .command-icon-button[data-filled] { color:var(--accent); }
+.ask-form-detail { padding:var(--s-2) var(--s-3); border-left:2px solid var(--line-strong); background:var(--bg-subtle); font-size:var(--t-sm); overflow-wrap:anywhere; }
+.ask-form-note textarea { width:100%; min-height:3rem; resize:vertical; }
+@container (min-width:44rem) {
+  .ask-form-row-main { grid-template-columns:auto minmax(0,1fr) auto; }
+  .ask-form-row-controls { grid-column:auto; justify-content:end; }
+}
+.ask-form-actions { position:sticky; bottom:calc(-1 * .65rem); padding:var(--s-2) 0; background:var(--bg); border-top:1px solid var(--line); }

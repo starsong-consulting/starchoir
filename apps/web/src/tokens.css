@@ -1,0 +1,121 @@
+/*
+ * Design tokens. Every color, radius, font size and control height in the app CSS comes from here.
+ *
+ * Spacing   --s-0..6      2 4 6 8 12 16 24px
+ * Radius    --r-1 3px     controls, chips, menu items
+ *           --r-2 5px     surfaces: menus, popovers, cards, dialogs, composer
+ *           50% only for status dots
+ * Type      --font-ui, --mono families; --font-brand (Funnel Display, OFL, fonts/OFL.txt) for the wordmark, display headings and dialog headers
+ *           --t-xs 11px   counts, timestamps, badges, captions
+ *           --t-sm 12px   controls, menus, tool rows, sidebar meta
+ *           --t-md 13px   default UI text, sidebar titles, dialog body
+ *           --t-lg 14px   conversation prose
+ *           --t-xl 16px   dialog titles on mobile, markdown headings
+ *           --t-mono 12px paths, IDs, code (with --mono)
+ *           weights --w-medium 550 (labels, titles), --w-bold 650 (headings)
+ * Heights   --h-xs 20 / --h-sm 24 / --h-md 28 / --h-lg 32 / --h-row 28 (fine pointer)
+ *           28 / 32 / 36 / 40 / 40 on coarse pointers or <=700px
+ *           --bar-h       chrome bar height: one --h-md control plus --s-1 above and below
+ *           --control-h is the legacy 32px default for unmigrated base button/input rules.
+ * Color     surfaces --bg (canvas), --bg-subtle (sidebar), --surface, --surface-raised (menus, dialogs),
+ *           --hover, --selected, --selected-strong; lines --line, --line-strong;
+ *           text --text, --text-2, --muted; --accent, --accent-hover, --accent-ink, --accent-tint,
+ *           --accent-border, --on-accent (text on filled accent).
+ *           Tones: --danger --warn --success --attention --info, each with -tint (background)
+ *           and -border; use the bare tone for text, icons and dots.
+ *           --backdrop (modal scrim), --shadow-pop, --focus, --text-selection (+ -ink) for selected text.
+ * Status    --status-idle/busy/waiting/compacting/error/offline map session states to tones;
+ *           .status-dot classes in style.css consume them.
+ * Dark mode only redefines tokens under :root[data-theme=dark]; component CSS never branches on theme.
+ */
+@font-face { font-family:"Funnel Display"; src:url(./fonts/funnel-display.woff2) format("woff2"); font-weight:300 800; font-display:swap; }
+:root {
+  --font-brand:"Funnel Display",var(--font-ui);
+  --font-ui:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --mono:"Cascadia Code","Cascadia Mono",SFMono-Regular,Consolas,"Liberation Mono",monospace;
+
+  --s-0:2px; --s-1:4px; --s-2:6px; --s-3:8px; --s-4:12px; --s-5:16px; --s-6:24px;
+  --r-1:3px; --r-2:5px;
+  --t-xs:.6875rem; --t-sm:.75rem; --t-md:.8125rem; --t-lg:.875rem; --t-xl:1rem; --t-mono:.75rem;
+  --lh-xs:14px; --lh-sm:16px; --lh-md:18px; --lh-lg:22px;
+  --w-medium:550; --w-bold:650;
+  --h-xs:20px; --h-sm:24px; --h-md:28px; --h-lg:32px; --h-row:28px;
+  --control-h:32px;
+  --bar-h:calc(var(--h-md) + 2 * var(--s-1));
+
+  --bg:#ffffff;
+  --bg-subtle:#f3f5f7;
+  --surface:#f6f7f9;
+  --surface-raised:#ffffff;
+  --hover:#eceff2;
+  --selected:#e2e9ff;
+  --selected-strong:#bccbfa;
+  --text-selection:#c3d1fc; --text-selection-ink:#0f1733;
+  --line:#e2e6ea;
+  --line-strong:#cdd3da;
+  --text:#17202a;
+  --text-2:#3b4652;
+  --muted:#5b6673;
+  --accent:#2f5be6;
+  --accent-hover:#2449c4;
+  --accent-ink:#2449c4;
+  --accent-tint:#eef2ff;
+  --accent-border:#b6c6f8;
+  --on-accent:#ffffff;
+  --danger:#b42318; --danger-tint:#fef3f2; --danger-border:#f1c4bf;
+  --warn:#9a5b00; --warn-tint:#fff6e5; --warn-border:#e5c48f;
+  --success:#256a3e; --success-tint:#e7f5ea; --success-border:#a9d5b5;
+  --attention:#72518f; --attention-tint:#f3edf8; --attention-border:#cdb8df;
+  --info:#0b6e99; --info-tint:#e6f4fa; --info-border:#a6d3e6;
+  --backdrop:rgb(16 24 32 / .4);
+  --shadow-pop:0 6px 20px rgb(16 24 40 / .12),0 1px 2px rgb(16 24 40 / .06);
+  --focus:var(--accent);
+
+  /* Status dots are small fills read at a glance, so they use saturated hues rather than the text tones. */
+  --status-idle:#10b39b;
+  --status-busy:#f29900;
+  --status-waiting:#a24ee8;
+  --status-compacting:#2f7cf6;
+  --status-error:#e5322d;
+  --status-offline:#a3acb6;
+
+  color-scheme:light;
+}
+@media (max-width:700px), (pointer:coarse) {
+  :root { --h-xs:28px; --h-sm:32px; --h-md:36px; --h-lg:40px; --h-row:40px; }
+}
+:root[data-theme=dark] {
+  color-scheme:dark;
+  --bg:#171d24;
+  --bg-subtle:#1c232c;
+  --surface:#202832;
+  --surface-raised:#242d38;
+  --hover:#303b48;
+  --selected:#253259;
+  --selected-strong:#33467d;
+  --text-selection:#3a4f8f; --text-selection-ink:#ffffff;
+  --line:#394451;
+  --line-strong:#546273;
+  --text:#e8edf3;
+  --text-2:#cad2dc;
+  --muted:#a6b2bf;
+  --accent:#8ea8ff;
+  --accent-hover:#b0c3ff;
+  --accent-ink:#a9bdff;
+  --accent-tint:#1d2747;
+  --accent-border:#3f548f;
+  --on-accent:#0f1733;
+  --danger:#ffaaa1; --danger-tint:#43292c; --danger-border:#82464a;
+  --warn:#ffcd7d; --warn-tint:#3e3223; --warn-border:#7a6037;
+  --success:#a4dbb6; --success-tint:#223c31; --success-border:#3f6f55;
+  --attention:#d6b2f2; --attention-tint:#33283f; --attention-border:#6a5384;
+  --info:#7cc8ec; --info-tint:#17323f; --info-border:#36627a;
+  --backdrop:rgb(0 0 0 / .55);
+  --shadow-pop:0 8px 24px #0008;
+  --status-idle:#2fdcc2;
+  --status-busy:#ffb020;
+  --status-waiting:#c27bff;
+  --status-compacting:#5c9dff;
+  --status-error:#ff5f57;
+  --status-offline:#68737f;
+}

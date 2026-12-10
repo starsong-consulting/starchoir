@@ -1,0 +1,25 @@
+{
+  "id": "starchoir",
+  "name": "Starchoir",
+  "description": "Bidirectional authenticated coordinator channel and agent tools.",
+  "categories": ["developer-tools"],
+  "channels": ["starchoir"],
+  "channelConfigs": {
+    "starchoir": {
+      "label": "Starchoir",
+      "schema": { "type": "object", "additionalProperties": false, "properties": { "enabled": { "type": "boolean" } } }
+    }
+  },
+  "contracts": { "tools": ["remote_sessions", "remote_message", "remote_reply", "remote_message_status", "agent_mail"] },
+  "activation": { "onStartup": true },
+  "doctorContract": { "configRepair": true },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "stateDir": { "type": "string" },
+      "tailscaleSocket": { "type": "string" },
+      "tailscaleHost": { "type": "string" }
+    }
+  }
+}

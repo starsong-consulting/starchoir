@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+test('push worker displays bounded text and opens only same-origin session links without caching pages', async () => {
+  const listeners: Record<string, (event: any) => void> = {}; const shown: any[] = []; const opened: string[] = []; let work: Promise<unknown> | undefined;
+  const self = { location: { origin: 'https://coordinator.example' }, addEventListener: (name: string, handler: (event: any) => void) => { listeners[name] = handler; }, registration: { showNotification: async (title: string, options: unknown) => { shown.push({ title, options }); } }, clients: { matchAll: async (): Promise<any[]> => [], openWindow: async (url: string) => { opened.push(url); } } };
+  runInNewContext(readFileSync('apps/web/public/sw.js', 'utf8'), { self, URL });
+  assert.equal(listeners.fetch, undefined);
+  listeners.push({ data: { json: () => ({ title: 'Pi <script>', body: 'question', url: 'https://evil.example/path', tag: 'x' }) }, waitUntil: (promise: Promise<unknown>) => { work = promise; } }); await work;
+  assert.equal(shown[0].title, 'Pi <script>'); assert.equal(shown[0].options.data.url, '/');
+  listeners.notificationclick({ notification: { close: () => {}, data: { url: '//evil.example/path' } }, waitUntil: (promise: Promise<unknown>) => { work = promise; } }); await work; assert.equal(opened[0], 'https://coordinator.example/');
+  listeners.notificationclick({ notification: { close: () => {}, data: { url: '/s/session' } }, waitUntil: (promise: Promise<unknown>) => { work = promise; } }); await work; assert.equal(opened[1], 'https://coordinator.example/s/session');
+  const navigated: string[] = []; const client = { url: 'https://coordinator.example/s/other', navigate: async (url: string) => { navigated.push(url); return client; }, focus: async () => {} }; self.clients.matchAll = async () => [client];
+  listeners.notificationclick({ notification: { close: () => {}, data: { url: '/s/notified' } }, waitUntil: (promise: Promise<unknown>) => { work = promise; } }); await work;
+  assert.equal(navigated[0], 'https://coordinator.example/s/notified'); assert.equal(opened.length, 2);
+  const exact = { ...client, url: 'https://coordinator.example/m/host/session', navigate: async (url: string) => { navigated.push(`exact:${url}`); return client; } };
+  self.clients.matchAll = async () => [client, exact];
+  listeners.notificationclick({ notification: { close: () => {}, data: { url: '/m/host/session?ignored=yes#hash' } }, waitUntil: (promise: Promise<unknown>) => { work = promise; } }); await work;
+  assert.equal(navigated.at(-1), 'exact:https://coordinator.example/m/host/session');
+  self.clients.matchAll = async () => [{ ...client, navigate: async () => null }];
+  listeners.notificationclick({ notification: { close: () => {}, data: { url: '/s/fallback' } }, waitUntil: (promise: Promise<unknown>) => { work = promise; } }); await work;
+  assert.equal(opened.at(-1), 'https://coordinator.example/s/fallback');
+  const unfocusable = { ...client, focus: async () => { throw new Error('denied'); }, navigate: async () => unfocusable };
+  self.clients.matchAll = async () => [unfocusable];
+  listeners.notificationclick({ notification: { close: () => {}, data: { url: '/api/logout' } }, waitUntil: (promise: Promise<unknown>) => { work = promise; } }); await work;
+  assert.equal(opened.at(-1), 'https://coordinator.example/');
+});

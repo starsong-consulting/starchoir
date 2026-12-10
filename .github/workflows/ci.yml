@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          toolkit-token: ${{ secrets.TOOLKIT_TOKEN }}
+      - run: npm run typecheck
+      - run: npm run build
+      - run: node scripts/check-imports.mjs
+      - run: npm run check:package
+      - run: npm audit --omit=dev --audit-level=high
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          toolkit-token: ${{ secrets.TOOLKIT_TOKEN }}
+      - run: sudo apt-get install -y --no-install-recommends tmux
+      - run: npm run build
+      - run: node scripts/test-files.mjs --shard ${{ matrix.shard }}/4

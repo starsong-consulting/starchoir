@@ -1,0 +1,240 @@
+/* Primitives from CommandControls.tsx and CommandMenu.tsx. Values come from tokens.css only. */
+
+/* Button */
+.command-button {
+  --button-bg:var(--surface); --button-hover:var(--hover); --button-line:var(--line-strong); --button-ink:var(--text);
+  display:inline-flex; align-items:center; justify-content:center; gap:var(--s-1);
+  max-width:100%; min-height:var(--h-md); padding:0 var(--s-3);
+  border:1px solid var(--button-line); border-radius:var(--r-1); background:var(--button-bg); color:var(--button-ink);
+  font:inherit; font-size:var(--t-sm); font-weight:var(--w-medium); line-height:var(--lh-sm); overflow-wrap:anywhere;
+}
+.command-button[data-size=sm] { min-height:var(--h-sm); padding:0 var(--s-2); }
+.command-button[data-variant=primary] { --button-bg:var(--accent); --button-hover:var(--accent-hover); --button-line:var(--accent); --button-ink:var(--on-accent); }
+.command-button[data-variant=ghost] { --button-bg:transparent; --button-line:transparent; --button-ink:var(--text-2); padding:0 var(--s-2); }
+.command-button[data-variant=danger] { --button-bg:var(--danger-tint); --button-hover:color-mix(in srgb,var(--danger) 14%,var(--danger-tint)); --button-line:var(--danger-border); --button-ink:var(--danger); }
+.command-button:hover:not(:disabled) { background:var(--button-hover); }
+.command-button > svg { width:16px; height:16px; flex:none; }
+.command-button[data-size=sm] > svg { width:14px; height:14px; }
+.command-button[data-variant=ghost] > svg { color:var(--muted); }
+.command-button[data-variant=ghost][aria-pressed=true] { --button-bg:var(--selected); --button-hover:var(--selected); --button-ink:var(--accent-ink); }
+.command-button[data-variant=ghost][aria-pressed=true] > svg { color:currentColor; }
+
+/* IconButton */
+.command-icon-button {
+  --icon-box:var(--h-md); --icon-size:16px;
+  display:inline-grid; flex:none; place-items:center; width:var(--icon-box); height:var(--icon-box); min-height:0; padding:0;
+  border:1px solid transparent; border-radius:var(--r-1); background:transparent; color:var(--muted);
+}
+.command-icon-button[data-size=xs] { --icon-box:var(--h-xs); --icon-size:14px; }
+.command-icon-button[data-size=sm] { --icon-box:var(--h-sm); --icon-size:14px; }
+.command-icon-button[data-size=lg] { --icon-box:var(--h-lg); }
+.command-icon-button[data-variant=outline] { border-color:var(--line-strong); background:var(--bg); }
+.command-icon-button:hover:not(:disabled) { background:var(--hover); color:var(--text); }
+.command-icon-button[aria-pressed=true] { background:var(--selected); color:var(--accent-ink); }
+.command-icon-button > svg { width:var(--icon-size); height:var(--icon-size); }
+.command-icon-button[data-count] { grid-auto-flow:column; gap:var(--s-1); width:auto; min-width:var(--icon-box); padding:0 var(--s-2); }
+:is(.command-icon-button,.command-button[data-variant=ghost])[aria-expanded=true] { background:var(--hover); color:var(--text); }
+
+/* Count */
+.command-count { color:var(--text-2); font-size:var(--t-xs); font-weight:var(--w-medium); font-variant-numeric:tabular-nums; line-height:var(--lh-xs); }
+.command-count[data-tone=accent] { min-width:16px; padding:0 var(--s-1); border-radius:8px; background:var(--accent); color:var(--on-accent); font-weight:var(--w-bold); text-align:center; }
+[aria-pressed=true] > .command-count { color:inherit; }
+
+/* Bar: one row of --h-md controls */
+.command-bar { display:flex; align-items:center; gap:var(--s-1); min-width:0; }
+:where(.command-bar) > * { flex:none; }
+
+/* Field, Checkbox */
+.command-field {
+  max-width:100%; min-width:0; min-height:var(--h-md); padding:0 var(--s-2);
+  border:1px solid var(--line-strong); border-radius:var(--r-1); background:var(--bg); color:var(--text);
+  font:inherit; font-size:var(--t-sm); font-weight:400; line-height:var(--lh-sm);
+}
+textarea.command-field { display:block; width:100%; margin-top:var(--s-1); padding:var(--s-1) var(--s-2); resize:vertical; }
+.command-check { accent-color:var(--accent); flex:none; }
+.command-form-field { display:grid; gap:var(--s-1); min-width:0; font-size:var(--t-sm); }
+.command-form-label { color:var(--text-2); font-weight:var(--w-medium); }
+.command-form-field > small { color:var(--muted); font-size:var(--t-xs); }
+
+/* Select */
+.command-select { position:relative; display:inline-flex; min-width:0; max-width:100%; vertical-align:middle; }
+.command-select-trigger {
+  display:flex; align-items:center; justify-content:space-between; gap:var(--s-2); width:100%; min-width:0;
+  min-height:var(--h-md); padding:0 var(--s-1) 0 var(--s-2);
+  border:1px solid var(--line-strong); border-radius:var(--r-1); background:var(--bg); color:var(--text);
+  font:inherit; font-size:var(--t-sm); font-weight:400; line-height:var(--lh-sm); text-align:left;
+}
+.command-select[data-size=sm] .command-select-trigger { min-height:var(--h-sm); }
+.command-select-trigger:hover:not(:disabled) { background:var(--bg); border-color:var(--muted); }
+.command-select-trigger > svg { flex:none; width:14px; height:14px; color:var(--muted); }
+.command-select-value { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.command-select[data-variant=ghost] .command-select-trigger { gap:var(--s-1); padding:0 var(--s-2); border-color:transparent; background:transparent; color:var(--text-2); font-weight:var(--w-medium); }
+.command-select[data-variant=ghost] .command-select-trigger:hover:not(:disabled) { border-color:transparent; background:var(--hover); }
+.command-select[data-variant=ghost] .command-select-trigger[aria-expanded=true] { background:var(--hover); }
+.command-select[data-variant=ghost] .command-select-trigger > svg:first-child { width:16px; height:16px; }
+.command-select[data-size=sm] .command-select-trigger > svg:first-child { width:14px; height:14px; }
+.command-select-placeholder { color:var(--muted); }
+
+/* Shared floating surface: Select listbox, Popover, Menu */
+.command-popover,.command-menu-list {
+  box-sizing:border-box; padding:var(--s-1); overflow:auto; overscroll-behavior:contain;
+  border:1px solid var(--line-strong); border-radius:var(--r-2); background:var(--surface-raised); color:var(--text);
+  box-shadow:var(--shadow-pop); font-size:var(--t-sm);
+}
+.command-popover { position:fixed; z-index:1000; max-width:min(28rem,calc(100vw - 8px)); }
+.command-popover-root { position:relative; display:inline-flex; min-width:0; }
+.command-popover-panel { padding:var(--s-3); }
+.command-listbox [role=option] {
+  display:flex; align-items:center; gap:var(--s-2); min-height:var(--h-md); padding:0 var(--s-3) 0 var(--s-1);
+  border-radius:var(--r-1); cursor:pointer; white-space:nowrap;
+}
+.command-listbox [role=option][data-active] { background:var(--accent-tint); color:var(--accent-ink); }
+.command-listbox [role=option][aria-selected=true] { font-weight:var(--w-medium); }
+.command-listbox [role=option][aria-disabled=true] { opacity:.5; cursor:default; }
+.command-listbox [role=option] small { margin-left:auto; padding-left:var(--s-3); color:var(--muted); font-size:var(--t-xs); }
+.command-option-check { display:grid; flex:none; place-items:center; width:14px; }
+.command-option-check .action-icon { width:14px; height:14px; }
+.command-option-label { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.command-listbox-group,.command-menu-group { padding:var(--s-1) var(--s-3); color:var(--muted); font-size:var(--t-xs); font-weight:var(--w-bold); overflow-wrap:anywhere; }
+
+/* Menu (CommandMenu); placement rules live with each trigger in style.css */
+.command-menu-list { width:max-content; }
+.command-menu-list .action-icon { flex:none; width:14px; height:14px; color:var(--muted); }
+.command-menu-list button[data-tone=danger] { color:var(--danger); }
+.command-menu-list button[data-tone=danger] .action-icon { color:currentColor; }
+.command-menu-list button[data-tone=danger]:not(:disabled):is(:focus,:hover) { background:var(--danger-tint); color:var(--danger); }
+.command-menu-list [role=group] + [role=group] { margin-top:var(--s-1); padding-top:var(--s-1); border-top:1px solid var(--line); }
+.command-menu-list button {
+  display:flex; align-items:center; gap:var(--s-2); width:100%; min-height:var(--h-md); padding:0 var(--s-3);
+  border:0; border-radius:var(--r-1); background:transparent; color:var(--text); font:inherit; font-size:var(--t-sm); text-align:left;
+}
+.command-menu-list button:not(:disabled):is(:focus,:hover) { background:var(--accent-tint); color:var(--accent-ink); }
+.command-menu-list button:disabled { opacity:.55; cursor:default; }
+.command-menu-list [role=menuitemcheckbox] { padding-left:var(--s-1); }
+
+/* Segmented */
+.command-segmented { display:inline-flex; flex:none; gap:1px; height:var(--h-md); padding:1px; border:1px solid var(--line-strong); border-radius:var(--r-1); background:var(--bg); }
+.command-segmented[data-size=sm] { height:var(--h-sm); }
+.command-segmented button {
+  display:inline-flex; align-items:center; gap:var(--s-1); min-height:0; height:100%; padding:0 var(--s-2);
+  border:0; border-radius:2px; background:transparent; color:var(--text-2); font-size:var(--t-sm); font-weight:var(--w-medium);
+}
+.command-segmented button[aria-checked=true] { background:var(--selected); color:var(--accent-ink); }
+.command-segmented .action-icon { width:14px; height:14px; }
+
+/* Tabs: underlined row, or a vertical section list */
+.command-tabs { display:flex; gap:var(--s-1); min-width:0; }
+.command-tabs[data-orientation=horizontal] { border-bottom:1px solid var(--line); }
+.command-tabs[data-orientation=vertical] { flex-direction:column; gap:1px; }
+.command-tabs [role=tab] {
+  display:inline-flex; align-items:center; gap:var(--s-2); min-width:0; min-height:var(--h-md); padding:0 var(--s-3);
+  border:0; border-radius:var(--r-1); background:transparent; color:var(--text-2); font:inherit; font-size:var(--t-sm); font-weight:var(--w-medium); white-space:nowrap;
+}
+.command-tabs[data-orientation=horizontal] [role=tab] { margin-bottom:-1px; border-bottom:2px solid transparent; border-radius:var(--r-1) var(--r-1) 0 0; }
+.command-tabs[data-orientation=horizontal] [role=tab][aria-selected=true] { border-bottom-color:var(--accent); color:var(--accent-ink); }
+.command-tabs[data-orientation=vertical] [role=tab] { justify-content:flex-start; width:100%; }
+.command-tabs[data-orientation=vertical] [role=tab][aria-selected=true] { background:var(--selected); color:var(--accent-ink); }
+.command-tabs [role=tab]:hover:not([aria-selected=true]) { background:var(--hover); color:var(--text); }
+.command-tabs [role=tab]:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+.command-tabs [role=tab] .action-icon { flex:none; width:14px; height:14px; color:var(--muted); }
+.command-tabs [role=tab][aria-selected=true] .action-icon { color:currentColor; }
+.command-tab-label { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+[role=tabpanel]:focus { outline:none; }
+
+/* Dialog: sm 360, md 520, lg 760; a full-height sheet on narrow screens */
+.command-dialog {
+  width:min(var(--dialog-w,32.5rem),calc(100% - 1.5rem)); max-width:none; max-height:85dvh; padding:0;
+  overflow:hidden; border:1px solid var(--line-strong); border-radius:var(--r-2);
+  background:var(--surface-raised); color:var(--text); box-shadow:var(--shadow-pop);
+}
+.command-dialog[data-size=sm] { --dialog-w:22.5rem; }
+.command-dialog[data-size=lg] { --dialog-w:47.5rem; }
+.command-dialog[open] { display:flex; flex-direction:column; }
+.command-dialog::backdrop { background:var(--backdrop); }
+.dialog-header {
+  display:flex; flex:none; align-items:center; gap:var(--s-2); min-height:40px; padding:0 var(--s-2) 0 var(--s-5);
+  border-bottom:1px solid var(--line);
+}
+.dialog-header h2 { flex:1; min-width:0; margin:0; font-family:var(--font-brand); font-size:var(--t-md); font-weight:var(--w-bold); line-height:var(--lh-md); overflow-wrap:anywhere; }
+.dialog-body,.dialog-stack { display:grid; align-content:start; gap:var(--s-4); grid-template-columns:minmax(0,1fr); }
+.dialog-body { padding:var(--s-4) var(--s-5); overflow:auto; overscroll-behavior:contain; font-size:var(--t-md); line-height:var(--lh-md); overflow-wrap:anywhere; }
+.dialog-body h3 { margin:0; font-size:var(--t-md); font-weight:var(--w-bold); }
+.dialog-body > section > h3:first-child { display:none; }
+.dialog-copy { margin:0; font-size:var(--t-md); line-height:var(--lh-md); color:var(--text-2); }
+.dialog-lead { font-weight:var(--w-medium); }
+.dialog-actions,.dialog-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:var(--s-3); }
+.dialog-actions { padding-top:var(--s-3); border-top:1px solid var(--line); }
+.dialog-footer { flex:none; padding:var(--s-3) var(--s-5); border-top:1px solid var(--line); }
+@media (max-width:700px) {
+  /* Small and medium dialogs are bottom sheets sized to their content; large ones fill the screen. */
+  .command-dialog { width:100%; max-width:100%; height:fit-content; max-height:100dvh; margin:auto 0 0; border:0; border-radius:var(--r-2) var(--r-2) 0 0; }
+  .command-dialog[data-size=lg] { height:100dvh; margin:0; border-radius:0; }
+  .dialog-header h2 { font-size:var(--t-xl); }
+  .dialog-header { padding-left:var(--s-4); }
+  .dialog-body { padding:var(--s-4); }
+}
+
+/* Chip; the label tone tints itself from --label-color so it reads on both themes */
+.command-chip,.label-pill {
+  display:inline-block; max-width:100%; height:18px; padding:0 var(--s-1);
+  border:1px solid var(--chip-line,var(--line)); border-radius:var(--r-1); background:var(--chip-bg,var(--surface)); color:var(--chip-ink,var(--text-2));
+  font-size:var(--t-xs); font-weight:var(--w-medium); line-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; vertical-align:middle;
+}
+.command-chip > .action-icon { width:12px; height:12px; margin-inline-end:var(--s-0); vertical-align:-2px; }
+.command-chip[data-tone=accent] { --chip-bg:var(--accent-tint); --chip-ink:var(--accent-ink); --chip-line:var(--accent-border); }
+.command-chip:is([data-tone=danger],[data-tone=warn],[data-tone=success],[data-tone=attention],[data-tone=info]) { --chip-bg:var(--tone-tint); --chip-ink:var(--tone); --chip-line:var(--tone-border); }
+:is(.command-chip,.command-callout,.command-toast)[data-tone=danger] { --tone:var(--danger); --tone-tint:var(--danger-tint); --tone-border:var(--danger-border); }
+:is(.command-chip,.command-callout)[data-tone=warn] { --tone:var(--warn); --tone-tint:var(--warn-tint); --tone-border:var(--warn-border); }
+:is(.command-chip,.command-callout,.command-toast)[data-tone=success] { --tone:var(--success); --tone-tint:var(--success-tint); --tone-border:var(--success-border); }
+.command-chip[data-tone=attention] { --tone:var(--attention); --tone-tint:var(--attention-tint); --tone-border:var(--attention-border); }
+:is(.command-chip,.command-callout)[data-tone=info] { --tone:var(--info); --tone-tint:var(--info-tint); --tone-border:var(--info-border); }
+.command-chip[data-tone=label],.label-pill {
+  --chip-bg:color-mix(in srgb,var(--label-color) 18%,var(--bg)); --chip-line:color-mix(in srgb,var(--label-color) 40%,var(--bg));
+  --chip-ink:color-mix(in srgb,var(--label-color) 72%,var(--text));
+}
+:root[data-theme=dark] :is(.command-chip[data-tone=label],.label-pill) {
+  --chip-bg:color-mix(in srgb,var(--label-color) 28%,var(--bg)); --chip-line:color-mix(in srgb,var(--label-color) 45%,var(--bg));
+  --chip-ink:color-mix(in srgb,var(--label-color) 45%,var(--text));
+}
+
+/* Callout */
+.command-callout {
+  display:flex; align-items:flex-start; gap:var(--s-2); padding:var(--s-2) var(--s-3);
+  border:1px solid var(--tone-border); border-radius:var(--r-2); background:var(--tone-tint); color:var(--text);
+  font-size:var(--t-sm); line-height:var(--lh-sm);
+}
+.command-callout > .action-icon { flex:none; width:14px; height:14px; margin-top:1px; color:var(--tone); }
+.command-callout-body { display:grid; flex:1; gap:var(--s-0); min-width:0; overflow-wrap:anywhere; }
+.command-callout-body strong { font-weight:var(--w-bold); color:var(--tone); }
+.command-callout-action { flex:none; align-self:center; }
+
+/* Toast */
+/* Top center under the top bar: it covers the oldest visible transcript lines, never the composer, the sidebar or a docked preview's tabs. */
+.command-toasts { position:fixed; top:calc(var(--bar-h) + var(--s-2)); left:50%; transform:translateX(-50%); z-index:1100; display:grid; gap:var(--s-2); width:min(22rem,calc(100vw - 2 * var(--s-5))); pointer-events:none; }
+.command-toast {
+  display:flex; align-items:center; gap:var(--s-2); min-height:var(--h-lg); padding:var(--s-1) var(--s-1) var(--s-1) var(--s-3);
+  border:1px solid var(--line-strong); border-left:3px solid var(--tone,var(--accent)); border-radius:var(--r-2);
+  background:var(--surface-raised); color:var(--text); box-shadow:var(--shadow-pop); font-size:var(--t-sm); pointer-events:auto;
+}
+.command-toast > span { flex:1; min-width:0; overflow-wrap:anywhere; }
+@media (max-width:700px) { .command-toasts { left:var(--s-3); right:var(--s-3); transform:none; width:auto; } }
+
+/* Empty state */
+.command-empty { display:grid; justify-items:center; gap:var(--s-1); padding:var(--s-6) var(--s-4); color:var(--muted); font-size:var(--t-sm); text-align:center; }
+.command-empty > .action-icon { width:20px; height:20px; }
+.command-empty > strong { color:var(--text); font-size:var(--t-md); font-weight:var(--w-bold); }
+.command-empty > p { max-width:28rem; margin:0; line-height:var(--lh-sm); }
+.command-empty-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:var(--s-2); margin-top:var(--s-2); }
+
+/* Shared states */
+:is(.command-button,.command-icon-button,.command-field,.command-check,.command-select-trigger,.command-segmented button):focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
+:is(.command-button,.command-icon-button,.command-field,.command-check,.command-select-trigger,.command-segmented button):disabled { opacity:.55; cursor:not-allowed; }
+@media (max-width:700px), (pointer:coarse) {
+  .command-field,.command-select-trigger { font-size:1rem; }
+  label:has(> .command-check) { min-height:var(--h-md); }
+}
+.appearance-setting { display:flex; align-items:center; justify-content:space-between; gap:var(--s-3); }
+.command-menu-icons { display:flex; flex-wrap:wrap; gap:var(--s-1); padding:0 var(--s-2) var(--s-1); }
+.command-menu-list .command-menu-icons button { justify-content:center; width:var(--h-md); min-width:var(--h-md); padding:0; }
+.command-menu-list .command-menu-icons .action-icon { width:16px; height:16px; color:currentColor; }
+.command-select-short { display:none; }

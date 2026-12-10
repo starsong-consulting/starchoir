@@ -1,0 +1,84 @@
+# Changelog
+
+All notable changes to Starchoir are documented in this file. The format is based
+on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the packages
+follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- npm packages: `@starsong/starchoir` (coordinator, `starchoir` CLI and the built
+  dashboard), `@starsong/starchoir-agent` (Pi extension, `starchoir-enroll` and the
+  native harness host) and `@starsong/starchoir-openclaw` (OpenClaw plugin).
+  Install the agent with `pi install npm:@starsong/starchoir-agent`. The
+  coordinator package serves its bundled dashboard without a checkout.
+- Continuous integration runs typecheck, build, tests and the package check;
+  `v*` tags publish the three packages to npm with provenance.
+- CONTRIBUTING.md, SECURITY.md and this changelog. The README is rewritten for
+  new users; the detailed feature reference moves to `docs/sessions.md`,
+  `docs/dashboard.md` and `docs/files.md`.
+- `starchoir start` runs the coordinator in a terminal, shows the admin token once
+  on the start that creates it and opens the dashboard.
+- `--host <ip> --dangerously-expose-to-network` lets `start` and `serve` listen on
+  an address other than 127.0.0.1, with a warning on every start.
+- `starchoir-launcher` in the agent package starts and resumes dashboard sessions
+  on a machine without a running Pi TUI.
+
+### Changed
+
+- Launchers offer Claude Code, Codex and Antigravity wherever their CLI is found
+  (PATH, next to Node.js or `~/.local/bin`), as Gemini CLI already was.
+  `STARCHOIR_<HARNESS>_BIN` now only overrides the lookup.
+- Breaking: the project is renamed from PiRC (Pi Remote Coordinator) to
+  Starchoir. Environment variables, state directories, the enrollment command,
+  the systemd unit and launchd label, the OpenClaw plugin and channel id, the
+  MCP server, capability headers, cookies, browser storage keys and custom
+  session entry types use Starchoir names.
+- Environment variables are named `STARCHOIR_*`. `PI_REMOTE_*` and `PIRC_*`
+  variables still apply when the `STARCHOIR_*` variable of the same name is unset.
+- Coordinator state lives in `~/.local/state/starchoir`. `starchoir serve` moves an
+  existing `~/.local/state/pi-remote-coordinator` there and leaves a symlink at
+  the old path.
+- Agent state lives in `~/.local/state/starchoir-agent`. An existing
+  `~/.pi/remote-coordinator` stays in use until it is moved by hand with all
+  agent sessions stopped. The same applies to `~/.openclaw/pi-remote` (now
+  `~/.openclaw/starchoir`) and `~/.local/state/pi-coordinator-link` (now
+  `~/.local/state/starchoir-link`).
+- The enrollment command is `starchoir-enroll` (was `pi-remote-enroll`); the
+  OpenClaw plugin id is `starchoir` (was `pi-remote`).
+- The deployment templates are `deploy/starchoir.service` and
+  `deploy/net.example.starchoir.plist` and run the npm-installed coordinator.
+- Older headers, cookies, storage keys, entry types, layout files and session
+  links are still read, so existing agents, browsers and transcripts keep
+  working across the upgrade.
+
+See [upgrading from a PiRC install](docs/deployment.md#upgrading-from-a-pirc-install)
+for the migration steps.
+
+## Development history before packaging
+
+Starchoir was developed from September to December 2026 and used from source
+checkouts before the npm packages existed. The main steps, in order:
+
+- Pi sessions connect through an extension with Ed25519 machine enrollment,
+  revocation and outbound WebSockets; a loopback-only coordinator serves a web
+  dashboard with an admin token login, session inventory, prompt, steer,
+  follow-up and abort, and a durable command ledger.
+- Remote questionnaires, terminal confirmations, model and thinking controls,
+  compaction, reloads, slash commands, conversation tree navigation and forks.
+- Private file uploads, previews and downloads, folder export, encrypted web
+  push notifications and device-local input recovery.
+- Session launching in tmux, resume of ended conversations and migration of a
+  session with selected workspace files to another machine.
+- Cross-machine peer messaging, the OpenClaw channel plugin, an isolated mail
+  broker and the coordinator link between two coordinators.
+- Workspaces with directional access rules and per-message approval.
+- Conversation goals, attention flags, scheduled wake-ups, saved workflows,
+  channels for webhook events and private secret requests.
+- Native Codex, Antigravity, Claude Code and Gemini CLI sessions through the
+  native host, with provider login from the dashboard, approval modes and
+  harness switching between Pi and native harnesses.
+- Threads with their own panes, a tiling dashboard with tabs and splits, a Work
+  overview, the Dispatcher, usage and quota forecasts, and rich file previews.
+- Licensed under AGPL-3.0-or-later.

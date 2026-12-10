@@ -1,0 +1,9 @@
+{
+  "status": "SUCCESS", "num_turns": 0, "conversation_id": "",
+  "command": { "name": "usage", "data": { "groups": [
+    { "name": "Individual", "buckets": [
+      { "name": "Individual allowance", "window": "5 hours", "remaining_fraction": 0.625, "reset_time": "2026-11-25T15:11:26Z" }
+    ] }
+  ] } },
+  "response": "[redacted]", "usage": { "total_tokens": 0 }
+}

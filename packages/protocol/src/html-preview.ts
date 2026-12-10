@@ -1,0 +1,1 @@
+export const HTML_PREVIEW_BYTES = 1024 * 1024;

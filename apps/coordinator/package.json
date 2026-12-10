@@ -1,0 +1,54 @@
+{
+  "name": "@starsong/starchoir",
+  "version": "0.1.0",
+  "description": "Starchoir coordinator: a loopback web dashboard and control plane for Pi, Claude Code, Codex, Gemini, Antigravity and OpenClaw agent sessions.",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "bin": {
+    "starchoir": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/starsong-consulting/starchoir.git",
+    "directory": "apps/coordinator"
+  },
+  "homepage": "https://github.com/starsong-consulting/starchoir#readme",
+  "bugs": "https://github.com/starsong-consulting/starchoir/issues",
+  "keywords": [
+    "starchoir",
+    "pi",
+    "claude-code",
+    "codex",
+    "gemini",
+    "agents",
+    "dashboard"
+  ],
+  "scripts": {
+    "prepack": "node ../../scripts/pack-coordinator.mjs prepack",
+    "postpack": "node ../../scripts/pack-coordinator.mjs postpack"
+  },
+  "dependencies": {
+    "@csstools/css-tokenizer": "4.0.0",
+    "busboy": "1.6.0",
+    "parse5": "8.0.1",
+    "parse5-html-rewriting-stream": "8.0.1",
+    "web-push": "3.6.7",
+    "ws": "^8.18.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/busboy": "1.5.4"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

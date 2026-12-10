@@ -1,0 +1,52 @@
+{
+  "name": "@starsong/starchoir-agent",
+  "version": "0.1.0",
+  "description": "Starchoir agent: connects Pi sessions, and native Claude Code, Codex, Gemini and Antigravity sessions it launches, to a Starchoir coordinator.",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "keywords": [
+    "pi-package",
+    "starchoir"
+  ],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/starsong-consulting/starchoir.git",
+    "directory": "packages/pi-extension"
+  },
+  "homepage": "https://github.com/starsong-consulting/starchoir#readme",
+  "bugs": "https://github.com/starsong-consulting/starchoir/issues",
+  "pi": {
+    "extensions": [
+      "./dist/index.ts"
+    ]
+  },
+  "bin": {
+    "starchoir-enroll": "./dist/enroll.js",
+    "starchoir-launcher": "./dist/launcher.js"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "ws": "^8.18.0",
+    "zod": "^3.25.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

@@ -1,0 +1,15 @@
+.data-table { display:grid; gap:var(--s-2); min-width:0; }
+.data-header-toggle { display:inline-flex; align-items:center; gap:var(--s-2); font-size:var(--t-sm); cursor:pointer; }
+.data-grid { overflow:auto; max-height:60dvh; }
+.data-grid table { border-spacing:0; width:max-content; min-width:100%; }
+.data-grid th,.data-grid td { border-bottom:1px solid var(--line); padding:var(--s-1) var(--s-3); text-align:start; vertical-align:top; white-space:pre-wrap; max-width:32rem; overflow-wrap:anywhere; }
+.data-grid th { position:sticky; top:0; background:var(--surface-raised); }
+.data-grid :is(th,td):focus { outline:2px solid var(--accent); outline-offset:-2px; }
+.data-pages { display:flex; align-items:center; gap:var(--s-2); }
+.data-json,.data-source { min-width:0; overflow:auto; }
+.data-json { font-family:var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; }
+.data-json summary { cursor:pointer; }
+.data-children { margin-inline-start:1.25em; padding-inline-start:.5em; border-inline-start:1px solid var(--line); }
+.data-json [data-tone=key] { color:var(--accent); }
+.data-json [data-tone=string] { color:var(--success); }
+.data-json [data-tone=literal] { color:var(--warn); }
