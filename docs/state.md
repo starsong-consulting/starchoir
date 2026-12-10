@@ -3,8 +3,8 @@
 Starchoir keeps its state in two private directories, one for the coordinator
 and one for the agents on each machine. Both must belong to the user that runs
 them, with mode 0700, and their files mode 0600. Keep them out of repositories,
-agent session trees and synced folders, and fix permissions rather than relaxing
-them: Starchoir refuses to start with insecure files.
+agent session trees and synced folders. Starchoir refuses to start with insecure
+files; fix their permissions when that happens.
 
 ## Coordinator state
 
@@ -67,5 +67,5 @@ The [`deploy/`](../deploy) directory has examples to copy and edit:
 | Uploads | 24 hours, unfinished ones ten minutes |
 | Secret files | One hour by default, up to seven days |
 
-Pruning runs automatically. These are retention windows, not secure erasure:
-backups and database pages can still hold older data.
+Pruning runs automatically. It does not securely erase data: backups and
+database pages can still hold older data.

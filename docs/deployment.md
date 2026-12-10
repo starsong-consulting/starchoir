@@ -1,6 +1,6 @@
 # Deployment and operations
 
-This guide is now split into several pages of the
+This guide is split into several pages of the
 [Starchoir documentation](README.md):
 
 - Installation and first start: [getting started](getting-started.md).

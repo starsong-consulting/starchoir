@@ -85,7 +85,7 @@ the ability to run agents, and through them commands, as that machine's user.
 
 ## Deliberate data exposure
 
-The user explicitly selected **full cwd** plus machine identifier by default.
+By deliberate choice, the full cwd and the machine identifier are shared by default.
 Session name/model and lifecycle timing may also be sensitive. Every authenticated
 browser administrator can see all enrolled sessions. Session token/cost totals,
 subscription/API mode and canonical provider failures are metadata. The selected
@@ -212,7 +212,7 @@ Starchoir names; none of them bypasses authentication.
 
 No account management, role editor, team tenancy, trusted proxy identity headers,
 end-to-end prompt encryption, interactive consent per remote control, hardware key
-storage, or actual Tailnet penetration test. Global request budgets favor bounded
+storage, or Tailnet penetration test. Global request budgets favor bounded
 resources over fairness: a malicious Tailnet peer can deny service. Disk exhaustion,
 host compromise, rollback from old backups and Pi/model asynchronous failures remain
 operational risks. Browser/OS crash dumps and proxy access logs must be managed by

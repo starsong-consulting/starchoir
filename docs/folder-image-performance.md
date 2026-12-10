@@ -38,7 +38,7 @@ and parallel JSON chunks, including on same-host connections. The strip now
 mirrors visible, session/path-scoped live tile loads; the zoom view uses their
 pixels while the authorized original loads. Four thumb GETs plus two original
 GETs complete both interactions, with zero `/api/files` POSTs (base: 22 local,
-26 cold remote in the median run). No original is fetched just to populate a
+26 cold remote in the median run). No original is fetched only to populate a
 strip on a capable host.
 
 | Path | Dashboard HTTP body bytes, base to new | Host RPC file payload bytes, base to new |
@@ -81,7 +81,7 @@ reuse the hash input for the response instead of reading the file a second time.
 Separate 608-tile JSDOM mount (one cold/warm pair): first/complete cold 707/3066
 to 378/1713 ms; warm 553/2384 to 83/1282 ms. Opening a tile after enumeration
 installed the original source in 251 ms cold and 120 ms warm (base: 1271/1181).
-The filmstrip mounted 19 rather than 608 buttons for this viewport, with no repeat
+The filmstrip mounted 19 of the 608 buttons for this viewport, with no repeat
 tile requests. The full batch remains navigable and scrollable.
 
 ## Deployment and host uptake

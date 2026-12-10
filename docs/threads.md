@@ -1,9 +1,8 @@
 # Threads and handoffs
 
-Work rarely stays in one conversation. Starchoir lets you split a side task
-into a thread, continue a conversation in another harness, and let sessions send
-each other messages. Threads, harness switches and the Dispatcher start
-sessions, so they need [session launching](launching.md#turn-on-launching).
+Starchoir can split a side task into a thread, continue a conversation in
+another harness, and pass messages between sessions. Threads, harness switches
+and the Dispatcher start sessions, so they need [session launching](launching.md#turn-on-launching).
 
 ## Threads
 
@@ -78,19 +77,19 @@ The harness picker next to the model picker continues a conversation in another
 harness, on the same machine and in the same directory. Pi, Claude Code, Codex,
 Gemini CLI and Antigravity conversations can switch to each other.
 
-When the source can end gracefully, the switch is seamless: the conversation
+When the source can end gracefully, the switch happens in place. The conversation
 keeps its place in the dashboard and its composer, the new session starts, and
 the old one ends once it is idle. Messages you send during the switch wait until
 the new session is ready. **Inspect switch inputs** shows what is held, and
 **Stop switch** stops it without undoing what already happened.
 
 Otherwise the picker starts a linked conversation and leaves the source running.
-Either way, the new session receives a pointer to the source transcript rather
-than a copy of it. It continues from the instruction you give and looks things up
+Either way, the new session receives a pointer to the source transcript; the
+transcript is not copied. It continues from the instruction you give and looks things up
 in the source only when it needs a detail. Native harnesses get tools to search
 and read the source; Pi reads it directly.
 
-Pi sources work on their own. Some sources from other harnesses need
+Pi sources need nothing extra. Some sources from other harnesses need
 [ccrider](https://github.com/neilberkman/ccrider) on the machine, with the
 conversation in its index. The same mechanism lets `resume_session` and the
 dashboard pick up conversations that Starchoir has never seen, such as a Claude
@@ -102,7 +101,8 @@ Sessions on different machines can send each other messages: to hand over a
 task, ask a question or report a result. This is off by default. Turn it on per
 machine in **Settings > Machines > Cross-machine messaging**; both the sender's
 and the recipient's machine must be enabled. Enabled sessions can discover each
-other's names and states, but not their paths, transcripts or files.
+other's names and states. They cannot see each other's paths, transcripts or
+files.
 
 Agents use four tools:
 

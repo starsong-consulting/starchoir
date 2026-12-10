@@ -52,7 +52,7 @@ systemctl --user enable --now starchoir
 loginctl enable-linger "$USER"
 ```
 
-Some settings matter:
+Notes on some of these settings:
 
 - `KillMode=process` keeps sessions that the coordinator started in tmux
   running when the service stops or restarts. With the default, stopping the

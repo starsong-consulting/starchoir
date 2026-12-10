@@ -2,8 +2,8 @@
 
 Every machine that runs agents, including the coordinator host when it runs
 agents, has its own identity: an Ed25519 key that it creates when you enroll it.
-The coordinator stores only the public key. Agents on that machine, whether the
-Pi extension, a native session bridge or the launcher, sign in with that key over
+The coordinator stores only the public key. Agents on that machine (the Pi
+extension, a native session bridge or the launcher) sign in with that key over
 an outbound WebSocket.
 
 ## Enroll a machine
@@ -25,7 +25,7 @@ an outbound WebSocket.
    scp -p ~/.local/state/starchoir/enrollment-token my-laptop:.starchoir-enroll/
    ```
 
-3. On the machine, in an ordinary terminal rather than inside an agent session,
+3. On the machine, in an ordinary terminal outside any agent session,
    enroll with the coordinator's origin and a label for the machine:
 
    ```sh
@@ -59,7 +59,7 @@ pi install npm:@starsong/starchoir-agent
 ```
 
 Start Pi as usual, or run `/reload` in a session that is already open. Each Pi
-session you start shows up in the dashboard on its own. In Pi, `/starchoir`
+session you start appears in the dashboard. In Pi, `/starchoir`
 manages the session's connection:
 
 | Command | Effect |

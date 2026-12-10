@@ -4,7 +4,7 @@
 
 Stop the coordinator cleanly, then copy its whole state directory,
 `~/.local/state/starchoir`, to an encrypted location only you can read. Do not
-copy just the SQLite file while the coordinator runs, because recent changes may
+copy only the SQLite file while the coordinator runs, because recent changes may
 still sit in its write-ahead log; a SQLite-aware online backup works instead.
 
 The backup contains the admin token, session metadata and recent conversation
@@ -44,20 +44,22 @@ removing it.
 When the dashboard reports a message or control as uncertain, it could not
 confirm whether the session received it. Look at the session, in the dashboard or
 its terminal, to see whether it acted on it. If you still want the action, send it
-again yourself. Starchoir never replays it, and abort is best effort, not a
-rollback.
+again yourself. Starchoir never replays it. Abort is best effort and does not
+undo what the session already did.
 
 Machines with clocks far apart can reject commands as expired; keep clocks
 synchronized.
 
 ## Rotate credentials
 
-The admin token: stop the coordinator, delete `admin-token`, and start it again.
+To rotate the admin token, stop the coordinator, delete `admin-token`, and start
+it again.
 `starchoir start` shows the new token; with `serve`, read it from the file. Every
 browser is signed out.
 
-A machine: `starchoir revoke <machine-id>`, stop or reload its agents, remove its
-`machine.json` outside any agent session, and enroll it again with a new token.
+To rotate a machine's key, run `starchoir revoke <machine-id>`, stop or reload its
+agents, remove its `machine.json` outside any agent session, and enroll it again
+with a new token.
 
 ## Restore
 

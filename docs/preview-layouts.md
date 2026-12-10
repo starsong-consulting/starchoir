@@ -65,11 +65,10 @@ each file loads under the session's usual approvals.
 A layout is a tiling workspace. Rearranging never reloads a frame: audio keeps playing,
 and scroll position and zoom stay as they were.
 
-Starting one:
-
-- "Open in a layout" in a file preview opens that file with the other files of its
-  message or folder: audio and video become a comparison (so do several pictures), other
-  files a viewer with a list. In a folder preview it opens the folder beside an empty frame.
+To start one, choose "Open in a layout" in a file preview. It opens that file with the
+other files of its message or folder: audio and video become a comparison (so do several
+pictures), other files a viewer with a list. In a folder preview it opens the folder
+beside an empty frame.
 
 With the mouse:
 
@@ -101,7 +100,7 @@ Image zoom keys (+, -, 1, F, W, Z) act on the focused frame.
 
 The window's footer holds the layout controls:
 
-- "Arrange frames" applies a preset in one click: single, 2 side by side, 2 stacked,
+- "Arrange frames" applies a preset: single, 2 side by side, 2 stacked,
   3 columns, 2x2 grid, media plus text, list plus viewer. Presets keep every frame;
   spare ones stack in the last slot and missing ones start empty.
 - "Undo layout change".
@@ -117,7 +116,7 @@ file to the layout: media joins the comparison, anything else gets its own frame
 A rearranged layout is remembered in the browser for its conversation and comes back
 when the layout is opened again, until the layout file itself changes.
 
-The window: a layout opens docked beside the conversation, in the wider part of the
+A layout opens docked beside the conversation, in the wider part of the
 split. "Expand preview" (or a double-click on the window's title bar) fills the
 workspace; undocked, it floats in a larger window than a single file.
 

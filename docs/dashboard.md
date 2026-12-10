@@ -1,9 +1,9 @@
 # The dashboard
 
 The dashboard is the web app the coordinator serves. It works in desktop and
-phone browsers, and can be installed to a phone's home screen. Everything you
-can do with sessions is described in [working with sessions](sessions.md); this
-page covers finding your way around.
+phone browsers, and can be installed to a phone's home screen. This page covers
+its layout and navigation; [working with sessions](sessions.md) covers what you
+do with a session.
 
 ## Signing in
 
@@ -17,7 +17,7 @@ token and signs out every browser.
 The sidebar lists every session from every enrolled machine. Each row shows the
 session's name, its machine as a colored icon, its harness and its state.
 Sessions that need you, with a question, an approval or an attention flag, are
-marked so you can spot them. Disconnected sessions are greyed out but stay
+marked. Disconnected sessions are greyed out but stay
 listed with their last messages.
 
 At the top of the sidebar:
@@ -75,13 +75,13 @@ do not limit file access or credentials.
 **Work** in the sidebar (Cmd/Ctrl+Shift+O or Alt+W) opens an overview of what
 needs doing. It is also what you see when no session is open.
 
-- **Running now**: sessions that are working.
-- **Needs you**: one card per session waiting on you, with the reason: approval
+- **Running now** lists sessions that are working.
+- **Needs you** has one card per session waiting on you, with the reason: approval
   needed, question waiting, needs attention, provider issue, waiting for input,
   ready for review, thread report, goal blocked or paused, or an unsent draft.
   Cards open the session, reply in place, or dismiss.
-- **Suggested follow-ups**: open items that agents recorded for you.
-- **Scheduled**: upcoming [wake-ups](workflows.md#wake-ups), each with **Cancel**.
+- **Suggested follow-ups** lists open items that agents recorded for you.
+- **Scheduled** lists upcoming [wake-ups](workflows.md#wake-ups), each with **Cancel**.
 
 **Filters** narrows it by workspace, project or machine, and **Board layout**
 switches between a list and columns.
@@ -108,8 +108,8 @@ The sidebar's **Usage** panel rotates through your provider accounts' allowance
 windows, with reset times, and pay-per-use spend. **Open usage in a pane** shows
 weekly allowances, a chart per account with a forecast for the end of the window,
 and spend over the last seven days. Readings come from the machines where the
-sessions run; provider credentials never leave those machines. Missing readings
-stay blank rather than showing zero.
+sessions run; provider credentials never leave those machines. A missing reading
+stays blank and is never shown as zero.
 
 ## Notifications
 
@@ -141,7 +141,7 @@ saving turn it on by default.
 
 ## Keyboard shortcuts
 
-**Settings > Shortcuts** lists them all. The most useful:
+**Settings > Shortcuts** lists them all. Frequently used ones:
 
 | Keys | Action |
 | --- | --- |

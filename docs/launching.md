@@ -9,9 +9,9 @@ enrolled it, and keep running when the coordinator stops.
 ## Turn on launching
 
 Launching is off until you set `STARCHOIR_LAUNCH_SESSIONS=on` in the
-coordinator's environment and restart it. It gives the dashboard the ability to
-start processes on your machines, and through them to run commands, so it is an
-explicit choice. Threads and the Dispatcher also need it.
+coordinator's environment and restart it. Launching lets the dashboard start
+processes on your machines, and through them run commands, so it is off by
+default. Threads and the Dispatcher also need it.
 
 Then make each machine able to launch:
 
@@ -79,17 +79,17 @@ Select **New session** beside the sidebar search. The form asks for:
 Starting a session on build-server. The harness list shows the CLIs found on that machine.
 
 **Start in tmux** sends the request. The new conversation appears at the top of
-the session list, marked New, as soon as it connects. A successful launch only
-means tmux started the process: a harness that needs a login or a
-trust prompt can still be waiting in its terminal. The dashboard shows the tmux
+the session list, marked New, as soon as it connects. A successful launch means
+that tmux started the process. A harness that needs a login or a trust prompt
+can still be waiting in its terminal. The dashboard shows the tmux
 session name, so you can attach with `tmux attach -t <name>`.
 
 Session templates save a machine, directory, name and label for reuse; pick one
 under **Session template** at the top of the form. Choosing a template only fills
 in the form.
 
-Launch requests are never retried on their own. If the response is lost, check
-tmux on that machine before starting another session.
+Starchoir never retries a launch request. If the response is lost, check tmux on
+that machine before starting another session.
 
 ## Resume an ended session
 
@@ -97,8 +97,8 @@ An ended or offline conversation offers **Resume now** above its composer when
 its machine can launch. Starchoir starts the same harness with the same
 conversation in its original directory: Pi with `--session`, Claude Code with
 `--resume`, and the native resume of Codex, Gemini CLI and Antigravity.
-Make sure the original process has really exited first; offline can also mean
-the network dropped. When the machine cannot launch, **More info** shows the
+Check that the original process has exited first; offline can also mean the
+network dropped. When the machine cannot launch, **More info** shows the
 command to resume it by hand.
 
 ## Move a Pi session to another machine
@@ -119,5 +119,5 @@ The dashboard chooses a machine, a directory, a harness and a few names. It neve
 sends shell commands, executable paths or other arguments. Tools that run in a
 launched session use that machine user's permissions, and harness configuration
 and project files in the chosen directory can run code under the harness's own
-trust rules, so choosing a directory is not a sandbox. See the
+trust rules, so the chosen directory provides no sandbox. See the
 [security model](security.md).

@@ -1,6 +1,6 @@
 # Workflows, goals and wake-ups
 
-These features help agents carry procedures and longer tasks: saved workflows
+This page covers the features for procedures and longer tasks: saved workflows
 for steps you repeat, goals for work that spans several turns, attention flags
 for things you should look at, and wake-ups for checks at a later time. Pi and
 native sessions get the tools for all of them.
@@ -20,8 +20,8 @@ narrower scope overrides one with the same name in a broader scope. When an agen
 creates or changes a global workflow, the change waits for your approval in
 **Approval requests**.
 
-**Settings > Workflows** lists all workflows. You can create them with **New
-workflow**, edit, disable or delete them, and restore earlier versions.
+**Settings > Workflows** lists all workflows. **New workflow** creates one, and
+existing ones can be edited, disabled, deleted or restored to an earlier version.
 
 ![Settings, Workflows, listing four saved workflows](assets/screens/workflows.webp)
 Saved workflows in **Settings > Workflows**.
@@ -71,7 +71,7 @@ follow-ups**.
 
 `schedule_wakeup` brings a session back at a later time with a note, for
 example to check a rollout tomorrow or to rerun a weekly report. It is meant for
-waits of hours or more, or when you ask for it:
+waits of hours or more, or for when you ask for one. Its parameters:
 
 - `delay` such as `90m`, `3d` or `1d12h`, or `at` with an ISO time.
 - `note`: the message the session receives when it wakes.
@@ -81,5 +81,5 @@ waits of hours or more, or when you ask for it:
 
 Wake-ups can be between one minute and 366 days away, with up to 20 per
 conversation. `wakeups` lists and cancels them. Resuming an ended session needs
-[launching](launching.md) on its machine. You see upcoming wake-ups in the Work
+[launching](launching.md) on its machine. Upcoming wake-ups appear in the Work
 overview under **Scheduled** and in the session's details, each with **Cancel**.

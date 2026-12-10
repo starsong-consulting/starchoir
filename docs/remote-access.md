@@ -47,12 +47,12 @@ tailscale serve --bg --https=443 http://127.0.0.1:8787
 tailscale serve status
 ```
 
-Use Serve, not Funnel. Funnel publishes the service to the Internet, and do not
-open router ports either.
+Use Serve. Do not use Funnel, which publishes the service to the Internet, and
+do not open router ports.
 
-Tailnet membership alone is not enough: restrict the coordinator's HTTPS port to
-your own identity and your agent machines with tailnet access rules. A grant
-along these lines, merged into your existing policy:
+Tailnet membership alone is not enough. Restrict the coordinator's HTTPS port to
+your own identity and your agent machines with tailnet access rules, for example
+with a grant like this merged into your existing policy:
 
 ```json
 {"src": ["group:starchoir-admins"], "dst": ["tag:starchoir"], "ip": ["tcp:443"]}

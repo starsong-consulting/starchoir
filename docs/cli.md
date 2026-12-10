@@ -87,7 +87,7 @@ Enrolls this machine with the coordinator at `<origin>`, using a token written b
 `http://[::1]` or `http://localhost`. The token file must belong to you with mode
 0600 in a mode 0700 directory. The machine's key and configuration go to
 `machine.json` in the agent state directory, and an existing `machine.json` stops
-enrollment. Run it in a terminal, not inside an agent session. See
+enrollment. Run it in a terminal outside any agent session. See
 [enrolling machines](machines.md).
 
 ## starchoir-launcher

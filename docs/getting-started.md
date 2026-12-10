@@ -80,7 +80,7 @@ Tailscale Serve.
 4. Open `https://coordinator.example.ts.net` on another device in your tailnet
    and sign in with the admin token.
 
-Use Tailscale Serve, not Funnel: Funnel publishes to the whole Internet.
+Use Tailscale Serve. Do not use Funnel, which publishes to the whole Internet.
 [Remote access](remote-access.md) explains how to restrict the coordinator to
 your own devices with tailnet access rules.
 

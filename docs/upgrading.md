@@ -30,7 +30,7 @@ dashboard. Native sessions keep the bridge they started with until they are
 resumed or reloaded, so upgrade the coordinator before starting new native
 sessions.
 
-Pi versions are not checked; features that need a newer Pi or agent show up once
+Pi versions are not checked; features that need a newer Pi or agent appear once
 the session advertises them. The database has no downgrade path, so keep the
 backup until the new version has run for a while.
 

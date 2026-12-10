@@ -26,7 +26,7 @@ the composer, and go out in order when the session can take them. Unsent entries
 can be edited, or recalled into the composer with **Recall**. A message that has
 reached the session cannot be recalled.
 
-Starchoir never resends a message on its own. If a delivery is uncertain,
+Starchoir never resends a message automatically. If a delivery is uncertain,
 because the connection dropped at the wrong moment, the entry is marked
 uncertain and holds the queue until you check the session and decide. Reloading
 the page does not resend it either.
@@ -52,7 +52,7 @@ marks the session in the list:
   **Inspect complete request** shows the full input of a long request.
 
 ![A Pi session asking a multiple-choice question](assets/screens/question.webp)
-A Pi session asks how to handle repeated log headers. Answer here or in its terminal; the first answer wins.
+A Pi session asks how to handle repeated log headers. Answer here or in its terminal; the first answer is used.
 
 ![A Claude Code tool approval with Deny, Allow once and Always allow](assets/screens/approval.webp)
 A Claude Code session asks to run a migration dry run.
@@ -60,8 +60,8 @@ A Claude Code session asks to run a migration dry run.
 ![A form from an agent with a review table, a select, a toggle and a text field](assets/screens/form.webp)
 A form from `ask_form`: the agent asks for a verdict on each release note entry, a tone and any further notes.
 
-Pi sessions stay usable in their terminal: whichever answer comes first, from
-the terminal or the dashboard, wins. Answers you type are saved as drafts until
+Pi sessions stay usable in their terminal. The first answer, from the terminal
+or the dashboard, is the one used. Answers you type are saved as drafts until
 they are submitted.
 
 Pi questions from the `ask_user_question` tool need the
@@ -76,7 +76,7 @@ while the dashboard is closed.
 
 Below the composer are the model picker (Cmd/Ctrl+M), the thinking level
 (Cmd/Ctrl+Shift+M) and, for native harnesses, the approval mode. The picker lists
-only models the session can actually use. In Pi, model and thinking changes apply
+only models the session can use. In Pi, model and thinking changes apply
 to the next model request even while the session works. Native harnesses apply
 them when the session is idle; until then the dashboard holds the choice.
 [Harnesses](harnesses.md#approval-modes) explains the approval modes.

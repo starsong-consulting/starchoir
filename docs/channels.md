@@ -14,14 +14,15 @@ it.
 - An event has a status (firing, resolved or info), a severity (info, warning or
   critical), a title, a short summary and a payload.
 - Roles connect events to sessions. An event names its roles, or the channel's
-  rules assign them. Sessions subscribe to roles, not to channels.
+  rules assign them. Sessions subscribe to roles; there is no subscription to a
+  channel itself.
 
 Each channel delivers in one of two ways:
 
-- **Notify all subscribers**: every subscriber hears about the event, and
+- With **Notify all subscribers**, every subscriber hears about the event, and
   `channel_ack` records who is handling it.
-- **One session claims**: every subscriber sees the event, and one takes it with
-  `channel_claim`. The claim is a lease, 30 minutes by default, that the holder
+- With **One session claims**, every subscriber sees the event, and one takes it
+  with `channel_claim`. The claim is a lease, 30 minutes by default, that the holder
   renews; others are told who holds it. If the lease runs out or the holder
   releases it, everyone hears that the event is open again.
 
@@ -47,8 +48,8 @@ POST https://coordinator.example.ts.net/api/channels/<channel>/events
 Authorization: Bearer <token>
 ```
 
-The same works from the command line on the coordinator host, next to a running
-coordinator:
+On the coordinator host, the command line does the same while the coordinator
+runs:
 
 ```sh
 starchoir channel-save '{"name": "monitoring", "mode": "claim", "defaultRoles": ["ops"]}'
@@ -122,8 +123,8 @@ session for you, and each subscriber can be removed there.
 
 A notification contains only titles and metadata, never the payload. Agents read
 details with `channel_event`, take an event with `channel_claim`, add notes with
-`channel_note`, and finish with `channel_resolve`. `channel_publish` lets a
-session raise an event itself. An idle subscriber receives the notification as a
+`channel_note`, and finish with `channel_resolve`. A session can raise an event
+itself with `channel_publish`. An idle subscriber receives the notification as a
 prompt, a busy one as a steer or follow-up.
 
 When every subscriber of an event has ended, the

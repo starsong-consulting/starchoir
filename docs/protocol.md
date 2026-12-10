@@ -65,7 +65,7 @@ a label section or the independent Jump ranking.
 
 Authenticated, same-origin administrators may `POST /api/launch` when
 `STARCHOIR_LAUNCH_SESSIONS=on`. The strict JSON body is `{ id, cwd, machine?, name? }`: a
-request UUID, existing absolute directory or `~`/`~/` path (1–4096 characters,
+request UUID, existing absolute directory or `~`/`~/` path (1-4096 characters,
 no control characters), optional enrolled machine UUID, and an optional trimmed
 session display name (1-120 characters, no control characters). Omitting `machine`
 launches on the coordinator host. `~` expands on the launcher, not the coordinator.
@@ -206,8 +206,8 @@ Older coordinators omit `inventory.sessionTemplates`, hiding template controls.
 ### Cross-machine session migration
 
 Migration requires a connected, current extension on the source and destination,
-`hello.migration`, enabled content sharing, and enabled session launching. Inventory exposes each session’s
-`migration` capability and each launch target’s migration availability. A source
+`hello.migration`, enabled content sharing, and enabled session launching. Inventory exposes each session's
+`migration` capability and each launch target's migration availability. A source
 must be idle, with no pending messages; the destination broker can keep working.
 
 Administrators use same-origin authenticated requests:
@@ -337,7 +337,7 @@ message statuses, without text. For uncertain commands whose original runtime
 is still connected and advertises `receiptLookup`, it asks that exact runtime
 for persisted ledger outcomes. Only a matching command ID, sequence, session
 and runtime can change an uncertain status. A known invocation releases the
-next message without replaying the first. Missing, reserved-only or genuinely
+next message without replaying the first. Missing, reserved-only or still
 uncertain ledger entries remain held for user review.
 
 An absent command can be marked `not_recorded` only after its browser creation
@@ -351,18 +351,18 @@ All frames contain `v: 1`, `type` and only fields in the shared schema:
 
 | Direction | Frame | Meaning |
 | --- | --- | --- |
-| server → agent | challenge | Fresh nonce |
-| agent → server | hello | Machine, runtime, signature, version, summary, optional `content`, `advancedControls`, `resumeSessions`, `thinkingControls` and `thinkingWhileBusy` capability flags |
-| server → agent | registered | Heartbeat interval (default 5s) and, when content sharing is enabled, a capture generation |
-| agent → server | heartbeat | Current local ID, full cwd, optional name/model/thinking level and bounded available model IDs, state, pending boolean |
-| agent → server | event | Allowlisted lifecycle label plus optional bounded tool metadata; no original event payload |
-| agent → server | content | Capture generation, monotonic sequence, dropped counter and one normalized content row |
-| agent → server | media | Capture generation, tool row id, sequence, allowlisted image mime type and base64 payload |
-| agent → server | question | Active `ask_user_question` request or `null` when its dialog closes |
-| server → agent | question_answer | Selected option indices, optional custom text/notes, or decline for the matching request UUID |
-| server → agent | command | UUID, runtime/local ID, monotonic sequence, issue/expiry times, control |
-| agent → server | result | Command UUID, sequence, fixed outcome |
-| server → agent | revoke | Stop the connection |
+| server to agent | challenge | Fresh nonce |
+| agent to server | hello | Machine, runtime, signature, version, summary, optional `content`, `advancedControls`, `resumeSessions`, `thinkingControls` and `thinkingWhileBusy` capability flags |
+| server to agent | registered | Heartbeat interval (default 5s) and, when content sharing is enabled, a capture generation |
+| agent to server | heartbeat | Current local ID, full cwd, optional name/model/thinking level and bounded available model IDs, state, pending boolean |
+| agent to server | event | Allowlisted lifecycle label plus optional bounded tool metadata; no original event payload |
+| agent to server | content | Capture generation, monotonic sequence, dropped counter and one normalized content row |
+| agent to server | media | Capture generation, tool row id, sequence, allowlisted image mime type and base64 payload |
+| agent to server | question | Active `ask_user_question` request or `null` when its dialog closes |
+| server to agent | question_answer | Selected option indices, optional custom text/notes, or decline for the matching request UUID |
+| server to agent | command | UUID, runtime/local ID, monotonic sequence, issue/expiry times, control |
+| agent to server | result | Command UUID, sequence, fixed outcome |
+| server to agent | revoke | Stop the connection |
 
 Pi peers offering `X-Starchoir-Background-Activity: 1` may send `summary.background`
 after `registered.backgroundActivity: true`. `jobs` and `subscriptions` count
@@ -484,7 +484,7 @@ A native bridge advertising `summary.nativeQueue` accepts `prompt` and `follow_u
 from the operator for ordered next turns. Peer input remains idle-only and never
 steers or joins this queue. The browser normally holds operator messages in its existing outbox
 until idle. The bridge serializes overlapping commands after ledger admission;
-merely queueing one does not produce an `invoked` receipt. Disconnect rejects
+queueing one alone does not produce an `invoked` receipt. Disconnect rejects
 undispatched bridge entries; the outbox retains the original inputs. Codex also advertises `summary.activeTurnId` once
 `turn/start` confirms the turn. A native `steer` must carry that `expectedTurnId`
 from submission through dispatch. The bridge checks it and the app-server checks
@@ -745,9 +745,10 @@ the session, and the user cannot interact with it until it wakes. `wakeup_cancel
 Both require a coordinator that advertises `wakeups` in `registered`.
 
 Jobs live in the coordinator's SQLite and survive browser closure, coordinator
-restart and extension reload. The lifecycle is `ending` (awaiting the idle end) →
-`waiting` (dormant until `dueAt`) → `resuming` (relaunch dispatched) →
-`delivering` (waking prompt in flight) → `done`, plus `cancelled` and `failed`.
+restart and extension reload. The states, in order, are `ending` (awaiting the idle end),
+`waiting` (dormant until `dueAt`), `resuming` (relaunch dispatched),
+`delivering` (waking prompt in flight) and `done`; `cancelled` and `failed` are
+also possible.
 Only one `end` command is in flight per session, so several wake-ups can be
 scheduled in one turn. A Pi that cannot be ended remotely falls back to prompting
 the still-running session in place.
@@ -819,7 +820,7 @@ mention does not send anything to the referenced session or grant access to it.
 ### Session topic search
 
 `POST /api/search {query,machine?}` requires view permission and the same-origin
-checks above. Query text is 1–160 characters after trimming; optional machine scope
+checks above. Query text is 1-160 characters after trimming; optional machine scope
 is a UUID. Unknown keys are rejected. Search queries stay in JSON request bodies,
 not URLs or audit records.
 
@@ -932,7 +933,7 @@ work or while messages are queued. Model, compaction and reload controls require
 an idle session with no pending messages. Reload is dispatched through a
 registered Pi command with a one-shot guard so only an authenticated, ledgered
 request can trigger `ctx.reload()`; it starts a fresh runtime. Normal prompt rejects if Pi is busy. Steer uses `deliverAs: steer`; follow-up uses
-`deliverAs: followUp`; **both trigger immediately if idle**. Expansion of slash
+`deliverAs: followUp`; both trigger immediately if idle. Expansion of slash
 commands, skills and templates is explicitly false. Abort calls `ctx.abort()` and
 does not undo tool effects or promise clearing queued inputs.
 
@@ -949,7 +950,7 @@ automatically.
 
 The coordinator checks the exact serialized agent frame's UTF-8 byte length before
 committing command metadata and writing to the live socket. An oversized frame
-returns HTTP 413, rolling back the acceptance record and sequence allocation just
+returns HTTP 413, rolling back the acceptance record and sequence allocation
 like other pre-acceptance input validation; it never dispatches or disconnects the
 agent. Each runtime sequence increases durably. Offline/stale targets produce a durable
 `rejected_offline` record, never a queue. Within the freshness window a duplicate
@@ -957,7 +958,7 @@ browser request returns its original row; conflicting reuse of the same ID rejec
 After transport failure the UI must inspect history, not generate automatic retries.
 
 The agent's SQLite transaction records command hash + intent and advances its
-sequence high-water mark **before** invoking Pi. It stores fixed outcomes afterwards.
+sequence high-water mark before invoking Pi. It stores fixed outcomes afterwards.
 Duplicate frames return the stored original outcome; unfinished intent returns
 `uncertain`. Eviction keeps at most 1000 rows per runtime while the high-water mark
 continues rejecting any unseen older/equal sequence. Unseen expired commands reject,
@@ -969,10 +970,10 @@ Results are authorized against the same live machine/runtime/session/sequence an
 an existing command. Duplicate identical terminal results are harmless; conflicting
 or unsolicited results terminate the connection. Accepted commands become uncertain
 on disconnect, timeout or server restart. An original matching agent result can
-resolve uncertainty. **No command is automatically resent on reconnect or restart.**
+resolve uncertainty. No command is automatically resent on reconnect or restart.
 
 `accepted` = coordinator persisted dispatch intent, not agent acceptance.
-`invoked` = public Pi API called, **not task completion or confirmed queue insertion**.
+`invoked` = public Pi API called, not task completion or confirmed queue insertion.
 Model selection and compaction may finish asynchronously; an invocation result does
 not confirm their success. Other outcomes are busy, unavailable model, scope,
 expiry or replay rejection, or uncertain. No exactly-once effect guarantee is
@@ -989,7 +990,7 @@ envelope from authenticated sessions: message ID, thread ID, optional reply ID,
 and exact sender/recipient machine, runtime and conversation identities.
 
 The extension stores peer input as a `starchoir-peer` custom message, including
-routing details, rather than identifying it as human input. The model-facing text
+routing details, and does not identify it as human input. The model-facing text
 identifies the peer and the addressed reply action, without granting authority.
 Pi versions affected by upstream #5581 require an additional idle user-role wake
 to run normal prompt preparation; a shared reservation coalesces these wakes with
@@ -1126,7 +1127,7 @@ preference is copied to a handoff or new conversation.
 
 | Harness | What the composer can change |
 | --- | --- |
-| Antigravity | Uses the session's ACP `mode` select. Default asks according to native rules; Accept edits permits workspace edits without asking; Plan plans before execution. Auto, **only when advertised**, accepts workspace edits and reviews commands that would leave the sandbox. Review can still ask. Starchoir selects Auto when available unless there is an explicit conversation preference. |
+| Antigravity | Uses the session's ACP `mode` select. Default asks according to native rules; Accept edits permits workspace edits without asking; Plan plans before execution. Auto, only when advertised, accepts workspace edits and reviews commands that would leave the sandbox. Review can still ask. Starchoir selects Auto when available unless there is an explicit conversation preference. |
 | Claude | New conversations request native Auto when available. `x-starchoir-claude-busy-modes: 1` allows verified mode changes on that runtime during work and handoff. Launch-only bypass can be pending for exact resume. In captures negotiating `permissionReceipts`, a custom audit row carries the native request, tool use, decision and reason; `approvalToolId` identifies the tool row when known. |
 | Codex | On-request/User is the default. Untrusted/User asks about commands outside the trusted set. On-request/Auto-review routes escalation decisions to a Codex reviewer that may approve without a human. Never/User returns failures for actions needing approval; operations permitted in the read-only sandbox can still run. The bridge does not change the sandbox or network policy. |
 | Pi | The session, extension and RPC interfaces in the pinned 0.99.2 SDK and installed 1.6.0 CLI have no native approval-mode setter. Extension questions and credential dialogs are not typed tool-permission requests. No picker or automatic dialog answer. |

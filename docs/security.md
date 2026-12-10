@@ -8,7 +8,7 @@ all of them. This page summarizes how Starchoir protects that access; the
 
 ## Who it is for
 
-Starchoir has one administrator: you. There are no team accounts and no
+Starchoir has a single administrator. There are no team accounts and no
 per-user permissions, and every signed-in browser sees every session. It is meant
 for a private network such as a tailnet. It makes no safety claim for exposure to
 the public Internet or for several users sharing one coordinator.
@@ -16,7 +16,7 @@ the public Internet or for several users sharing one coordinator.
 ## Network
 
 - The coordinator listens on `127.0.0.1` only. Other devices reach it through an
-  HTTPS reverse proxy on the same host, Tailscale Serve being the recommended
+  HTTPS reverse proxy on the same host; Tailscale Serve is the recommended
   one. Listening elsewhere needs `--host` together with
   `--dangerously-expose-to-network`, and warns on every start.
 - It accepts only requests addressed to its configured origin, which blocks DNS

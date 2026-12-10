@@ -2,7 +2,7 @@
 
 Files stay on the machine where the session runs. The dashboard uploads to that
 machine, previews and downloads from it, and relays the bytes through the
-coordinator without storing them. All of this needs content sharing on for the
+coordinator without storing them. All of this requires content sharing for the
 session.
 
 ## Upload files
@@ -26,7 +26,7 @@ conversation still links them. Copy a file elsewhere if you need it longer.
 
 A link to a local file in a message, such as `[Report](reports/result.pdf)` or an
 absolute path, opens a preview pane with a download button. Agents write these
-links on their own when they mention files. Supported previews:
+links when they mention files. Supported previews:
 
 - Images, SVG, and audio and video with the browser's controls. **Open
   miniplayer** keeps playback going in a small bar while you read.
@@ -86,5 +86,5 @@ can be reused by the same conversation until it expires; the form shows it as
 reused, with **Replace**.
 
 The file is readable by processes of the session's user. Agents should pass it to
-commands directly, never print it. Reading it with an ordinary tool would put the
+commands directly and not print it. Reading it with an ordinary tool would put the
 value in the transcript.

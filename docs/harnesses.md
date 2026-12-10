@@ -3,7 +3,7 @@
 A harness is the agent program a session runs in. Starchoir works with Pi,
 Claude Code, Codex, Gemini CLI and Antigravity, and connects OpenClaw assistants
 for messaging. Each harness keeps its own configuration, credentials and
-transcripts; Starchoir connects to it rather than replacing it.
+transcripts, and Starchoir connects to the harness without replacing any of them.
 
 ## How each harness connects
 
@@ -133,7 +133,7 @@ dynamic tools for Codex. They cover messages to other sessions, threads,
 workflows, channels, wake-ups, goals, attention flags, forms, secret requests and
 shared folders. Pi has a few more, such as reading another session's shared
 history. The tools run only during a turn the dashboard knows about, and the
-bridge keeps the machine's credentials to itself.
+machine's credentials stay in the bridge process.
 
 `STARCHOIR_NATIVE_PEERS=0` in the launcher's environment removes the messaging
 and thread tools. Codex registers its tools when a conversation starts, so an
@@ -141,9 +141,9 @@ older Codex conversation keeps the tool list it started with.
 
 ## Pi
 
-Pi works whether you start it in a terminal or from the dashboard. Questions,
-terminal confirmations and selections appear in the dashboard and in the
-terminal, and the first answer wins. Pi-only features include slash commands,
+Pi sessions can start in a terminal or from the dashboard. Questions, terminal
+confirmations and selections appear in the dashboard and in the terminal, and
+the first answer is used. Pi-only features include slash commands,
 extension reloads, the conversation tree outline, goal commands and session
 moves between machines.
 
