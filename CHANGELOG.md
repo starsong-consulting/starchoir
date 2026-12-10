@@ -24,6 +24,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   an address other than 127.0.0.1, with a warning on every start.
 - `starchoir-launcher` in the agent package starts and resumes dashboard sessions
   on a machine without a running Pi TUI.
+- User documentation at [starchoir.com/docs](https://starchoir.com/docs/), built
+  from `docs/` by `scripts/docs-site/build.mjs` and deployed with the landing page.
 
 ### Changed
 
@@ -53,7 +55,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   links are still read, so existing agents, browsers and transcripts keep
   working across the upgrade.
 
-See [upgrading from a PiRC install](docs/deployment.md#upgrading-from-a-pirc-install)
+See [moving from a PiRC install](docs/upgrading.md#moving-from-a-pirc-install)
 for the migration steps.
 
 ## Development history before packaging

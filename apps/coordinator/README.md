@@ -24,6 +24,6 @@ npx -p @starsong/starchoir-agent starchoir-enroll https://coordinator.example.ts
 pi install npm:@starsong/starchoir-agent
 ```
 
-Documentation, deployment guide and threat model: https://github.com/starsong-consulting/starchoir
+Documentation: https://starchoir.com/docs/
 
 License: AGPL-3.0-or-later.

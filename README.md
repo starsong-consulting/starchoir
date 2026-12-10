@@ -72,8 +72,7 @@ Dashboard
   secret requests that keep values out of the transcript.
 - Markdown and math rendering, keyboard navigation and a mobile layout.
 
-The detailed behavior of each feature is in [docs/sessions.md](docs/sessions.md),
-[docs/dashboard.md](docs/dashboard.md) and [docs/files.md](docs/files.md).
+The [documentation](https://starchoir.com/docs/) describes each feature.
 
 ## Requirements
 
@@ -87,7 +86,7 @@ The detailed behavior of each feature is in [docs/sessions.md](docs/sessions.md)
 ## Quickstart
 
 This sets up a coordinator reachable over Tailscale and connects one machine.
-[docs/deployment.md](docs/deployment.md) covers each step in detail, including
+[Getting started](docs/getting-started.md) covers each step in detail, including
 service files and other proxies.
 
 1. Install and start the coordinator on the host that will run it. Set
@@ -144,7 +143,7 @@ service files and other proxies.
    `STARCHOIR_LAUNCH_SESSIONS=on` on the coordinator. Claude Code, Codex, Gemini
    CLI and Antigravity are offered on every machine whose launcher finds `claude`,
    `codex`, `gemini` or `agy` on its `PATH`, next to its Node.js or in
-   `~/.local/bin`. See [native sessions](docs/deployment.md#optional-native-sessions).
+   `~/.local/bin`. See [harnesses](docs/harnesses.md).
 
 7. Optional: connect OpenClaw with the `@starsong/starchoir-openclaw` plugin; see
    [its setup](packages/openclaw-extension/README.md).
@@ -180,17 +179,21 @@ agents' normal tools, or synchronize transcripts to a cloud service.
 
 ## Documentation
 
-- [Deployment and operations](docs/deployment.md): installation, Tailscale and
-  other proxies, services, enrollment, configuration, native sessions,
-  backups, upgrades and migration from PiRC.
-- [Sessions and agents](docs/sessions.md): controls, messaging, workspaces,
-  maintenance, forks and harness switching.
-- [Dashboard](docs/dashboard.md): interface, notifications, input recovery and
-  keyboard navigation.
-- [Files and secrets](docs/files.md): uploads, previews, folder export and
-  secret requests.
-- [Threat model](docs/threat-model.md) and [protocol](docs/protocol.md).
-- [Preview layouts](docs/preview-layouts.md).
+The documentation is at [starchoir.com/docs](https://starchoir.com/docs/), built
+from [docs/](docs/README.md):
+
+- [Getting started](docs/getting-started.md), [remote access](docs/remote-access.md)
+  and [running as a service](docs/service.md).
+- [Enrolling machines](docs/machines.md), [launching sessions](docs/launching.md)
+  and [harnesses](docs/harnesses.md).
+- [The dashboard](docs/dashboard.md), [working with sessions](docs/sessions.md),
+  [threads and handoffs](docs/threads.md), [files and secrets](docs/files.md),
+  [workflows, goals and wake-ups](docs/workflows.md) and [channels](docs/channels.md).
+- [Security model](docs/security.md) and [threat model](docs/threat-model.md).
+- Reference: [command line](docs/cli.md), [environment variables](docs/environment.md),
+  [files and directories](docs/state.md), [preview layouts](docs/preview-layouts.md)
+  and [protocol](docs/protocol.md).
+- [Upgrading](docs/upgrading.md) and [backup and recovery](docs/backup.md).
 - Packages: [Pi agent](packages/pi-extension/README.md),
   [coordinator](apps/coordinator/README.md),
   [OpenClaw plugin](packages/openclaw-extension/README.md),
@@ -215,7 +218,7 @@ parts they need and install without it.
 
 The checkout's CLI serves `apps/web/dist`. [CONTRIBUTING.md](CONTRIBUTING.md)
 describes the repository layout, test practice and commit style;
-[running from a source checkout](docs/deployment.md#running-from-a-source-checkout)
+[running from source](docs/upgrading.md#running-from-source)
 covers enrollment and deployment from a checkout.
 
 ## License

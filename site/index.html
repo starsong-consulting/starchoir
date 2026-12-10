@@ -25,8 +25,7 @@
   <a class="brand" href="#"><img src="icon.svg" alt="" width="30" height="30">Starchoir</a>
   <nav aria-label="Site">
     <a href="#install">Install</a>
-    <a href="https://github.com/starsong-consulting/starchoir#documentation">Docs</a>
-    <a href="https://github.com/starsong-consulting/starchoir/blob/main/docs/threat-model.md">Threat model</a>
+    <a href="/docs/">Docs</a>
     <a href="https://github.com/starsong-consulting/starchoir">GitHub</a>
   </nav>
 </header>
@@ -250,7 +249,7 @@
     <div class="facts-cols">
       <p>The coordinator listens on localhost by default, and we recommend Tailscale Serve in front of it. Listening on another address takes <code>--host</code> together with <code>--dangerously-expose-to-network</code>.</p>
       <p>Each machine enrolls with a one-time token valid for ten minutes and then signs in with its own Ed25519 key. You can revoke a machine at any time.</p>
-      <p>There is one administrator. Dashboard access lets agents act with their host user's permissions, so treat it like shell access to every enrolled machine. <a href="https://github.com/starsong-consulting/starchoir/blob/main/docs/threat-model.md">Read the threat model.</a></p>
+      <p>There is one administrator. Dashboard access lets agents act with their host user's permissions, so treat it like shell access to every enrolled machine. <a href="/docs/threat-model">Read the threat model.</a></p>
     </div>
   </div>
 </section>
@@ -258,7 +257,7 @@
 <section id="install" class="install grid">
   <h2>Install</h2>
   <div class="install-body">
-    <p class="lede">A coordinator on one host, reachable over Tailscale, with agents on that host and on other machines. Every machine needs Node.js 24. The <a href="https://github.com/starsong-consulting/starchoir/blob/main/docs/deployment.md">deployment guide</a> covers service files, other proxies and each harness in detail.</p>
+    <p class="lede">A coordinator on one host, reachable over Tailscale, with agents on that host and on other machines. Every machine needs Node.js 24. The <a href="/docs/getting-started">getting started guide</a> walks through these steps in more detail, and the <a href="/docs/">documentation</a> covers running as a service, other proxies and each harness.</p>
     <ol class="steps">
       <li>
         <h3>Start the coordinator</h3>
@@ -272,20 +271,19 @@ STARCHOIR_ORIGIN=https://coordinator.example.ts.net starchoir start</code></pre>
         <p>Keep the admin token in a password manager, and never paste it into an agent session.</p>
       </li>
       <li>
-        <h3>Offer agents on this host</h3>
-        <p>Restart the coordinator with <code>STARCHOIR_LAUNCH_SESSIONS=on</code>. Claude Code, Codex, Gemini CLI and Antigravity are offered when their CLIs are on the <code>PATH</code>; start sessions from the dashboard.</p>
-      </li>
-      <li>
-        <h3>Add another machine</h3>
-        <p>Write a one-time token on the coordinator host, copy it over SSH to a private directory on the other machine, and enroll there.</p>
+        <h3>Enroll each machine</h3>
+        <p>Every machine that runs agents enrolls once, including the coordinator host itself. Write a one-time token on the coordinator host and enroll with it. For another machine, copy the token over SSH to a private directory there first.</p>
 <pre><code>starchoir enroll-token ~/.local/state/starchoir/enrollment-token</code></pre>
 <pre><code>npx -p @starsong/starchoir-agent starchoir-enroll \
   https://coordinator.example.ts.net /path/to/enrollment-token my-laptop</code></pre>
-        <p>For Pi sessions, install the agent package with Pi:</p>
-<pre><code>pi install npm:@starsong/starchoir-agent</code></pre>
-        <p>To start Claude Code, Codex, Gemini CLI or Antigravity on that machine from the dashboard, with or without Pi, run the launcher. It offers the CLIs it finds on the <code>PATH</code>:</p>
+      </li>
+      <li>
+        <h3>Offer agents</h3>
+        <p>On the coordinator host, restart the coordinator with <code>STARCHOIR_LAUNCH_SESSIONS=on</code>. On other machines, run the launcher. Either way, Claude Code, Codex, Gemini CLI and Antigravity are offered when their CLIs are on the <code>PATH</code>, and you start sessions from the dashboard.</p>
 <pre><code>npm install -g @starsong/starchoir-agent
 starchoir-launcher</code></pre>
+        <p>For Pi sessions you start in a terminal, install the agent package with Pi:</p>
+<pre><code>pi install npm:@starsong/starchoir-agent</code></pre>
       </li>
     </ol>
   </div>
@@ -297,7 +295,7 @@ starchoir-launcher</code></pre>
   <p class="brand">Starchoir</p>
   <ul>
     <li><a href="https://github.com/starsong-consulting/starchoir">Source</a></li>
-    <li><a href="https://github.com/starsong-consulting/starchoir#documentation">Documentation</a></li>
+    <li><a href="/docs/">Documentation</a></li>
     <li><a href="https://github.com/starsong-consulting/starchoir/blob/main/CHANGELOG.md">Changelog</a></li>
     <li><a href="https://www.npmjs.com/package/@starsong/starchoir">npm</a></li>
     <li><a href="https://github.com/starsong-consulting/starchoir/blob/main/LICENSE">AGPL-3.0-or-later</a></li>

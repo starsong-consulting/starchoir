@@ -91,7 +91,7 @@ replayed. Interrupted `launching` records become `uncertain` at coordinator
 startup. tmux acceptance does not imply successful Pi startup or registration.
 The generated name is `starchoir-<request-uuid>`. Audit retains a request hash,
 name, time and status for 90 days, capped at 10,000 records; new requests are
-limited to five per minute. See [deployment](deployment.md#optional-tmux-session-launching).
+limited to five per minute. See [launching sessions](launching.md).
 
 The launched process receives `STARCHOIR_LAUNCH_ID`. Its first conversation binds
 that ID in process-local environment state, which survives extension reloads but
@@ -1043,7 +1043,7 @@ reconnect, resume, busy rejection or uncertain acceptance.
 The four Starchoir tools use `AgentClient.peer`; there is no alternate admin or
 cross-workspace route. Local Intercom uses the independent, scoped Unix broker
 and exact endpoint epochs. Its socket receipts, native invocation receipts
-and Starchoir command status are distinct. See [native session configuration](deployment.md#messaging-in-native-sessions).
+and Starchoir command status are distinct. See [messages between sessions](threads.md#messages-between-sessions).
 
 ## Storage and limits
 

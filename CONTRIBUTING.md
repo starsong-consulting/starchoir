@@ -22,7 +22,7 @@ before running tests or the checkout's Pi executable.
 Run the coordinator from the checkout root with
 `node apps/coordinator/dist/cli.js serve` (or `npm start`); it serves the
 dashboard from `apps/web/dist`. See
-[running from a source checkout](docs/deployment.md#running-from-a-source-checkout)
+[running from source](docs/upgrading.md#running-from-source)
 for enrolling a machine against it.
 
 ## Repository layout

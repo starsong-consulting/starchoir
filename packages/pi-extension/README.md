@@ -35,7 +35,7 @@ If Pi runs on the coordinator host and the operator has explicitly configured
 instead of HTTPS. It is saved for agent connections only; the browser must still
 use the public origin. Match the actual configured port. This is disabled by
 default and is not for agents on other hosts. See the repository's
-[local agent setup](../../docs/deployment.md#optional-local-agent-connection).
+[local agent setup](https://starchoir.com/docs/remote-access#agents-on-the-coordinator-host).
 The token is read from a mode-0600 file whose parent directory is mode 0700.
 Configuration and Ed25519 key are stored under `~/.local/state/starchoir-agent/` (0700),
 `machine.json` (0600). `STARCHOIR_AGENT_DIR` overrides this directory. Never put it
@@ -274,4 +274,4 @@ Invalid or insecure configuration grants no export access. Hidden files, links,
 private state and other conversations' uploads remain blocked. File access remains
 opt-in per click and requires content sharing.
 
-See repository `docs/protocol.md`, `docs/threat-model.md` and `docs/deployment.md`.
+See the [documentation](https://starchoir.com/docs/), including the [protocol](https://starchoir.com/docs/protocol) and [threat model](https://starchoir.com/docs/threat-model).
