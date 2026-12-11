@@ -116,7 +116,10 @@ Agents use four tools:
 Addresses name the conversation, so they stay valid across reloads and resumes.
 Replies reach the sender's conversation. Native sessions take messages only as
 follow-ups: a busy one queues the message for its next turn, and an idle one
-starts a turn labeled as a message from a peer. Nothing is resent automatically.
+starts a turn labeled as a message from a peer. A queued message survives a
+lost connection to the coordinator and runs after the current turn. Nothing is
+resent automatically: when a message the coordinator accepted is refused or
+dropped later, the sender gets a follow-up starting with `[Starchoir delivery]`.
 
 ### Across workspaces
 
@@ -147,6 +150,12 @@ instruction on, start a thread, archive what is finished. Ask it from the
 **Ask the Dispatcher...** bar in the sidebar, from search, or with Cmd/Ctrl+/ or
 Alt+D. It starts with your first question and is resumed after that. It is kept
 out of the normal session list; **Open the Dispatcher session** shows it.
+
+Asking the Dispatcher does not open its pane. It decides how to answer: it can
+just do what you asked, send you a short notification (also a push notification on
+devices that enabled them when no dashboard is in front), or open its own pane
+when it needs to show you more. When it resumes a session for you, it can open the
+session or notify you that the session is ready.
 
 The Dispatcher needs session launching, the coordinator host enrolled as a
 machine, and Claude Code installed and signed in there.

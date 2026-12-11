@@ -65,7 +65,7 @@ test('extension facade uses scoped versioned RPC and registers standard bounded 
   const stop = peerListener(pi, async operation => operation.method === 'sessions' ? { kind: 'sessions', entries: [] } : 'id' in operation ? { kind: 'message', id: operation.id, status: 'invoked' } : { kind: 'error', error: 'denied' });
   try {
     const api = coordinatorPeers(pi); assert.deepEqual(await api.sessions(), { kind: 'sessions', entries: [] }); assert.deepEqual(await api.status('11111111-1111-4111-8111-111111111111'), { kind: 'message', id: '11111111-1111-4111-8111-111111111111', status: 'invoked' }); assert.equal(handlers.size, 1);
-    peerTools(pi, async () => ({ kind: 'error', error: 'unavailable' })); assert.deepEqual(tools.map(tool => tool.name), ['remote_history', 'remote_read_file', 'remote_sessions', 'remote_message', 'remote_reply', 'open_session', 'resume_session', 'search_sessions', 'end_session', 'remote_message_status', 'thread_create', 'thread_family', 'thread_message', 'thread_report', 'archive_session', 'thread_rename']);
+    peerTools(pi, async () => ({ kind: 'error', error: 'unavailable' })); assert.deepEqual(tools.map(tool => tool.name), ['remote_history', 'remote_read_file', 'remote_sessions', 'remote_message', 'remote_reply', 'open_session', 'resume_session', 'notify_user', 'search_sessions', 'end_session', 'remote_message_status', 'thread_create', 'thread_family', 'thread_message', 'thread_report', 'archive_session', 'thread_move', 'thread_rename']);
     const response = await tools.find(tool => tool.name === 'remote_message').execute('call', { session: 'target', runtime: randomUUID(), localId: 'l', text: 'hello' }); assert.equal(response.details.kind, 'error'); assert.ok(response.details.id); assert.ok(!JSON.stringify(tools.map(tool => tool.parameters)).includes('token'));
   } finally { stop(); } assert.equal(handlers.size, 0);
 });
@@ -89,5 +89,31 @@ test('remote_message with a stale runtime or session id reaches the conversation
     }
     await until(() => received.length === 4);
     assert.ok(received.every(row => row.runtime === reloaded.runtime && row.frame.peer?.recipient.runtime === reloaded.runtime));
+  } finally { clients.forEach(client => client.stop()); await h.close(); }
+});
+test('a peer message refused after acceptance notifies the sender, and an outcome that settles across a reconnect still lands', async () => {
+  const h = await harness(); const configs = await Promise.all(['source', 'target'].map(label => h.enroll(label))); const ready = new Set<string>();
+  const toSource: Command[] = []; const settle: ((outcome: 'invoked' | 'rejected_scope') => void)[] = [];
+  const clients = configs.map((config, index) => new AgentClient({ config, runtime: randomUUID(), peers: true, messageChannels: true,
+    summary: () => ({ localId: `local-${index}`, cwd: '/work', name: index ? 'Target' : 'Source', state: 'idle', pending: false }),
+    execute: frame => { if (index === 0) { toSource.push(frame); return 'invoked'; } return new Promise(resolve => settle.push(resolve)); },
+    status: status => { if (status.startsWith('connected')) ready.add(config.machine); } }));
+  try {
+    clients.forEach(client => client.start()); await until(() => ready.size === 2); await h.login();
+    for (const config of configs) await h.request('/api/peer-machines', { machine: config.machine, enabled: true });
+    const send = (id: string) => clients[0].peer({ method: 'send', id, machine: configs[1].machine, localId: 'local-1', mode: 'follow_up', text: 'synthetic task', requestedAt: Date.now() });
+    const refused = randomUUID(); assert.equal((await send(refused) as { status: string }).status, 'accepted');
+    await until(() => settle.length === 1); settle[0]('rejected_scope');
+    await until(() => toSource.length === 1);
+    assert.equal(toSource[0].control.kind, 'follow_up'); assert.equal(toSource[0].peer, undefined);
+    assert.match('text' in toSource[0].control ? toSource[0].control.text : '', /^\[Starchoir delivery\] Your message to "Target", sent at \d\d:\d\d UTC, was accepted but not delivered \(rejected_scope\)/);
+    assert.deepEqual(await clients[0].peer({ method: 'status', id: refused }), { kind: 'message', id: refused, status: 'rejected_scope' });
+
+    const late = randomUUID(); assert.equal((await send(late) as { status: string }).status, 'accepted');
+    await until(() => settle.length === 2); ready.delete(configs[1].machine);
+    (clients[1] as unknown as { ws: { terminate(): void } }).ws.terminate();
+    await until(() => ready.has(configs[1].machine)); settle[1]('invoked');
+    await until(async () => ((await clients[0].peer({ method: 'status', id: late })) as { status?: string }).status === 'invoked');
+    assert.equal(toSource.length, 1);
   } finally { clients.forEach(client => client.stop()); await h.close(); }
 });

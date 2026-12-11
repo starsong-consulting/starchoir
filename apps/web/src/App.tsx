@@ -8,7 +8,7 @@ import { SessionBadges } from './SessionBadges.tsx';
 import { ThreadResumeOffers, type ThreadResumeOffer } from './ThreadResumeOffers.tsx';
 import { FamilyEnds, type FamilyEnd } from './FamilyEnds.tsx';
 import { MessageReaders, ReaderContext, fullMessageText } from './message-body.ts';
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { fetchInventory, inventoryPollDelay } from './inventory-fetch.ts';
 import { readDataSaver, writeDataSaver } from './data-saver.ts';
@@ -25,7 +25,7 @@ import { ThreadPane, ThreadStartupWarning, useThreadDrafts, type ThreadOutbox } 
 import { ThreadCreateDialog, type ThreadCreateRequest, type ThreadHarness } from './ThreadCreate.tsx';
 import { ThreadActionsContext, type ThreadActions, type ThreadMarker } from './thread-actions.tsx';
 import { readOpenThread, writeOpenThread } from './lanes.ts';
-import { sessionDestinations, WorkspaceNotices, type PaneOrganization, type SessionDestination, type WorkspaceArrangement, type WorkspaceCloseRequest, type WorkspaceFocusRequest, type WorkspaceView } from './WorkspaceTiles.tsx';
+import { SessionActionsHere, sessionDestinations, WorkspaceNotices, type PaneOrganization, type SessionDestination, type WorkspaceArrangement, type WorkspaceCloseRequest, type WorkspaceFocusRequest, type WorkspaceView } from './WorkspaceTiles.tsx';
 import { tiles, type Placement } from './workspace-layout.ts';
 import { readTabWorkspace, writeTabWorkspace } from './workspace-memory.ts';
 import { RestoredPreview } from './RestoredPreview.tsx';
@@ -162,8 +162,8 @@ function freezeEndedSession<T extends Session>(list: T[], hold: EndedHold | null
   if (current === target) return list;
   const next = [...list]; const [row] = next.splice(current, 1); next.splice(target, 0, row); return next;
 }
-const pinKey = (row: { machine: string; localId: string }) => JSON.stringify([row.machine, row.localId]);
-interface Inventory { dashboardRequests?: { id: string; action: 'open' | 'resume'; session: string; at: number; launched?: true }[]; threadResumeOffers?: ThreadResumeOffer[]; familyEnds?: FamilyEnd[]; pins?: { machine: string; localId: string }[]; modelLists?: Record<string, string[]>; harnessSwitches?: HarnessSwitch[]; harnessHandoff?: boolean; workspaces?: Workspace[]; workspaceRules?: WorkspaceRule[]; workspaceApprovalCount?: number; projectState?: ProjectState; multipartUploads?: boolean; sessionTemplates?: boolean; commandReceipts?: boolean; pinnedModels?: string[]; pinnedModelsRevision?: number; labels?: SessionLabel[]; labelsVersion?: number; reloads?: ReloadJob[]; wakeups?: Wakeup[]; suggestions?: SessionSuggestion[]; serverTime?: number; launchSessions?: boolean; localLaunchSessions?: boolean; localLaunchTarget?: { id?: string; label: string; harnesses?: NativeHarness[] }; launchTargets?: { harnesses?: NativeHarness[]; id: string; label: string; named?: boolean; migration?: boolean }[]; sessions: Session[]; machines: { id: string; label: string; revoked: number; peers?: number }[]; commands: { id: string; session: string; kind: string; status: string; created: number }[]; }
+const pinKey = conversationKey;
+interface Inventory { dashboardRequests?: { id: string; action: 'open' | 'resume' | 'notify'; session: string; at: number; launched?: true; show?: 'notify'; text?: string }[]; threadResumeOffers?: ThreadResumeOffer[]; familyEnds?: FamilyEnd[]; pins?: { machine: string; localId: string }[]; modelLists?: Record<string, string[]>; harnessSwitches?: HarnessSwitch[]; harnessHandoff?: boolean; workspaces?: Workspace[]; workspaceRules?: WorkspaceRule[]; workspaceApprovalCount?: number; projectState?: ProjectState; multipartUploads?: boolean; sessionTemplates?: boolean; commandReceipts?: boolean; pinnedModels?: string[]; pinnedModelsRevision?: number; labels?: SessionLabel[]; labelsVersion?: number; reloads?: ReloadJob[]; wakeups?: Wakeup[]; suggestions?: SessionSuggestion[]; serverTime?: number; launchSessions?: boolean; localLaunchSessions?: boolean; localLaunchTarget?: { id?: string; label: string; harnesses?: NativeHarness[] }; launchTargets?: { harnesses?: NativeHarness[]; id: string; label: string; named?: boolean; migration?: boolean }[]; sessions: Session[]; machines: { id: string; label: string; revoked: number; peers?: number }[]; commands: { id: string; session: string; kind: string; status: string; created: number }[]; }
 const loadSidebarUsage = (signal: AbortSignal) => api('usage-overview', undefined, signal);
 async function api(path: string, body?: unknown, signal?: AbortSignal) {
   const response = await fetch(`/api/${path}`, { method: body === undefined ? 'GET' : 'POST', headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), credentials: 'same-origin', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000) });
@@ -301,7 +301,9 @@ function PiQuestionnaire({ request, session, available, questionRef, draftScope,
     <p role="status" className="notice">{status}</p>
   </section>;
 }
-function SessionFacts({ session, machineName, now }: { session: Session; machineName: string; now: number }) {
+function SessionFacts({ session, machineName }: { session: Session; machineName: string }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const clock = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(clock); }, []);
   const seen = Math.max(0, Math.floor((now - session.lastSeen) / 1000));
   const lastSeen = seen < 60 ? `${seen}s ago` : seen < 3600 ? `${Math.floor(seen / 60)} min ago` : new Date(session.lastSeen).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
   return <section className="sheet-section" aria-labelledby="session-details-heading"><h3 id="session-details-heading">Details</h3><dl className="sheet-facts"><dt>Harness</dt><dd>{harnessLabel(nativeIdentity(session.localId)?.harness)}</dd><dt>Working directory</dt><dd><code>{session.summary.cwd}</code></dd>{session.summary.tmuxSession && <><dt>tmux session</dt><dd><CopyIdentifier label="Tmux session" value={session.summary.tmuxSession} /></dd></>}<dt>Branch</dt><dd>{session.summary.branch ? <code>{session.summary.branch}</code> : '—'}</dd><dt>Model</dt><dd>{session.summary.model ? <CopyIdentifier label="Model ID" value={session.summary.model} /> : '—'}</dd><dt>Thinking</dt><dd>{session.summary.thinking ?? '—'}</dd><dt>Last seen</dt><dd>{lastSeen}</dd><dt>Machine</dt><dd>{machineName}</dd><dt>Machine ID</dt><dd><CopyIdentifier label="Machine ID" value={session.machine} /></dd><dt>Coordinator session</dt><dd><CopyIdentifier label="Coordinator session ID" value={session.id} /></dd><dt>Local session</dt><dd><CopyIdentifier label="Local session ID" value={session.localId} /></dd><dt>Runtime</dt><dd><CopyIdentifier label="Runtime ID" value={session.runtime} /></dd></dl></section>;
@@ -463,7 +465,7 @@ function SessionWorkspace() {
   const [cancelRequest, setCancelRequest] = useState<{ id: string; session: string }>();
   const [lastUpdate, setLastUpdate] = useState(0);
   const loadedBuild = useRef<string | undefined>(undefined); const [updateReady, setUpdateReady] = useState(false);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(Date.now()); const awaitingInventory = useRef(false);
   const [sending, setSending] = useState(false);
   const [outbox, updateOutbox] = useState<QueuedSteering[]>([]);
   const backgroundUploads = useRef(new Map<string, AbortController>());
@@ -561,7 +563,7 @@ function SessionWorkspace() {
   const archiveKey = (s:Session) => conversationKey(s);
   const archivedSet = React.useMemo(() => new Set(archived), [archived]), keptSet = React.useMemo(() => new Set(kept), [kept]);
   const autoArchived = (s:Session) => s.status === 'offline' && Math.max(s.orderAt ?? 0, s.lastSeen) < Date.now() - AUTO_ARCHIVE_MS;
-  const isArchived = (s:Session) => (s.thread?.parent ? threadHidden(s) : !!s.thread?.archived) || archivedSet.has(archiveKey(s)) || !keptSet.has(archiveKey(s)) && autoArchived(s);
+  const isArchived = useCallback((s:Session) => (s.thread?.parent ? threadHidden(s) : !!s.thread?.archived) || archivedSet.has(archiveKey(s)) || !keptSet.has(archiveKey(s)) && autoArchived(s), [archivedSet, keptSet]);
   async function setPins(pins: { machine: string; localId: string }[]) {
     setData(previous => ({ ...previous, pins }));
     try { const result = await api('pins', { pins }); setData(previous => ({ ...previous, pins: result.pins })); }
@@ -643,7 +645,7 @@ function SessionWorkspace() {
   const [sessionOrder] = useState(() => { try { return new SessionOrder(window.localStorage); } catch { return new SessionOrder(); } });
   const [jumpHistory] = useState(() => { try { return new JumpHistory(window.localStorage); } catch { return new JumpHistory(); } });
   useEffect(() => {
-    let alive = true; let timer: ReturnType<typeof setTimeout>; let etag: string | undefined; let cachedInventory: Inventory | undefined; let ordered: Inventory['sessions'] | undefined; let failures = 0; let running = false; let refresh = false; const controller = new AbortController();
+    let alive = true; let publishedUpdate = 0; let timer: ReturnType<typeof setTimeout>; let etag: string | undefined; let cachedInventory: Inventory | undefined; let ordered: Inventory['sessions'] | undefined; let failures = 0; let running = false; let refresh = false; const controller = new AbortController();
     const poll = async () => {
       if (running) { refresh = true; return; } running = true;
       const epoch = authEpoch.current;
@@ -660,15 +662,17 @@ function SessionWorkspace() {
           try { drafts?.clearCompletedQuestions(inventory.sessions.flatMap(session => session.question ? [{ machine: session.machine, localId: session.localId, id: session.question.id }] : [])); } catch { /* Storage failures must not hide live sessions or discard unsent answers. */ }
           setData(previous => reconcileLabelInventory(previous, { ...inventory, sessions }));
         } else if (result.serverTime !== undefined) setData(previous => ({ ...previous, serverTime: result.serverTime }));
-        setLastUpdate(Date.now()); setAuthChecked(true); setAuthError(false); setLoggedIn(true);
+        // An unchanged inventory re-renders the dashboard only while something waits for a fresh one, or to keep the stale check current.
+        const at = Date.now(); if (inventory || awaitingInventory.current || at - publishedUpdate >= 10_000) { publishedUpdate = at; setLastUpdate(at); }
+        setAuthChecked(true); setAuthError(false); setLoggedIn(true);
       }
       catch (e) { if (alive && epoch === authEpoch.current) { if ((e as { status?: number }).status === 401) { setAuthChecked(true); setAuthError(false); setLoggedIn(false); } else { if ((e as { resetInventory?: boolean }).resetInventory) { etag = undefined; cachedInventory = undefined; } failures++; setAuthError(true); } } }
       finally { running = false; if (alive) { const immediate = refresh; refresh = false; timer = setTimeout(poll, immediate ? 0 : inventoryPollDelay(failures, document.visibilityState === 'hidden')); } }
     };
     const wake = () => { if (document.visibilityState === 'hidden') return; clearTimeout(timer); void poll(); };
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake);
-    void poll(); const clock = setInterval(() => setNow(Date.now()), 1000);
-    return () => { alive = false; controller.abort(); clearTimeout(timer); clearInterval(clock); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake); };
+    void poll();
+    return () => { alive = false; controller.abort(); clearTimeout(timer); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake); };
   }, [loggedIn, sessionOrder, drafts, authRetry]);
   useEffect(() => {
     setSearchResults(undefined); setSearchError(false);
@@ -838,14 +842,34 @@ function SessionWorkspace() {
   }, [pendingLaunch, data.sessions, data.commands, loggedIn, selected, machine, selectionEpoch, navigate]);
   // Agents ask the coordinator to open a session or have resumed one; the focused tab shows it once.
   const handledRequests = useRef(new Set<string>());
+  // Sessions an agent resumed with show: notify, by launch ID; a toast says when each runs.
+  const readyWatch = useRef(new Map<string, number>());
+  const sessionsRef = useRef(data.sessions); sessionsRef.current = data.sessions;
+  const openFromToast = (id: string) => { const row = sessionsRef.current.find(item => item.id === id); if (row) { prepareSessionSelection(row); navigate(sessionPath(machine === row.machine ? machine : '', row.id)); } };
+  const announceReady = (row: Session) => toast(`${sessionName(row)} is ready.`, { tone: 'success', timeout: 15_000, action: { label: 'Open', run: () => openFromToast(row.id) } });
+  useEffect(() => {
+    for (const [id, since] of readyWatch.current) {
+      const row = data.sessions.find(item => item.status === 'online' && item.summary.launchId === id);
+      if (row) { readyWatch.current.delete(id); announceReady(row); } else if (Date.now() - since > 15 * 60_000) readyWatch.current.delete(id);
+    }
+  }, [data.sessions]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!loggedIn || !document.hasFocus()) return;
     for (const request of data.dashboardRequests ?? []) {
+      if (handledRequests.current.has(request.id)) continue;
+      if (request.action === 'notify') {
+        handledRequests.current.add(request.id);
+        void api('dashboard-requests/done', { id: request.id }).catch(() => {});
+        const linked = request.session;
+        toast(request.text ?? '', { timeout: 15_000, action: linked ? { label: 'Open', run: () => openFromToast(linked) } : undefined });
+        continue;
+      }
       const target = data.sessions.find(row => row.id === request.session);
-      if (!target || handledRequests.current.has(request.id)) continue;
+      if (!target) continue;
       handledRequests.current.add(request.id);
       void api('dashboard-requests/done', { id: request.id }).catch(() => {});
       const resumed = request.launched && data.sessions.find(row => row.status === 'online' && row.summary.launchId === request.id);
+      if (request.show === 'notify') { if (resumed) announceReady(resumed); else readyWatch.current.set(request.id, Date.now()); continue; }
       if (resumed) { prepareSessionSelection(resumed); navigate(sessionPath(machine === resumed.machine ? machine : '', resumed.id)); }
       else if (request.launched) { setPendingLaunch({ id: request.id, selected, machine, epoch: selectionEpoch }); setNotice(`Resuming ${sessionName(target)}…`); }
       else { prepareSessionSelection(target); navigate(sessionPath(machine === target.machine ? machine : '', target.id)); }
@@ -892,7 +916,7 @@ function SessionWorkspace() {
     if (workspace) workspace.scrollTop = workspace.scrollHeight;
   }, [session?.id, outbox.length, queuedHere.length]);
   const stale = now - lastUpdate > 30_000;
-  const activityFor = (s: Pick<Session, 'machine' | 'localId' | 'controllable' | 'status' | 'subagents' | 'question'> & { summary: ActivitySummary }) => sessionActivity(s.summary, s.controllable && !(lifecycleAction && sameConversation(s, lifecycleAction)), stale, s.status, s.subagents, harnessLabel(nativeIdentity(s.localId)?.harness), !!s.question);
+  const activityFor = useCallback((s: Pick<Session, 'machine' | 'localId' | 'controllable' | 'status' | 'subagents' | 'question'> & { summary: ActivitySummary }) => sessionActivity(s.summary, s.controllable && !(lifecycleAction && sameConversation(s, lifecycleAction)), stale, s.status, s.subagents, harnessLabel(nativeIdentity(s.localId)?.harness), !!s.question), [lifecycleAction, stale]);
   // The open session keeps its sidebar position until the user switches away.
   const selectedScope = session ? JSON.stringify([session.machine, session.localId]) : '';
   if (orderHold.current?.key !== selectedScope) orderHold.current = session ? { key: selectedScope, id: session.id, machine: session.machine, localId: session.localId, orderAt: session.orderAt } : undefined;
@@ -903,6 +927,7 @@ function SessionWorkspace() {
   }, [selectedScope]);
   // Threads: the main session's family, the thread open in the child lane, and what is being started.
   const families = React.useMemo(() => threadFamilies(data.sessions), [data.sessions]);
+  const onlineConversations = React.useMemo(() => new Set(data.sessions.filter(row => row.status === 'online').map(conversationKey)), [data.sessions]);
   const familyThreads = React.useMemo(() => session ? families.descendantsOf(session).filter(row => !threadHidden(row)) : [], [families, selectedScope]);
   // A harness switch of the open thread hands the lane to the runtime the switch shows, as it does for the main session.
   const threadShown = threadRoute && projection.resolve(threadRoute);
@@ -987,6 +1012,10 @@ function SessionWorkspace() {
   const [threadForm, setThreadForm] = useState<ThreadCreateRequest & { key: number; parent?: Session; done?: () => void }>();
   const paneNewThread = useRef(new Map<string, (anchor?: HTMLElement) => void>());
   const [pendingThreads, setPendingThreads] = useState<{ id: string; parent: string; at: number }[]>([]);
+  // Each clock tick renders the whole dashboard: every second only while something time-bound is pending, otherwise every ten seconds.
+  const timeBound = !!(settings.length || outbox.length || pendingNavigation || lifecycleAction || pendingThreads.length || pendingLaunch || pendingDispatch || cancelRequest);
+  awaitingInventory.current = timeBound;
+  useEffect(() => { if (!loggedIn) return; setNow(Date.now()); const clock = setInterval(() => setNow(Date.now()), timeBound ? 1000 : 10_000); return () => clearInterval(clock); }, [loggedIn, timeBound]);
   const [moveUnder, setMoveUnder] = useState<Session>();
   const threadSeen = useThreadSeen();
   const threadDraft = useThreadDrafts(drafts);
@@ -1728,9 +1757,16 @@ function SessionWorkspace() {
   async function sendToDispatcher(target: Session, text: string) {
     const result = await api('control', { id: crypto.randomUUID(), session: target.id, requestedAt: serverNow(), control: { kind: target.summary.state === 'idle' ? 'prompt' : 'follow_up', text } });
     if (!['accepted', 'invoked'].includes(result.status)) throw new Error(result.status);
-    noteSent(target); navigate(sessionPath(machine === target.machine ? machine : '', target.id));
+    noteSent(target);
+    toast('Sent to the Dispatcher.', { action: { label: 'Open', run: () => openFromToast(target.id) } });
   }
   async function askFromSearch() { if (await askDispatcher(searchQuery.trim())) { setSearchOpen(false); setSearchQuery(''); } }
+  /** Uploads from the Dispatcher dialog go to the running Dispatcher, under the same rule as its own composer. */
+  function dispatcherFiles(target: Session | undefined) {
+    if (!target) return { session: '', available: false, unavailableReason: 'The Dispatcher is not running yet. Send a first message, then attach files.' };
+    const ready = !stale && target.status === 'online' && !!target.controllable && !!target.files && (!nativeIdentity(target.localId) || !!target.uploadResume);
+    return { session: target.id, available: ready, unavailableReason: ready ? undefined : 'The Dispatcher cannot take files right now.' };
+  }
   async function askDispatcher(text: string) {
     const target = findDispatcher(data.sessions, data.localLaunchTarget?.id);
     try {
@@ -1862,7 +1898,7 @@ function SessionWorkspace() {
   const timelineActions = useRef({ branchHere, send, navigateHistory, replyToMessage, referenceFile });
   timelineActions.current = { branchHere, send, navigateHistory, replyToMessage, referenceFile };
   const historyReady = !!session && available && !sending && !pendingNavigation && session.summary.state === 'idle' && !session.summary.pending && !session.question && !outbox.some(row => sameConversation(row, session)) && !settings.some(row => sameConversation(row, session));
-  const historyConfirmed = available && !!snapshot && Math.abs(now - snapshot.fetchedAt) <= CONTENT_FRESH_MS && liveView?.rows.length === (contentMeta?.compactRowCount ?? contentMeta?.rowCount);
+  const historyConfirmed = available && !!snapshot && Math.abs(Date.now() - snapshot.fetchedAt) <= CONTENT_FRESH_MS && liveView?.rows.length === (contentMeta?.compactRowCount ?? contentMeta?.rowCount);
   const historyBranchReady = available && !sending && !pendingLaunch;
   const agyReaders = React.useMemo(() => new MessageReaders(), [loggedIn]);
   const selectedReaders = React.useMemo(() => new MessageReaders(), [selected, loggedIn]);
@@ -1906,22 +1942,26 @@ function SessionWorkspace() {
     return { project: project && { name: project.name, path: projectPath(project, projectState.projects).join(' / ') }, label: data.labels?.find(label => label.id === row.labelId) };
   }
   // Lets a preview window name the session it belongs to and switch back to it.
+  // The value changes only when the shown sessions do; lookups read the latest inventory, so an inventory update does not
+  // make React search the whole dashboard for this context's readers.
+  const previewLatest = useRef({ sessions: data.sessions, familyThreads, paneOrganization }); previewLatest.current = { sessions: data.sessions, familyThreads, paneOrganization };
+  const previewVisible = [mainVisible ? session?.id : undefined, threadVisible ? threadSession?.id : undefined, ...visibleWorkspaceViews.map(view => view.startsWith('session/') ? paneSessions.byKey.get(view.slice(8))?.id : undefined)].filter((id): id is string => !!id).join('\n');
   const previewSessions = React.useMemo(() => {
-    const visible = [mainVisible ? session?.id : undefined, threadVisible ? threadSession?.id : undefined, ...visibleWorkspaceViews.map(view => view.startsWith('session/') ? paneSessions.byKey.get(view.slice(8))?.id : undefined)].filter((id): id is string => !!id);
+    const visible = previewVisible ? previewVisible.split('\n') : [];
     return {
       visible,
       badge: (id: string) => {
         if (id === session?.id) return { label: 'Main', muted: !mainVisible };
-        const row = familyThreads.find(item => item.id === id); if (!row) return undefined;
+        const row = previewLatest.current.familyThreads.find(item => item.id === id); if (!row) return undefined;
         const shown = visible.includes(id);
         return { label: threadTitle(row), muted: !shown, ...(shown ? {} : { title: `From ${threadTitle(row)}, not shown. Select to show it.` }) };
       },
       selected: session?.id,
-      name: (id: string) => { const row = data.sessions.find(entry => entry.id === id); return row ? sessionName(row) : undefined; },
-      organization: (id: string) => { const row = data.sessions.find(entry => entry.id === id); return row && paneOrganization(row); },
+      name: (id: string) => { const row = previewLatest.current.sessions.find(entry => entry.id === id); return row ? sessionName(row) : undefined; },
+      organization: (id: string) => { const row = previewLatest.current.sessions.find(entry => entry.id === id); return row && previewLatest.current.paneOrganization(row); },
       open: (id: string) => threadLatest.current.openConversation(id),
     };
-  }, [session?.id, threadSession?.id, familyThreads, visibleWorkspaceViews, paneSessions, data.sessions, data.labels, data.projectState]);
+  }, [session?.id, previewVisible, mainVisible]);
   const alertRows = React.useMemo(() => jumpConversations(data.sessions).map(row => ({ id: row.id, name: sessionName(row), kind: activityFor(row).kind, question: row.question?.questions[0]?.question, conversation: conversationKey(row) })), [data.sessions, stale]);
   // The focused pane's conversation (in any runtime) does not alert about itself; other visible panes still do. Alerts only show in a foregrounded tab.
   const alertShown = React.useMemo(() => {
@@ -2011,9 +2051,14 @@ function SessionWorkspace() {
   }), [data.sessions, data.suggestions, data.wakeups, allDrafts, projectState, data.labels, workspaceFilter, archived, kept, stale, lifecycleAction]);
   const mentionCandidates = React.useMemo(() => workspaceFilter ? data.sessions.filter(row => (row.workspaceId ?? DEFAULT_WORKSPACE) === workspaceFilter) : data.sessions, [workspaceFilter, data.sessions]);
   const mentionHelpers = useRef({ machineLabel, jumpHistory }); mentionHelpers.current = { machineLabel, jumpHistory };
-  const mentionSource = React.useMemo(() => ({ sessions: mentionCandidates, connected: !stale, machineLabel: (id: string) => mentionHelpers.current.machineLabel(id),
+  // One value for the dashboard's lifetime: readers take the latest sessions when they render, so an inventory update does not
+  // make React search the whole tree for them.
+  const mentionLatest = useRef({ sessions: mentionCandidates, connected: !stale }); mentionLatest.current = { sessions: mentionCandidates, connected: !stale };
+  const mentionSource = React.useMemo(() => ({ get sessions() { return mentionLatest.current.sessions; }, get connected() { return mentionLatest.current.connected; },
+    machineLabel: (id: string) => mentionHelpers.current.machineLabel(id),
     usage: (row: Parameters<typeof jumpHistory.score>[0], at: number) => mentionHelpers.current.jumpHistory.score(row, at),
-    name: (id: string) => { const row = mentionCandidates.find(item => item.id === id); return row ? sessionName(row) : 'Untitled session'; } }), [mentionCandidates, stale]);
+    name: (id: string) => { const row = mentionLatest.current.sessions.find(item => item.id === id); return row ? sessionName(row) : 'Untitled session'; } }), []);
+  const effectiveBoardFilters: WorkBoardFilters = React.useMemo(() => ({ ...boardFilters, ...(boardFilters.workspaceId === undefined && workspaceFilter ? { workspaceId: workspaceFilter } : {}) }), [boardFilters, workspaceFilter]);
   if (!authChecked || loggedIn && restoredWorkspace && !lastUpdate) return <main className="login-page"><div className="login-content"><div className="brand"><img className="brand-mark" src="/icon.svg" alt="" width={32} height={32} /> Starchoir</div><h1>Connecting…</h1><p role="status">{authError ? 'Could not verify your saved session. Retrying; your saved input is unchanged.' : 'Checking your saved session…'}</p>{authError && <button type="button" onClick={() => { setAuthError(false); setAuthRetry(value => value + 1); }}>Retry connection</button>}</div></main>;
   if (!loggedIn) return <main className="login-page"><div className="login-content">
     <div className="brand"><img className="brand-mark" src="/icon.svg" alt="" width={32} height={32} /> Starchoir</div>
@@ -2024,7 +2069,6 @@ function SessionWorkspace() {
     </form><p role="alert" className="notice">{notice}</p><footer className="login-footer">Single-user administrative access · Tailnet only<br />Machine authorization happens separately, from a terminal.</footer>
   </div></main>;
   const sharedFiles = session && <SessionFiles access={{ session: session.id, available: available && previewSupported, unavailableReason: previewUnavailable, folderApproval: !!session.folderApproval, sessionGrant: native?.harness === 'agy', largeFileReads: !!session.largeFileReads, reference: path => timelineActions.current.referenceFile(session.id, path) }} content={liveView} online={available} request={api} />;
-  const effectiveBoardFilters: WorkBoardFilters = { ...boardFilters, ...(boardFilters.workspaceId === undefined && workspaceFilter ? { workspaceId: workspaceFilter } : {}) };
   const needsYouCount = workSummary.counts.needsYou;
   async function focusDone(target: Session) {
     const inventory = await api('focus/done', { session: target.id }) as Inventory;
@@ -2211,7 +2255,7 @@ function SessionWorkspace() {
       { label: 'Stop', entries: [
         ...endEntries(t),
         ...(t.lifecycle?.end ? [{ label: 'Force quit', icon: 'stop' as const, tone: 'danger' as const, disabled: stale || !t.controllable || t.status !== 'online', title: `Stop ${tHarness} now, even mid-turn; queued messages are dropped, history is kept`, run: () => void forceQuit(t) }] : []),
-        ...(primary ? [{ label: 'Delete from coordinator', icon: 'delete' as const, tone: 'danger' as const, disabled: stale || sending || data.sessions.some(row => sameConversation(row, t) && row.status === 'online'), title: `Delete offline conversation and coordinator records; ${tHarness} session files are kept`, run: () => void deleteSession() }] : []),
+        ...(primary ? [{ label: 'Delete from coordinator', icon: 'delete' as const, tone: 'danger' as const, disabled: stale || sending || onlineConversations.has(conversationKey(t)), title: `Delete offline conversation and coordinator records; ${tHarness} session files are kept`, run: () => void deleteSession() }] : []),
       ] },
     ];
   }
@@ -2268,7 +2312,7 @@ function SessionWorkspace() {
     return { id, title, threadPath: threadPath.length ? threadPath : undefined, kind: thread ? 'thread' : 'session', activity: activityFor(row), placement, close, organization: paneOrganization(row),
       header: <SessionPaneHeader key={conversationKey(row)} className="lane-bar" session={row} title={title} kind={thread ? 'thread' : 'session'} activity={activityFor(row)} badges={badgesFor(row)} rename={name => rename(row, name)} label={labelProps(row)}
         groups={sessionMenu(row, false)} quick={wideActions && !compactPaneHeader}
-        details={<SessionPanel key={row.id} info={<SessionFacts session={row} machineName={machineLabel(row.machine)} now={now} />} records={<ConversationCards session={row.id} load={requestConversationRecords} />}
+        details={<SessionPanel key={row.id} info={<SessionFacts session={row} machineName={machineLabel(row.machine)} />} records={<ConversationCards session={row.id} load={requestConversationRecords} />}
           manage={organizeSession(row, sessionAvailable(row))} activity={<SessionActivity session={row} commands={data.commands} available={sessionAvailable(row)} clockOffset={clockOffset} />} maintenance={maintenanceFor(row, false)} />} />,
       body: <ThreadPane id={id} session={row} title={title} sessionTab={!thread} swipe={sessionSwipe} outbox={bound} usage={tools.usage} tools={tools.tools} input={thread ? threadInput : undefined} newThreadRef={start => { if (start) paneNewThread.current.set(id, start); else paneNewThread.current.delete(id); }}
         toolbar={mode => <ComposerSettings session={row} delivery={mode} stale={stale} closing={endRequests.current.has(row.id)} pending={pending} queueSetting={(kind, value) => queueSetting(row, kind, value)} request={api} commands={data.commands}
@@ -2369,7 +2413,7 @@ function SessionWorkspace() {
         <SessionPanel key={session.id} records={<ConversationCards session={session.id} load={requestConversationRecords} />} info={<>{jumpConversations(data.sessions.filter(row => row.machine === session.machine && (row.localId === session.handoffFrom || row.handoffFrom === session.localId))).map(row => <p key={row.id}><SessionLink machine={machine} session={row.id} blocked={sending} onNavigate={() => { selectInlineSession(row); return false; }}>{row.localId === session.handoffFrom ? 'Handoff from' : 'Handoff to'} {harnessLabel(nativeIdentity(row.localId)?.harness)}: {sessionName(row)}</SessionLink>{row.localId === session.handoffFrom && supportsHarnessHandoff(nativeIdentity(row.localId)?.harness ?? 'pi', native?.harness ?? 'pi') && <button type="button" disabled={handoffBlocked || !!handoff || !available} onClick={event => {
           const toggle = event.currentTarget.closest('.nav-session-details')?.querySelector<HTMLButtonElement>('.nav-details-toggle') ?? null; if (toggle?.getAttribute('aria-expanded') === 'true') toggle.click();
           reviewHandoff(nativeIdentity(session.localId)?.harness ?? 'pi', toggle, row, session.id);
-        }}>Use source archive</button>}</p>)}<SessionFacts session={session} machineName={machineLabel(session.machine)} now={now} /></>}
+        }}>Use source archive</button>}</p>)}<SessionFacts session={session} machineName={machineLabel(session.machine)} /></>}
           manage={<>{organizeSession(session, available)}
           {session.agySkip && <section className="sheet-section" role="group" aria-labelledby="session-agy-policy-heading">
             <h3 id="session-agy-policy-heading">Skip tool approvals (native agy)</h3>
@@ -2418,7 +2462,7 @@ function SessionWorkspace() {
     {moveUnder && <MoveUnderDialog session={moveUnder} sessions={data.sessions.filter(row => !isDispatcher(row))} stale={stale} usage={(row, now) => jumpHistory.score(row, now)} activityFor={activityFor} machineLabel={machineLabel} disabled={sending} close={() => setMoveUnder(undefined)} choose={parent => { const child = moveUnder.id; setMoveUnder(undefined); moveThreadTo(child, parent); }} />}
     {threadForm && threadParent && <ThreadCreateDialog key={threadForm.key} parent={{ session: threadParent.id, harness: threadParentHarness ?? 'pi', model: threadParent.summary.model, branchSessions: !!threadParent.branchSessions && threadParent.controllable && !stale }} request={threadForm} harnesses={threadHarnesses} models={threadModels} catalogSessions={threadCatalogs} thinkingLevels={threadThinking} api={api} pinnedModels={data.pinnedModels} onPinnedChange={changePinnedModels} submit={submitThread} onClose={() => setThreadForm(undefined)} />}
     <ThreadAnnouncer threads={familyThreads} kindOf={row => activityFor(row).kind} visible={[session?.id, threadSession?.id].filter((id): id is string => !!id)} />
-    {dispatchOpen && <DispatcherAsk ask={askDispatcher} busy={!!pendingDispatch} close={() => setDispatchOpen(false)} />}
+    {dispatchOpen && <DispatcherAsk ask={askDispatcher} busy={!!pendingDispatch} close={() => setDispatchOpen(false)} files={dispatcherFiles(findDispatcher(data.sessions, data.localLaunchTarget?.id))} />}
     {jumpOpen && <JumpDialog sessions={jumpCandidates} current={focusedSession?.id ?? selected} stale={stale} usage={(row, now) => jumpHistory.score(row, now)} activityFor={activityFor} machineLabel={machineLabel} disabled={sending} links={jumpLinkEntries.links} openLink={id => { setJumpOpen(false); jumpLinkEntries.open(id); }} close={() => setJumpOpen(false)} choose={id => { const target = data.sessions.find(session => session.id === id); if (!target || sending) return; jumpSelection.current = selectInlineSession(target); setSearchQuery(''); setJumpOpen(false); }} />}
     <aside id="session-sidebar" aria-label="Session sidebar" className={`sidebar ${sidebarOpen ? 'is-open' : ''}`} tabIndex={-1} inert={!sidebarOpen || undefined} {...sidebarSwipe}
       onKeyDown={event => { if (mobileSidebar && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); setSidebarOpen(false); } }}>
@@ -2474,6 +2518,7 @@ function SessionWorkspace() {
           <div className="conversation-filters" ref={setConversationControls} />
           <HarnessPicker source={session} target={launchTarget(session.machine)} disabled={handoffBlocked || !!handoff || inSwitch || !!pendingSwitchInput} seamless={!!data.harnessSwitches && !!session.advancedControls && !!session.lifecycle?.end} choose={chooseHarness} />
           <SessionTools key={session.id} session={session} online={!stale && session.status === 'online'} now={now} goalReady={!!slashReady && canManage && !stale} run={runSlash} openWork={{ canSend, queue: queueText, reply: () => messageInput.current?.focus({ preventScroll: true }), done: () => focusDone(session) }} />
+          <SessionActionsHere />
         </div></section>}
       <div className="media-mini-slot" aria-hidden="true" />
       {session ? <>

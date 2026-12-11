@@ -471,7 +471,9 @@ export class AgentClient {
           let result: Outcome;
           try { result = await this.options.execute(frame); }
           catch { result = 'uncertain'; }
-          if (this.stopped || this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+          // An outcome that settles after a reconnect goes out on the current connection; the coordinator accepts it
+          // for the same runtime. One that settles while disconnected is found by the receipt lookup instead.
+          if (this.stopped || !this.ready || this.ws?.readyState !== WebSocket.OPEN) return;
           this.send({ v: 1, type: 'result', id: frame.id, seq: frame.seq, outcome: result });
           this.refresh();
         } else if (frame.type === 'receipt_request' && this.ready) {

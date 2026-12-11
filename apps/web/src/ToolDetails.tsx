@@ -43,6 +43,18 @@ function structured(value: unknown, budget: { left: number }, depth = 0): React.
   }
   return <span>{String(value)}</span>;
 }
+/** A message whose whole text is a JSON object or list, such as a form answer an agent passed on. */
+export function jsonMessage(text: string): { value: unknown } | undefined {
+  const trimmed = text.trim();
+  if (!/^[[{]/.test(trimmed) || !/[\]}]$/.test(trimmed)) return undefined;
+  const parsed = parseToolJson(trimmed);
+  return parsed && typeof parsed.value === 'object' && parsed.value !== null ? parsed : undefined;
+}
+/** Fields and tables for a JSON message; an ask_form answer ({action, values}) leads with what was chosen. */
+export function JsonMessage({ value }: { value: unknown }) {
+  const form = record(value) && typeof value.action === 'string' && record(value.values) ? value as { action: string; values: RecordValue } : undefined;
+  return <div className="json-message">{form ? <><p className="json-message-lead">{form.action === 'submit' ? 'Form submitted' : `Form answered: ${label(form.action)}`}</p>{structured(form.values, { left: 240 })}</> : structured(value, { left: 240 })}</div>;
+}
 function Diff({ text }: { text: string }) {
   return <pre className="tool-diff">{text.split('\n').map((line, index) => <span key={index} data-change={line.startsWith('+') ? 'add' : line.startsWith('-') ? 'remove' : line.startsWith('@@') ? 'context' : undefined}>{line}{'\n'}</span>)}</pre>;
 }

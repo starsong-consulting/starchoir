@@ -5,12 +5,14 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { injectedAttachment, injectedSystem, injectedUser, type Injected } from './claude-injected.ts';
 import { ClaudeTaskTracker } from './native-tasks.ts';
+import { parsePeerInput, type MessageProvenance } from '../protocol/src/messages.ts';
 import type { TodoTask } from '../protocol/src/index.ts';
 
 /** Claude Code adds a zero-token "No response requested." when a resumed conversation ends with an unanswered message. */
 export const UNANSWERED = 'Not answered: Claude stopped before replying to the message above. Send it again if you still need an answer.';
 /** `injected` marks a row Claude Code added itself (role custom): shown with its provenance, never a prompt or a rewind point. */
-export type HistoryEntry = { role: 'user' | 'assistant' | 'custom'; text: string; uuid?: string; parent?: string; at?: number; injected?: Injected };
+/** `peer` is a Starchoir peer message the host gave Claude Code as this prompt: still a prompt, but displayed as that message. */
+export type HistoryEntry = { role: 'user' | 'assistant' | 'custom'; text: string; uuid?: string; parent?: string; at?: number; injected?: Injected; peer?: { text: string; provenance: MessageProvenance } };
 
 function text(content: unknown) {
   if (typeof content === 'string') return content;
@@ -69,7 +71,8 @@ export async function claudeChain(id: string, configDir = configRoot(), leaf?: s
     }
     const raw = text(row.message?.content).trim();
     const value = row.type === 'assistant' && row.message?.model === '<synthetic>' && raw === 'No response requested.' ? UNANSWERED : raw;
-    if (value) entries.push({ role: row.type, text: value, ...identity });
+    const peer = row.type === 'user' ? parsePeerInput(value) : undefined;
+    if (value) entries.push({ role: row.type, text: value, ...(peer ? { peer } : {}), ...identity });
   }
   return { entries, leaf: chain.size ? leaf : undefined, todos: tracker.snapshot() };
 }

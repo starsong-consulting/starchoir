@@ -15,8 +15,7 @@
 .ask-form-section > :not(h3) { font-size:var(--t-sm); color:var(--text-2); }
 .ask-form-field .command-field { width:100%; max-width:32rem; }
 .ask-form-field textarea.command-field { max-width:none; min-height:4rem; resize:vertical; }
-.ask-form-textarea { display:flex; flex-direction:column; align-items:start; gap:var(--s-1); min-width:0; }
-.ask-form-textarea textarea { width:100%; }
+.ask-form-textarea { display:flex; flex-direction:column; align-items:stretch; gap:var(--s-1); min-width:0; }
 .ask-form-preview { width:100%; padding:var(--s-2) var(--s-3); border:1px solid var(--line); border-radius:var(--r-2); background:var(--bg-subtle); font-size:var(--t-sm); }
 .ask-form-check { display:inline-flex; align-items:center; gap:var(--s-2); font-size:var(--t-sm); cursor:pointer; }
 .ask-form-check[data-toggle] input { appearance:none; width:28px; height:16px; margin:0; border:1px solid var(--line-strong); border-radius:8px; background:var(--bg-subtle); position:relative; cursor:pointer; }
@@ -58,7 +57,6 @@
 .ask-form-multi { display:flex; flex-wrap:wrap; gap:var(--s-1) var(--s-3); }
 .ask-form-row .command-icon-button[data-filled] { color:var(--accent); }
 .ask-form-detail { padding:var(--s-2) var(--s-3); border-left:2px solid var(--line-strong); background:var(--bg-subtle); font-size:var(--t-sm); overflow-wrap:anywhere; }
-.ask-form-note textarea { width:100%; min-height:3rem; resize:vertical; }
 @container (min-width:44rem) {
   .ask-form-row-main { grid-template-columns:auto minmax(0,1fr) auto; }
   .ask-form-row-controls { grid-column:auto; justify-content:end; }

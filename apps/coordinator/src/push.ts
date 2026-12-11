@@ -22,7 +22,7 @@ export function pushEndpoint(value: string) {
 }
 export const pushSubscription = z.object({ endpoint: z.string().url().max(2048).refine(pushEndpoint), expirationTime: z.number().nullable().optional(), keys: z.object({ p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}=?$/), auth: z.string().regex(/^[A-Za-z0-9_-]{22}={0,2}$/) }).strict() }).strict();
 export type Privacy = 'generic' | 'name' | 'preview';
-interface Alert { key: string; session: string; name: string; question?: string; browser?: string; current: () => boolean; finished?: { body: string } }
+interface Alert { key: string; session: string; name: string; question?: string; browser?: string; current: () => boolean; finished?: { body: string }; message?: string }
 interface Subscription { hash: string; browser: string; data: string; privacy: Privacy; finished: number; channels: number; }
 export class PushAlerts {
   private queue: Alert[] = []; private active = 0; private stopped = false; private jobs = new Set<Promise<void>>();
@@ -51,6 +51,11 @@ export class PushAlerts {
   private foreground = new Map<string, number>();
   presence(browser: string, focused: boolean) { if (focused) this.foreground.set(browser, Date.now()); else this.foreground.delete(browser); }
   private watched() { const since = Date.now() - 30_000; for (const [browser, at] of this.foreground) if (at < since) this.foreground.delete(browser); return this.foreground.size > 0; }
+  /** A session's notification for the user; pushed only while no dashboard is in front. Returns whether it goes out as a push. */
+  message(alert: Alert & { message: string }) {
+    if (this.watched() || !this.store.db.prepare('SELECT hash FROM push_subscriptions LIMIT 1').get()) return false;
+    this.notify(alert); return true;
+  }
   notify(alert: Alert) {
     if (this.stopped || this.queue.length >= 32 || !this.store.db.prepare('SELECT hash FROM push_subscriptions LIMIT 1').get()) return;
     const id = hash(alert.key);
@@ -72,9 +77,9 @@ export class PushAlerts {
       if (alert.finished && !row.finished) continue;
       if (this.stopped || !alert.current() || !this.store.db.prepare('SELECT hash FROM push_subscriptions WHERE hash=?').get(row.hash)) continue;
       const clean = (value: string, length: number) => value.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, length);
-      const title = alert.finished ? row.privacy === 'generic' ? 'A session finished' : `${clean(alert.name, 80) || 'Session'} finished` : row.privacy === 'generic' ? 'A session needs your input' : `${clean(alert.name, 80) || 'Session'} needs input`;
-      const body = alert.finished ? alert.finished.body : row.privacy === 'preview' && alert.question ? clean(alert.question, 240) : 'Open the session to respond.';
-      try { await this.sender(JSON.parse(row.data), JSON.stringify({ title, body, url: `/s/${encodeURIComponent(alert.session)}`, tag: `pi-${hash(alert.key).slice(0, 24)}` }), { vapidDetails: { subject: this.origin.startsWith('https:') ? this.origin : 'mailto:admin@localhost', ...this.vapid() }, TTL: 300, urgency: 'high', timeout: 5000 }); }
+      const title = alert.message !== undefined ? row.privacy === 'generic' ? 'Starchoir notification' : clean(alert.name, 80) || 'Starchoir' : alert.finished ? row.privacy === 'generic' ? 'A session finished' : `${clean(alert.name, 80) || 'Session'} finished` : row.privacy === 'generic' ? 'A session needs your input' : `${clean(alert.name, 80) || 'Session'} needs input`;
+      const body = alert.message !== undefined ? row.privacy === 'preview' ? clean(alert.message, 240) : 'Open Starchoir to see it.' : alert.finished ? alert.finished.body : row.privacy === 'preview' && alert.question ? clean(alert.question, 240) : 'Open the session to respond.';
+      try { await this.sender(JSON.parse(row.data), JSON.stringify({ title, body, url: alert.session ? `/s/${encodeURIComponent(alert.session)}` : "/", tag: `pi-${hash(alert.key).slice(0, 24)}` }), { vapidDetails: { subject: this.origin.startsWith('https:') ? this.origin : 'mailto:admin@localhost', ...this.vapid() }, TTL: 300, urgency: 'high', timeout: 5000 }); }
       catch (error) { if ([404, 410].includes((error as { statusCode?: number }).statusCode ?? 0)) this.store.db.prepare('DELETE FROM push_subscriptions WHERE hash=?').run(row.hash); }
     }
   }

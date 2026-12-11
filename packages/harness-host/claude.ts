@@ -333,7 +333,7 @@ export async function claude(executable: string, cwd: string, events: Events, re
       if (events.history) for (let index = start; index < history.length; index++) {
         const entry = history[index];
         if (entry.injected) events.injected?.({ ...entry, injected: entry.injected }, true);
-        else events.history(entry.role === 'assistant' ? 'assistant' : 'user', entry.text, index, true, entry.uuid, entry.at);
+        else events.history(entry.role === 'assistant' ? 'assistant' : 'user', entry.peer?.text ?? entry.text, index, true, entry.uuid, entry.at, entry.peer?.provenance);
       }
     }
     started = true;

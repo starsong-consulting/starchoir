@@ -292,11 +292,17 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
   const subagents = new SubagentStore();
   const providerLogin = new ProviderLogin(undefined, options.localAgentDir);
   const push = new PushAlerts(store, origin, options.pushSender);
+  const shareConversationName = (machineId: string, localId: string, name: string) =>
+    store.db.prepare("UPDATE sessions SET summary=json_set(summary,'$.name',?) WHERE machine=? AND localId=? AND coalesce(json_extract(summary,'$.name'),'')<>?").run(name, machineId, localId, name);
+  // Rows of older runtimes kept the name they had; the most recently seen runtime's name is the conversation's.
+  for (const row of store.db.prepare("SELECT machine,localId,json_extract(summary,'$.name') AS name FROM sessions s WHERE lastSeen=(SELECT max(lastSeen) FROM sessions t WHERE t.machine=s.machine AND t.localId=s.localId) AND json_extract(summary,'$.name') IS NOT NULL AND EXISTS (SELECT 1 FROM sessions u WHERE u.machine=s.machine AND u.localId=s.localId AND coalesce(json_extract(u.summary,'$.name'),'')<>json_extract(s.summary,'$.name'))").all() as { machine: string; localId: string; name: string }[]) shareConversationName(row.machine, row.localId, row.name);
   const waitingPush = new Map<string, ReturnType<typeof setTimeout> | null>();
   // Open and resume requests from agents (the Dispatcher); a focused dashboard carries them out and acknowledges them.
   // Agent requests to show a session: held until a dashboard tab carries them out, the latest one per session.
-  const dashboardRequests: { id: string; action: 'open' | 'resume'; session: string; at: number; launched?: true }[] = []; let lastDashboardPoll = 0;
-  const holdDashboardRequest = (request: typeof dashboardRequests[number]) => dashboardRequests.splice(0, dashboardRequests.length, ...dashboardRequests.filter(item => item.session !== request.session), request);
+  const dashboardRequests: { id: string; action: 'open' | 'resume' | 'notify'; session: string; at: number; launched?: true; show?: 'notify'; text?: string }[] = []; let lastDashboardPoll = 0;
+  const holdDashboardRequest = (request: typeof dashboardRequests[number]) => dashboardRequests.splice(0, dashboardRequests.length, ...dashboardRequests.filter(item => item.action === 'notify' || item.session !== request.session), request);
+  // Notifications queue beside the open and resume requests; the oldest go once 20 wait.
+  const holdNotification = (request: typeof dashboardRequests[number]) => { dashboardRequests.push(request); const extra = dashboardRequests.filter(item => item.action === 'notify').length - 20; for (let n = 0; n < extra; n++) dashboardRequests.splice(dashboardRequests.findIndex(item => item.action === 'notify'), 1); };
   const runStarts = new Map<string, number>(); const LONG_RUN_MS = 2 * 60_000;
   // Browser sessions created before the renames carry the __Host-conning or __Host-pi_remote cookie until they expire.
   function sessionCookie(req: IncomingMessage) {
@@ -882,6 +888,21 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
       // abort force-quits: the session and its threads stop mid-turn instead of waiting to be idle.
       return { kind: 'end', session: target.id, aborted: operation.abort, ...endFamily(target, owner, operation.abort) };
     }
+    if (operation.method === 'notify') {
+      let target: Session | undefined;
+      if (operation.localId) {
+        const membership = workspaces.snapshot();
+        const rows = (operation.machine ? store.db.prepare('SELECT * FROM sessions WHERE machine=? AND localId=? ORDER BY lastSeen DESC').all(operation.machine, operation.localId) : store.db.prepare('SELECT * FROM sessions WHERE localId=? ORDER BY lastSeen DESC').all(operation.localId)) as unknown as Session[];
+        const visible = rows.filter(row => !machine(row.machine)?.revoked && !serviceConversationPredicate()(row) && visibleTo(membership)(row) && (kin(row) || !!machine(row.machine)?.peers));
+        target = visible.find(row => row.status === 'online') ?? visible[0];
+        if (!target) return { kind: 'error', error: 'not_found' };
+      }
+      const request = { id: randomUUID(), action: 'notify' as const, session: target?.id ?? '', at: Date.now(), text: operation.text };
+      holdNotification(request);
+      const senderName = (JSON.parse(source.summary) as Summary).name ?? 'Starchoir';
+      const pushed = push.message({ key: `notify/${request.id}`, session: request.session, name: senderName, message: operation.text, current: () => dashboardRequests.some(item => item.id === request.id) });
+      return { kind: 'notified', id: request.id, ...(target ? { session: target.id } : {}), pushed };
+    }
     if (operation.method === 'dashboard') {
       const membership = workspaces.snapshot();
       const rows = (operation.machine ? store.db.prepare('SELECT * FROM sessions WHERE machine=? AND localId=? ORDER BY lastSeen DESC').all(operation.machine, operation.localId) : store.db.prepare('SELECT * FROM sessions WHERE localId=? ORDER BY lastSeen DESC').all(operation.localId)) as unknown as Session[];
@@ -892,7 +913,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
         const id = randomUUID();
         return launchSession(resumeRequest.parse({ id, session: target.id }), hash(JSON.stringify({ dashboard: id, session: target.id })), true).then(result => {
           if (!['accepted', 'launched', 'launching'].includes(result.body.status)) return { kind: 'error', error: result.body.status === 'rejected_limited' ? 'limited' : 'unavailable' } as const;
-          holdDashboardRequest({ id, action: 'resume', session: target.id, at: Date.now(), launched: true });
+          if (operation.show !== 'none') holdDashboardRequest({ id, action: 'resume', session: target.id, at: Date.now(), launched: true, ...(operation.show === 'notify' ? { show: 'notify' as const } : {}) });
           return { kind: 'dashboard', id, session: target.id, action: operation.action, running: false, ...held } as const;
         }, error => ({ kind: 'error', error: error instanceof HttpError && error.status === 403 ? 'denied' : error instanceof HttpError && error.status === 429 ? 'limited' : 'unavailable' } as const));
       };
@@ -912,7 +933,8 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
       const running = target.status === 'online';
       if (running || operation.action === 'open') {
         const request = { id: randomUUID(), action: 'open' as const, session: target.id, at: Date.now() };
-        holdDashboardRequest(request);
+        if (operation.action === 'open' || !operation.show || operation.show === 'open') holdDashboardRequest(request);
+        else if (operation.show === 'notify') holdNotification({ ...request, action: 'notify', text: `${(JSON.parse(target.summary) as Summary).name ?? 'The session'} is running.` });
         return { kind: 'dashboard', id: request.id, session: target.id, action: operation.action, running, ...held };
       }
       return resume(target);
@@ -1190,6 +1212,20 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
     if (launch?.model && child) threads.failModel(launch, child);
   }
   function finishThreadStart(id: string) { threadArchives.delete(id); threadModels.delete(id); threadThinkingApplied.delete(id); threads.delivered(id); }
+  /**
+   * The sender of a peer message saw 'accepted'; when the recipient later refuses or drops it, tell the sender so it
+   * does not wait for an answer that cannot come. Thread start steps retry on their own and are left out.
+   */
+  function peerUndelivered(command: string, outcome: string) {
+    if (outcome === 'invoked' || outcome === 'uncertain' || threadSteps.has(command)) return;
+    const route = store.db.prepare('SELECT r.sender,r.recipient,c.created FROM peer_routes r JOIN commands c ON c.id=r.id WHERE r.id=?').get(command) as { sender: string; recipient: string; created: number } | undefined;
+    const from = route && conversationOfKey(route.sender); const sender = from && currentSession(from);
+    if (!route || !sender || !live.has(sender.id)) return;
+    const row = store.db.prepare('SELECT summary FROM sessions WHERE id=?').get(route.recipient) as { summary: string } | undefined;
+    const name = ((row && (JSON.parse(row.summary) as Summary).name) || 'another session').replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 120);
+    const text = `[Starchoir delivery] Your message to "${name}", sent at ${new Date(route.created).toISOString().slice(11, 16)} UTC, was accepted but not delivered (${outcome}). The recipient never received it; send it again if it still matters.`;
+    try { submitControl({ id: randomUUID(), session: sender.id, requestedAt: Date.now(), control: { kind: 'follow_up', text } }, administrator.id); } catch { /* offline or limited: remote_message_status still reports it */ }
+  }
   function threadStepResult(command: string, outcome: string) {
     const pending = threadSteps.get(command); if (!pending) return;
     threadSteps.delete(command);
@@ -2650,6 +2686,9 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
           const serialized = JSON.stringify(persistentSummary);
           if (heartbeatSummaries.get(entry) !== serialized) {
             store.db.prepare('UPDATE sessions SET summary=? WHERE id=? AND summary<>?').run(serialized, entry.session, serialized);
+            // A rename reaches the older runtimes of the same conversation too, so no view that holds one shows the old name.
+            const name = persistentSummary.name, earlier = heartbeatSummaries.get(entry);
+            if (name && (!earlier || (JSON.parse(earlier) as Summary).name !== name)) shareConversationName(entry.machine, row.localId, name);
             heartbeatSummaries.set(entry, serialized);
             usageHistory.activity(entry.machine, frame.summary.localId, frame.summary.model, frame.summary.usage, frame.summary.billing);
           }
@@ -2807,12 +2846,17 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
           const newest = store.db.prepare("SELECT id FROM commands WHERE session=? AND kind IN ('prompt','steer','follow_up','redirect') AND status='invoked' ORDER BY seq DESC LIMIT 1").get(entry.session) as { id: string } | undefined;
           if (newest && resolved.has(newest.id)) operatorTurns.settled(newest.id, entry.session, true);
           switches.resume(resolved);
-          for (const id of resolved) threadStepResult(id, (store.db.prepare('SELECT status FROM commands WHERE id=?').get(id) as { status: string }).status);
+          for (const id of resolved) {
+            const { status } = store.db.prepare('SELECT status FROM commands WHERE id=?').get(id) as { status: string };
+            peerUndelivered(id, status); threadStepResult(id, status);
+          }
         } else if (frame.type === 'result') {
           const row = store.db.prepare('SELECT * FROM commands WHERE id=?').get(frame.id) as unknown as CommandRow | undefined;
           if (!row || row.session !== entry.session || row.runtime !== entry.runtime || row.seq !== frame.seq) throw new Error('Unsolicited result');
-          if (row.status === 'accepted' || row.status === 'uncertain') {
+          // A late result (one that settled across a reconnect) may find the command already unconfirmed.
+          if (row.status === 'accepted' || row.status === 'uncertain' || row.status === 'unconfirmed') {
             store.db.prepare('UPDATE commands SET status=? WHERE id=?').run(frame.outcome, row.id);
+            peerUndelivered(row.id, frame.outcome);
             if (OPERATOR_INPUT_KINDS.has(row.kind)) operatorTurns.settled(row.id, row.session, frame.outcome === 'invoked');
             if (row.kind === 'resume_session' || row.kind === 'launch_session' || row.kind === 'branch_session') store.db.prepare("UPDATE launches SET status=? WHERE id=? AND status IN ('accepted','uncertain')").run(frame.outcome === 'invoked' ? 'launched' : frame.outcome, row.id);
             if ((row.kind === 'launch_session' || row.kind === 'branch_session') && frame.outcome !== 'invoked') threads.cancel(row.id);

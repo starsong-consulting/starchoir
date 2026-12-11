@@ -159,7 +159,13 @@ export async function host(kind: NativeHarness, start: typeof codex | typeof agy
   type Pending = { inputs: Input[]; seq?: number; provenance?: MessageProvenance; custom?: boolean; finish(outcome: Outcome): void };
   const queue: Pending[] = [];
   let starting = false, changingPolicy = false, redirecting = false, connectionEpoch = 0;
-  function discardQueue() { for (const item of queue.splice(0)) item.finish('rejected_scope'); }
+  // A lost connection drops dashboard input (it carries a ledger seq) so the browser outbox can resend it. Peer messages
+  // and Starchoir's own prompts have no resender: they stay queued and run after the turn.
+  function discardQueue() {
+    const dropped = queue.filter(item => item.seq !== undefined);
+    queue.splice(0, queue.length, ...queue.filter(item => item.seq === undefined));
+    for (const item of dropped) item.finish('rejected_scope');
+  }
   function enqueue(inputs: Input[], provenance?: MessageProvenance, seq?: number, custom?: boolean): Promise<Outcome> {
     if (dead) return Promise.resolve('uncertain');
     if (closing || changingPolicy || redirecting) return Promise.resolve('rejected_busy');
@@ -176,7 +182,7 @@ export async function host(kind: NativeHarness, start: typeof codex | typeof agy
     for (const entry of 'historyEntries' in native ? native.historyEntries : []) {
       if (!entry.uuid || entry.role === 'custom' || seen.has(entry.uuid)) continue;
       seen.add(entry.uuid);
-      nodes.push({ id: entry.uuid, parent: nodes.at(-1)?.id ?? null, depth: nodes.length, type: entry.role, at: entry.at ? new Date(entry.at).toISOString() : '', label: '', excerpt: entry.text.replace(/\s+/g, ' ').slice(0, 200), forkable: entry.role === 'user' });
+      nodes.push({ id: entry.uuid, parent: nodes.at(-1)?.id ?? null, depth: nodes.length, type: entry.role, at: entry.at ? new Date(entry.at).toISOString() : '', label: '', excerpt: (entry.peer?.text ?? entry.text).replace(/\s+/g, ' ').slice(0, 200), forkable: entry.role === 'user' });
     }
     for (const row of rows.values()) {
       if (row.kind !== 'message' || !row.entryId || row.state !== 'complete' || seen.has(row.entryId)) continue;
@@ -223,8 +229,9 @@ export async function host(kind: NativeHarness, start: typeof codex | typeof agy
     const rows: HistoryPage['rows'] = [];
     let start = end, bytes = 0;
     while (start > 0) {
-      const entry = entries[start - 1], id = historyRowId(entry), body = textBody(entry.text, historyVersion(id, entry.text));
+      const entry = entries[start - 1], id = historyRowId(entry), shown = entry.peer?.text ?? entry.text, body = textBody(shown, historyVersion(id, shown));
       const row = entry.injected ? { id, kind: 'message' as const, role: 'custom' as const, provenance: injectedProvenance(entry.injected), ...body, state: 'complete' as const }
+        : entry.peer ? { id, entryId: entry.uuid!, kind: 'message' as const, role: 'custom' as const, provenance: entry.peer.provenance, ...body, state: 'complete' as const }
         : { id, entryId: entry.uuid!, kind: 'message' as const, role: entry.role, ...body, state: 'complete' as const };
       const item = { at: entry.at ?? 0, history: true as const, row }, size = Buffer.byteLength(JSON.stringify(item)) + 1;
       if (rows.length && bytes + size > MAX_FRAME - 1024) break;
@@ -240,7 +247,8 @@ export async function host(kind: NativeHarness, start: typeof codex | typeof agy
   // The rest of a long message from an older history page, read from the transcript.
   function historyBodyPage(rowId: string, version: string, offset: number) {
     const entry = ('historyEntries' in native ? native.historyEntries : []).find(entry => entry.uuid && UUID.test(entry.uuid) && historyRowId(entry) === rowId);
-    return entry && historyVersion(rowId, entry.text) === version ? textPage(entry.text, offset) : null;
+    const shown = entry?.peer?.text ?? entry?.text;
+    return entry && shown !== undefined && historyVersion(rowId, shown) === version ? textPage(shown, offset) : null;
   }
   function publishInput(id: string, text: string, provenance?: MessageProvenance, custom?: boolean) {
     message(id, id, provenance || custom ? 'custom' : 'user', text, true, provenance);
@@ -252,7 +260,7 @@ export async function host(kind: NativeHarness, start: typeof codex | typeof agy
     if (!item) return;
     // Queued sends wait for the turn however long it runs; only a lost connection drops them, so the outbox can resend.
     if (item.seq !== undefined && !('steer' in native) && !client?.isConnected) {
-      item.finish('rejected_scope'); discardQueue(); return;
+      item.finish('rejected_scope'); discardQueue(); void drain(); return;
     }
     const group = [item], inputs = [...item.inputs];
     // Ledger sequence gaps include controls or peer work: never coalesce across one.
@@ -397,13 +405,13 @@ export async function host(kind: NativeHarness, start: typeof codex | typeof agy
     },
     todos(tasks) { if (share) { todos = tasks; saveState?.(); client?.todos(tasks); } },
     ...(kind === 'claude' ? { subagents(snapshot: SubagentSnapshot) { agents = snapshot; if (connected) client?.subagents(snapshot); client?.refresh(); } } : {}),
-    history(role,text,index,done = true,entry,at){
+    history(role,text,index,done = true,entry,at,peer){
       if(!share||!resume)return;
       const h=hash(`${kind}/${resume}/history/${index}/${role}`);
       const id=`${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-8${h.slice(17,20)}-${h.slice(20,32)}`;
       // The harness log's own time, when it records one; otherwise the row shows when it was loaded.
       if (at) timestamps.set(id, at);
-      historyIds.add(id); message(id, id, role, text, done, undefined, entry);
+      historyIds.add(id); message(id, id, peer ? 'custom' : role, text, done, peer, entry);
     },
     injected(entry, history) {
       const id = injectedId(entry);

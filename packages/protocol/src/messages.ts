@@ -64,3 +64,32 @@ export function peerInput(provenance: MessageProvenance, text: string) {
   const sender = address ? { name: provenance.sender.name, ...address } : provenance.sender;
   return `${lead}\n${JSON.stringify({ sender, threadId: provenance.threadId, replyTo: provenance.replyTo, expectsReply: provenance.expectsReply, text })}`;
 }
+/** Header lines peerInput wrote, including those from before the renames ("via Conning"). */
+const PEER_HEAD = /^(.+?) via (Starchoir|Conning|PiRC|Pi Remote|Intercom) \(reply with (?:remote|intercom)_reply, replyTo=[^)\n]*\)$/;
+const RELAY_HEAD = /^Operator instruction relayed by the Dispatcher \(/;
+const FAMILY_HEAD = /^(Message from parent session|(?:Message|Report) from (?:sibling thread|thread)(?: (.+))?) \(([^\n]+)\)$/;
+const loose = z.object({ sender: z.object({ name: z.string().max(400), id: z.string().max(400).optional(), machine: z.string().max(80).optional(), localId: z.string().max(400).optional() }).passthrough(),
+  threadId: z.string().max(400).optional(), replyTo: z.string().max(400).optional(), expectsReply: z.boolean().optional(), text: z.string() }).passthrough();
+/**
+ * A peer message as a harness transcript keeps it (the text peerInput produced), turned back into the message and its
+ * display provenance. Display only: the transcript is not an authenticated source.
+ */
+export function parsePeerInput(input: string): { text: string; provenance: MessageProvenance } | undefined {
+  const cut = input.indexOf('\n'); if (cut < 0) return;
+  const head = input.slice(0, cut).trim(), peer = PEER_HEAD.exec(head);
+  if (!peer && !RELAY_HEAD.test(head)) return;
+  let body: z.infer<typeof loose>;
+  try { const parsed = loose.safeParse(JSON.parse(input.slice(cut + 1))); if (!parsed.success) return; body = parsed.data; } catch { return; }
+  const intercom = peer?.[2] === 'Intercom', family = peer && !intercom ? FAMILY_HEAD.exec(peer[1]) : null;
+  const relation = family ? family[1].startsWith('Message from parent') ? 'parent' : family[1].includes('sibling') ? 'sibling' : 'child' : undefined;
+  const short = (value: string | undefined, max: number) => value?.replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, max) || undefined;
+  const name = short(body.sender.name, 120) ?? 'Unknown sender';
+  const id = body.sender.machine && body.sender.localId ? `${body.sender.machine}/${body.sender.localId}` : short(body.sender.id, 400) ?? name;
+  const title = short(family?.[2], 120);
+  return { text: body.text, provenance: {
+    source: intercom ? 'intercom' : 'coordinator', origin: 'agent', relationship: 'peer', trust: 'local-extension', sender: { id: id.slice(0, 400), name },
+    ...(short(body.threadId, 128) ? { threadId: short(body.threadId, 128) } : {}), ...(short(body.replyTo, 128) ? { replyTo: short(body.replyTo, 128) } : {}),
+    ...(body.expectsReply !== undefined ? { expectsReply: body.expectsReply } : {}),
+    ...(relation ? { thread: { relation, ...(family![1].startsWith('Report') ? { report: true as const } : {}), ...(title ? { title } : {}) } } : {}),
+  } };
+}

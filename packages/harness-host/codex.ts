@@ -39,7 +39,7 @@ export interface Events {
   budgets?: ReturnType<typeof codexBudgetStore>;
   telemetry(update: Pick<Summary, 'context' | 'usage' | 'providerIssue'>): void;
   // entry is the native conversation entry a completed row can be rewound or branched from.
-  history?(role:'user'|'assistant',text:string|null,index:number,done?:boolean,entry?:string,at?:number):void;
+  history?(role:'user'|'assistant',text:string|null,index:number,done?:boolean,entry?:string,at?:number,peer?:import('../protocol/src/messages.ts').MessageProvenance):void;
   /** A row the harness added to the conversation itself (a subagent report, a task notice, a system notice): display only. */
   injected?(entry: { uuid?: string; text: string; at?: number; injected: import('./claude-injected.ts').Injected }, history: boolean): void;
   forkOrigin?(id: string): { source: string; at: string } | undefined;

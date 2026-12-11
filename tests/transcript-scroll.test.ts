@@ -123,6 +123,24 @@ test('a detached transcript keeps its first visible row in place through resizes
   } finally { t.restore(); }
 });
 
+test('a detached transcript keeps the text at the top edge in place when an image above it in the same row loads', () => {
+  const t = setup([100, 100, 800, 100, 100], 400);
+  try {
+    // Row 2 holds an image followed by a paragraph; the image has no height until it loads.
+    const row = t.list.children[2] as HTMLElement; const parts = { image: 0, text: 800 };
+    const part = (top: () => number, height: () => number) => { const node = row.ownerDocument.createElement('div'); node.getBoundingClientRect = () => { const at = top(); return { top: at, bottom: at + height(), height: height(), left: 0, right: 0, width: 0, x: 0, y: at, toJSON() {} } as DOMRect; }; row.append(node); return node; };
+    part(() => row.getBoundingClientRect().top, () => parts.image);
+    const text = part(() => row.getBoundingClientRect().top + parts.image, () => parts.text);
+    const control = attachTranscriptScroll(t.pane, { state: { current: true } });
+    t.scrollTo(500);
+    const before = text.getBoundingClientRect().top;
+    parts.image = 300; t.layout.heights[2] = 1100; t.resize();
+    assert.equal(text.getBoundingClientRect().top, before);
+    assert.equal(t.pane.scrollTop, 800);
+    control.dispose();
+  } finally { t.restore(); }
+});
+
 test('scrolling up detaches and returning to the bottom re-attaches', () => {
   const t = setup(Array(20).fill(100), 600);
   try {

@@ -51,8 +51,9 @@ test('ccrider Go timestamps parse with their offsets', () => {
   assert.equal(parseCcriderTime(null), undefined);
 });
 
-test('FTS queries require every term, quote syntax, and add prefixes only to longer terms', () => {
+test('FTS queries require every term, quote syntax, and add a prefix only to a longer last term', () => {
   assert.equal(ftsQuery(['ab', 'mail"x']), '"ab" AND ("mail""x" OR "mail""x"*)');
+  assert.equal(ftsQuery(['mail', 'ab']), '"mail" AND "ab"');
 });
 
 test('ranking puts title matches first, then body matches by relevance plus recency, merging per conversation', () => {

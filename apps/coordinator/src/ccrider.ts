@@ -39,9 +39,13 @@ export function parseCcriderTime(value: string | null | undefined) {
   return Number.isFinite(at) ? at : undefined;
 }
 
-/** FTS5 query requiring every term. Terms of three or more characters also match as prefixes; shorter prefixes expand to too much of the index. */
+/**
+ * FTS5 query requiring every term. Porter stemming already matches inflections, so only the last term, the one
+ * still being typed, also matches as a prefix, and only from three characters; prefixes on every term multiply
+ * the work of ranking a broad query, and shorter prefixes expand to too much of the index.
+ */
 export function ftsQuery(terms: string[]) {
-  return terms.map(term => { const phrase = `"${term.replaceAll('"', '""')}"`; return term.length >= 3 ? `(${phrase} OR ${phrase}*)` : phrase; }).join(' AND ');
+  return terms.map((term, i) => { const phrase = `"${term.replaceAll('"', '""')}"`; return i === terms.length - 1 && term.length >= 3 ? `(${phrase} OR ${phrase}*)` : phrase; }).join(' AND ');
 }
 const likePattern = (term: string) => `%${term.replace(/[\\%_]/g, '\\$&')}%`;
 
@@ -53,9 +57,12 @@ const clip = (text: string) => text.length > 240 ? `${text.slice(0, 240)}…` : 
 // Query result pages: the best-scoring and the most recently imported message matches, plus title matches.
 const PAGE = 300;
 const SESSION_COLUMNS = 's.session_id AS sid, s.provider, COALESCE(s.cwd, s.project_path) AS cwd, s.summary, s.llm_summary, s.updated_at';
-const bodySql = (order: string) => `SELECT ${SESSION_COLUMNS}, m.timestamp, bm25(messages_fts) AS score, snippet(messages_fts, 0, '', '', '…', 24) AS excerpt
-  FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid JOIN sessions s ON s.id = m.session_id
-  WHERE messages_fts MATCH ? ORDER BY ${order} LIMIT ${PAGE}`;
+// Each page keeps one message per session, and its excerpt is cut around the first term: FTS5's snippet()
+// re-tokenizes every candidate, which dominated the cost of a search over long transcripts.
+const bodySql = (order: string, perSession: string) => `WITH hits AS (SELECT rowid, bm25(messages_fts) AS score FROM messages_fts WHERE messages_fts MATCH ? ORDER BY ${order} LIMIT ${PAGE}),
+  best AS (SELECT h.rowid, h.score, m.session_id, ROW_NUMBER() OVER (PARTITION BY m.session_id ORDER BY ${perSession}) AS n FROM hits h JOIN messages m ON m.id = h.rowid)
+  SELECT ${SESSION_COLUMNS}, m.timestamp, b.score, substr(m.text_content, MAX(1, instr(lower(m.text_content), ?) - 80), 400) AS excerpt
+  FROM best b JOIN messages m ON m.id = b.rowid JOIN sessions s ON s.id = b.session_id WHERE b.n = 1`;
 interface Row { sid: string; provider: string | null; cwd: string | null; summary: string | null; llm_summary: string | null; updated_at: string | null; timestamp?: string | null; score?: number; excerpt?: string }
 
 export function ccriderHits(terms: string[], [titles, best, recent]: Row[][]): CcriderHit[] {
@@ -85,16 +92,52 @@ parentPort.on('message', ({ id, queries }) => {
 });`;
 interface Job { id: number; queries: { sql: string; params: (string | number)[] }[]; signal?: AbortSignal; resolve: (rows: Row[][]) => void; reject: (error: Error) => void }
 
-export interface CcriderOptions { db: string; bin?: string; lock?: string; staleMs?: number; cacheMs?: number }
-export class CcriderIndex {
+/** One worker thread running queries in order. */
+class QueryLane {
   private worker?: Worker; private queue: Job[] = []; private running?: Job; private sequence = 0;
-  private cache = new Map<string, { at: number; hits: Promise<CcriderHit[]> }>();
-  private syncProcess?: ChildProcess; private syncAttempt = 0;
-  constructor(private options: CcriderOptions) {}
+  constructor(private db: string) {}
   close() {
     void this.worker?.terminate(); this.worker = undefined;
     for (const job of this.queue.splice(0)) job.reject(new Error('closed'));
   }
+  run(queries: Job['queries'], signal?: AbortSignal) {
+    return new Promise<Row[][]>((resolve, reject) => { this.queue.push({ id: ++this.sequence, queries, signal, resolve, reject }); this.next(); });
+  }
+  private next() {
+    if (this.running) return;
+    let job: Job | undefined;
+    while ((job = this.queue.shift()) && job.signal?.aborted) job.reject(new Error('aborted'));
+    if (!job) return;
+    this.running = job;
+    if (!this.worker) {
+      const worker = new Worker(WORKER, { eval: true, workerData: this.db });
+      worker.unref();
+      worker.on('message', (message: { id: number; results?: Row[][]; error?: string }) => {
+        const current = this.running; if (!current || current.id !== message.id) return;
+        this.running = undefined;
+        if (message.results) current.resolve(message.results); else current.reject(new Error(message.error));
+        this.next();
+      });
+      const fail = (error: Error) => {
+        if (this.worker !== worker) return;
+        this.worker = undefined; const current = this.running; this.running = undefined;
+        current?.reject(error); this.next();
+      };
+      worker.on('error', fail); worker.on('exit', code => fail(new Error(`ccrider worker exited (${code})`)));
+      this.worker = worker;
+    }
+    this.worker.postMessage({ id: job.id, queries: job.queries });
+  }
+}
+
+export interface CcriderOptions { db: string; bin?: string; lock?: string; staleMs?: number; cacheMs?: number }
+export class CcriderIndex {
+  // A broad search ranks for seconds; transcript pages and directory lookups get their own worker so they never wait behind one.
+  private searches: QueryLane; private reads: QueryLane;
+  private cache = new Map<string, { at: number; hits: Promise<CcriderHit[]> }>();
+  private syncProcess?: ChildProcess; private syncAttempt = 0;
+  constructor(private options: CcriderOptions) { this.searches = new QueryLane(options.db); this.reads = new QueryLane(options.db); }
+  close() { this.searches.close(); this.reads.close(); }
   /**
    * Runs `ccrider sync` in the background under ccrider's own lock; a sync already running elsewhere wins.
    * Incremental syncs re-import every changed log and take many minutes on a large Pi history, so they run
@@ -120,10 +163,10 @@ export class CcriderIndex {
     const cached = this.cache.get(key); if (cached) return cached.hits;
     const match = ftsQuery(terms);
     const titleWhere = terms.map(() => `(COALESCE(s.summary, '') || ' ' || COALESCE(s.llm_summary, '')) LIKE ? ESCAPE '\\'`).join(' AND ');
-    const hits = this.run([
+    const hits = this.searches.run([
       { sql: `SELECT ${SESSION_COLUMNS} FROM sessions s WHERE ${titleWhere} ORDER BY s.updated_at DESC LIMIT ${PAGE}`, params: terms.map(likePattern) },
-      { sql: bodySql('rank'), params: [match] },
-      { sql: bodySql('messages_fts.rowid DESC'), params: [match] },
+      { sql: bodySql('rank', 'h.score'), params: [match, terms[0]] },
+      { sql: bodySql('rowid DESC', 'h.rowid DESC'), params: [match, terms[0]] },
     ], signal).then(rows => ccriderHits(terms, rows));
     this.cache.set(key, { at: now, hits }); hits.catch(() => { if (this.cache.get(key)?.hits === hits) this.cache.delete(key); });
     return hits;
@@ -131,7 +174,7 @@ export class CcriderIndex {
   /** The working directory ccrider recorded for a conversation on this host. */
   async directory(localId: string, signal?: AbortSignal): Promise<string | undefined> {
     const session = ccriderSession(localId); if (!session) return undefined;
-    const [rows] = await this.run([{ sql: `SELECT COALESCE(cwd, project_path) AS cwd FROM sessions WHERE provider = ? AND ${session.exact ? 'session_id = ?' : "session_id LIKE ? ESCAPE '\\'"} LIMIT 1`,
+    const [rows] = await this.reads.run([{ sql: `SELECT COALESCE(cwd, project_path) AS cwd FROM sessions WHERE provider = ? AND ${session.exact ? 'session_id = ?' : "session_id LIKE ? ESCAPE '\\'"} LIMIT 1`,
       params: [session.provider, session.exact ?? `%${session.suffix!.replace(/[\\%_]/g, '\\$&')}`] }], signal) as unknown as { cwd: string | null }[][];
     return rows[0]?.cwd || undefined;
   }
@@ -139,40 +182,12 @@ export class CcriderIndex {
   async transcript(localId: string, before?: number, signal?: AbortSignal): Promise<TranscriptPage | undefined> {
     const session = ccriderSession(localId); if (!session) return undefined;
     // Resolving the session first keeps SQLite on the per-session index instead of walking every message by id.
-    const [rows] = await this.run([{ sql: `SELECT m.id, m.type, m.text_content AS text, m.timestamp FROM messages m
+    const [rows] = await this.reads.run([{ sql: `SELECT m.id, m.type, m.text_content AS text, m.timestamp FROM messages m
       WHERE m.session_id = (SELECT s.id FROM sessions s WHERE s.provider = ? AND ${session.exact ? 's.session_id = ?' : "s.session_id LIKE ? ESCAPE '\\'"} LIMIT 1)
         AND m.type IN ('user','assistant') AND NOT COALESCE(m.is_sidechain, 0)
         AND COALESCE(m.text_content, '') <> '' AND m.id < ? ORDER BY m.id DESC LIMIT ${TRANSCRIPT_PAGE + 1}`,
       params: [session.provider, session.exact ?? `%${session.suffix!.replace(/[\\%_]/g, '\\$&')}`, before ?? Number.MAX_SAFE_INTEGER] }], signal) as unknown as { id: number; type: string; text: string; timestamp: string | null }[][];
     const page = rows.slice(0, TRANSCRIPT_PAGE).reverse();
     return { rows: page.map(row => ({ id: row.id, role: row.type === 'user' ? 'user' as const : 'assistant' as const, text: row.text, at: parseCcriderTime(row.timestamp) ?? 0 })), cursor: page[0]?.id, hasMore: rows.length > TRANSCRIPT_PAGE };
-  }
-  private run(queries: Job['queries'], signal?: AbortSignal) {
-    return new Promise<Row[][]>((resolve, reject) => { this.queue.push({ id: ++this.sequence, queries, signal, resolve, reject }); this.next(); });
-  }
-  private next() {
-    if (this.running) return;
-    let job: Job | undefined;
-    while ((job = this.queue.shift()) && job.signal?.aborted) job.reject(new Error('aborted'));
-    if (!job) return;
-    this.running = job;
-    if (!this.worker) {
-      const worker = new Worker(WORKER, { eval: true, workerData: this.options.db });
-      worker.unref();
-      worker.on('message', (message: { id: number; results?: Row[][]; error?: string }) => {
-        const current = this.running; if (!current || current.id !== message.id) return;
-        this.running = undefined;
-        if (message.results) current.resolve(message.results); else current.reject(new Error(message.error));
-        this.next();
-      });
-      const fail = (error: Error) => {
-        if (this.worker !== worker) return;
-        this.worker = undefined; const current = this.running; this.running = undefined;
-        current?.reject(error); this.next();
-      };
-      worker.on('error', fail); worker.on('exit', code => fail(new Error(`ccrider worker exited (${code})`)));
-      this.worker = worker;
-    }
-    this.worker.postMessage({ id: job.id, queries: job.queries });
   }
 }

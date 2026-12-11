@@ -18,6 +18,9 @@ export const WorkspaceViewVisible = React.createContext(true);
 /** What the "open or arrange" menu offers this pane. A phone header has no room for that menu, so its actions menu carries the entries. */
 const NO_GROUPS: MenuGroup[] = [];
 export const WorkspacePaneMenu = React.createContext<MenuGroup[]>([]);
+/** With tabs, the conversation's own button bar takes the session actions; it registers its slot here. */
+export const SessionActionsSlot = React.createContext<((node: HTMLElement | null) => void) | undefined>(undefined);
+export function SessionActionsHere() { const set = React.useContext(SessionActionsSlot); return set ? <div className="conversation-actions command-bar" ref={set} /> : null; }
 export const WorkspacePaneBody = React.createContext<HTMLDivElement | null>(null);
 const WorkspaceNoticeTarget = React.createContext<React.Ref<HTMLDivElement> | undefined>(undefined);
 
@@ -185,7 +188,17 @@ function WorkspaceSurface({ view, group, bounds, views, groups, focused, miniTar
           ...(tabbed ? [{ label: 'Split this tab', iconRow: true, entries: splitDirections.map(where => ({ label: `Move tab ${where}`, icon: `move-tab-${where}` as const, run: () => move(view.id, view.id, where) })) }] : []),
           ...(groups.length > 1 ? [{ label: 'Move to pane as tab', entries: groups.filter(item => item !== group).map(item => ({ label: views.get(item.active)!.title, run: () => move(view.id, item.active, 'tab') })) }] : [])
   ];
-  return <WorkspaceViewVisible.Provider value={shown}><WorkspacePaneBody.Provider value={body}><WorkspaceCompact.Provider value={compact}><WorkspacePaneMenu.Provider value={shown ? openGroups : NO_GROUPS}><WorkspaceTabbedHeader.Provider value={tabbed && !compact}><PaneHeadingActionsTarget.Provider value={actionsTarget}><div className="workspace-view" data-view={view.id} data-kind={view.kind} data-focused={focused || undefined} data-mini-player={view.mini || undefined} data-floating-preview={view.floating || undefined} data-mini-target={miniTarget || undefined} data-tabbed={tabbed || undefined} data-compact={compact || undefined}
+  // With tabs the session's own actions sit in a row at the top of the tab's content; the header row holds tabs and pane controls.
+  const [sessionSlot, setSessionSlot] = React.useState<HTMLElement | null>(null);
+  const inContent = tabbed && !compact && (view.kind === 'session' || view.kind === 'thread');
+  const chromeBox = <div className="workspace-pane-chrome" ref={setChrome}>{view.header ?? (view.kind !== 'file' ? <PaneHeading name={view.title} /> : null)}</div>;
+  // A wheel over the tab row scrolls it sideways.
+  React.useEffect(() => {
+    const strip = tabStrip.current; if (!strip) return;
+    const wheel = (event: WheelEvent) => { if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || strip.scrollWidth <= strip.clientWidth) return; event.preventDefault(); strip.scrollLeft += event.deltaY; };
+    strip.addEventListener('wheel', wheel, { passive: false }); return () => strip.removeEventListener('wheel', wheel);
+  }, [tabbed]);
+  return <WorkspaceViewVisible.Provider value={shown}><WorkspacePaneBody.Provider value={body}><WorkspaceCompact.Provider value={compact}><WorkspacePaneMenu.Provider value={shown ? openGroups : NO_GROUPS}><WorkspaceTabbedHeader.Provider value={tabbed && !compact}><PaneHeadingActionsTarget.Provider value={inContent && sessionSlot ? sessionSlot : actionsTarget}><div className="workspace-view" data-view={view.id} data-kind={view.kind} data-focused={focused || undefined} data-mini-player={view.mini || undefined} data-floating-preview={view.floating || undefined} data-mini-target={miniTarget || undefined} data-tabbed={tabbed || undefined} data-compact={compact || undefined}
     hidden={!shown && !view.mini && !view.floating} style={bounds ? { left: bounds.x, top: bounds.y, width: bounds.width, height: bounds.height } : undefined}
     onFocusCapture={() => { if (shown) focus(view.id); }} onPointerDownCapture={() => { if (shown) focus(view.id); }}
     onDragOver={event => { if (!shown || !acceptsDrop(event)) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setDrop(dropPlacement(event.currentTarget.getBoundingClientRect(), event)); }}
@@ -217,12 +230,10 @@ function WorkspaceSurface({ view, group, bounds, views, groups, focused, miniTar
         <Tabs id="workspace" label="Pane tabs" value={view.id} onChange={selectTab} onDragTab={dragView} tabs={group!.views.map(id => {
           const tab = views.get(id)!;
           const tabLabel = tab.organization?.label;
-          return { value: id, title: tab.title, drop: tabDrop?.target === id ? (tabDrop.after ? 'after' : 'before') : undefined, style: tabLabel ? labelVars(tabLabel.color) : undefined, after: tab.close ? <IconButton size="xs" icon="close" label={`Close tab: ${tab.title}`} onClick={tab.close} /> : null, label: <>{tab.activity && <StatusDot status={tab.activity.kind} />}{tab.kind === 'board' ? <><ActionIcon name="open-work" /><span className="sr-only">{tab.title}</span></> : <span className="workspace-tab-text">{tabContext.get(id) && <span className="workspace-tab-parent">{tabContext.get(id)}</span>}<span className="workspace-tab-title">{tab.title}</span></span>}</> };
+          return { value: id, title: tab.title, attention: tab.activity?.kind === 'waiting' && id !== view.id, drop: tabDrop?.target === id ? (tabDrop.after ? 'after' : 'before') : undefined, style: tabLabel ? labelVars(tabLabel.color) : undefined, after: tab.close ? <IconButton size="xs" icon="close" label={`Close tab: ${tab.title}`} onClick={tab.close} /> : null, label: <>{tab.activity && <StatusDot status={tab.activity.kind} />}{tab.kind === 'board' ? <><ActionIcon name="open-work" /><span className="sr-only">{tab.title}</span></> : <span className="workspace-tab-text">{tabContext.get(id) && <span className="workspace-tab-parent">{tabContext.get(id)}</span>}<span className="workspace-tab-title">{tab.title}</span></span>}</> };
         })} />
       </div>}
-      <div className="workspace-pane-chrome" ref={setChrome}>
-        {view.header ?? (view.kind !== 'file' ? <PaneHeading name={view.title} /> : null)}
-      </div>
+      {chromeBox}
       {(project || label && view.kind === 'file') && <div className="workspace-pane-organization" role="group" aria-label="Pane organization">
         {project && <Chip title={`Project: ${project.path}`}><ActionIcon name="projects" /><span className="sr-only">Project: </span>{project.name}</Chip>}
         {label && view.kind === 'file' && <LabelPill label={label} />}
@@ -238,7 +249,7 @@ function WorkspaceSurface({ view, group, bounds, views, groups, focused, miniTar
     <div className="workspace-pane-body" ref={setBody} id={tabPanelId('workspace', view.id)} tabIndex={-1} role={tabbed ? 'tabpanel' : undefined} aria-labelledby={tabbed ? tabId('workspace', view.id) : undefined}>
       <WorkspaceNoticeTarget.Provider value={noticesRef}>
         {view.kind === 'file' && <WorkspaceNotices />}
-        <div className="workspace-pane-content"><WorkspaceHeaderContext.Provider value={chrome}>{view.body}</WorkspaceHeaderContext.Provider></div>
+        <div className="workspace-pane-content"><WorkspaceHeaderContext.Provider value={chrome}><SessionActionsSlot.Provider value={inContent ? setSessionSlot : undefined}>{view.body}</SessionActionsSlot.Provider></WorkspaceHeaderContext.Provider></div>
       </WorkspaceNoticeTarget.Provider>
     </div>
     {shown && drop && <span className="workspace-drop-target" data-placement={drop} aria-hidden="true" />}

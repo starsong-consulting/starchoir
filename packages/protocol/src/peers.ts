@@ -27,7 +27,9 @@ export const peerOperation = z.discriminatedUnion('method', [
   z.object({ method: z.literal('reply'), id: uuid, replyTo: uuid, mode: z.enum(['follow_up', 'steer']).default('follow_up'), text: peerText, requestedAt: z.number().int().nonnegative().safe(), onBehalfOfOperator }).strict(),
   z.object({ method: z.literal('status'), id: uuid }).strict(),
   z.object({ method: z.literal('history'), ...address, before: cursor.optional() }).strict(),
-  z.object({ method: z.literal('dashboard'), action: z.enum(['open', 'resume']), localId: z.string().min(1).max(128), machine: uuid.optional() }).strict(),
+  // show: what the dashboard does once a resumed session runs. open (default) shows it, notify tells the user it is ready, none does nothing.
+  z.object({ method: z.literal('dashboard'), action: z.enum(['open', 'resume']), localId: z.string().min(1).max(128), machine: uuid.optional(), show: z.enum(['open', 'notify', 'none']).optional() }).strict(),
+  z.object({ method: z.literal('notify'), text: z.string().trim().min(1).max(300), localId: z.string().min(1).max(128).optional(), machine: uuid.optional() }).strict(),
   z.object({ method: z.literal('search'), query: z.string().trim().min(1).max(160), limit: z.number().int().min(1).default(10), offset: z.number().int().min(0).optional() }).strict(),
   z.object({ method: z.literal('end'), localId: z.string().min(1).max(128), machine: uuid.optional(), abort: z.boolean().default(false) }).strict(),
   z.object({ method: z.literal('archive_session'), localId: localId.optional(), machine: uuid.optional(), archived: z.boolean().default(true), onBehalfOfOperator }).strict(),
@@ -57,6 +59,7 @@ export const peerResult = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('history'), before: cursor.optional(), messages: z.array(z.object({ id: uuid, at: z.number().int().nonnegative(), role: z.enum(['user', 'assistant']), text: z.string().max(800), truncated: z.boolean() }).strict()).max(30) }).strict(),
   z.object({ kind: z.literal('file'), name: z.string().max(256), data: z.string().max(PEER_FILE_CHUNK * 4 / 3), offset: z.number().int().nonnegative(), total: z.number().int().nonnegative(), version: z.string().max(256), complete: z.boolean(), text: z.boolean() }).strict(),
   z.object({ kind: z.literal('dashboard'), id: uuid, session: z.string().min(1).max(400), action: z.enum(['open', 'resume']), running: z.boolean(), held: z.literal(true).optional() }).strict(),
+  z.object({ kind: z.literal('notified'), id: uuid, session: z.string().min(1).max(400).optional(), pushed: z.boolean() }).strict(),
   z.object({ kind: z.literal('search'), entries: z.array(z.object({ machine: uuid, localId: z.string().max(128), machineName: z.string().max(80), name: z.string().max(120), session: z.string().min(1).max(400), running: z.boolean(), at: z.number().nonnegative(), source: z.string().max(20), excerpt: z.string().max(400).optional() }).strict()), partial: z.boolean(), nextOffset: z.number().int().min(0).optional(), hiddenByWorkspace: z.number().int().min(1).optional() }).strict(),
   z.object({ kind: z.literal('end'), session: z.string().min(1).max(400), aborted: z.boolean(), status: z.string().max(40), threads: z.object({ ended: familyThreads, pending: familyThreads, failed: familyThreads }).strict().optional() }).strict(),
   z.object({ kind: z.literal('session_archive'), machine: uuid, localId, archived: z.boolean() }).strict(),

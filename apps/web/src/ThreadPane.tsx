@@ -37,7 +37,7 @@ import { attachTranscriptScroll } from './transcript-scroll.ts';
 import { useFileDrop } from './useFileDrop.ts';
 import { createPortal } from 'react-dom';
 import { SessionFiles } from './SharedFiles.tsx';
-import { WorkspaceHeaderContext, WorkspaceNotices, WorkspaceViewVisible } from './WorkspaceTiles.tsx';
+import { SessionActionsHere, WorkspaceHeaderContext, WorkspaceNotices, WorkspaceViewVisible } from './WorkspaceTiles.tsx';
 
 /** The part of an inventory session the child lane reads. */
 export type ThreadPaneSession = ThreadSession & {
@@ -388,7 +388,7 @@ export function ThreadPane({ id, session, title = threadTitle(session), sessionT
     }}>
     {header}
     {chrome && createPortal(sharedFiles, chrome)}
-    <section className="conversation-dock" aria-label={sessionTab ? 'Conversation context' : 'Thread context'}><div className="conversation-controls">{usage?.(rows)}<div className="conversation-filters" ref={setFilters} />{tools}{!chrome && sharedFiles}</div></section>
+    <section className="conversation-dock" aria-label={sessionTab ? 'Conversation context' : 'Thread context'}><div className="conversation-controls">{usage?.(rows)}<div className="conversation-filters" ref={setFilters} />{tools}{!chrome && sharedFiles}<SessionActionsHere /></div></section>
     <div className="media-mini-slot" aria-hidden="true" />
     <WorkspaceNotices />
     <div className="session-scroll" ref={scrollPane}><div className="session-body"><section className="activity-section" aria-labelledby={`${uid}-activity`}><h2 id={`${uid}-activity`} className="sr-only">{sessionTab ? 'Session' : 'Thread'}: {title}</h2>

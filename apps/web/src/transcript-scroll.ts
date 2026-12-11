@@ -13,22 +13,30 @@ const NEAR = 64;
 
 export function attachTranscriptScroll(pane: HTMLElement, { state = { current: true }, rows = '[data-row-id]', onChange }: TranscriptScrollOptions = {}): TranscriptScroll {
   let height = 0; let viewport = 0; let top = 0;
-  let anchor: { node: HTMLElement; offset: number } | undefined;
+  let anchors: { node: HTMLElement; offset: number }[] = [];
   const gap = () => pane.scrollHeight - pane.scrollTop - pane.clientHeight;
+  // The first node whose bottom is below the edge; nodes are in document order.
+  const crossing = (nodes: ArrayLike<Element>, edge: number) => {
+    let low = 0; let high = nodes.length;
+    while (low < high) { const middle = (low + high) >> 1; if (nodes[middle].getBoundingClientRect().bottom > edge) high = middle; else low = middle + 1; }
+    return nodes[low] as HTMLElement | undefined;
+  };
+  // Anchors the row at the top edge and, inside it, the innermost element there: a tall row can grow above the
+  // edge (an image loading, a row rendering at its real height) without its own top moving.
   const mark = () => {
-    const list = pane.querySelectorAll<HTMLElement>(rows); const edge = pane.getBoundingClientRect().top;
-    let low = 0; let high = list.length;
-    while (low < high) { const middle = (low + high) >> 1; if (list[middle].getBoundingClientRect().bottom > edge) high = middle; else low = middle + 1; }
-    const node = list[low];
-    anchor = node ? { node, offset: node.getBoundingClientRect().top - edge } : undefined;
+    const edge = pane.getBoundingClientRect().top; anchors = [];
+    for (let node = crossing(pane.querySelectorAll<HTMLElement>(rows), edge); node; node = crossing(node.children, edge)) {
+      const top = node.getBoundingClientRect().top; anchors.push({ node, offset: top - edge });
+      if (top >= edge) break;
+    }
   };
   const remember = () => {
     height = pane.scrollHeight; viewport = pane.clientHeight; top = pane.scrollTop;
-    if (state.current) anchor = undefined; else mark();
+    if (state.current) anchors = []; else mark();
   };
   const stick = () => { if (gap() >= 1) pane.scrollTop = pane.scrollHeight; };
   const restore = () => {
-    if (!anchor?.node.isConnected) return;
+    const anchor = anchors.findLast(item => item.node.isConnected); if (!anchor) return;
     const shift = anchor.node.getBoundingClientRect().top - pane.getBoundingClientRect().top - anchor.offset;
     if (Math.abs(shift) >= 1) pane.scrollTop += shift;
   };

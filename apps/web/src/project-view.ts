@@ -1,8 +1,8 @@
 import type { Project, ProjectAssignment } from '../../../packages/protocol/src/projects.ts';
+import { conversationKey as key } from './conversation-key.ts';
 
 export interface ProjectGroup<T> { id: string; project?: Project; depth: number; sessions: T[] }
 interface SessionScope { machine: string; localId: string }
-const key = (scope: SessionScope) => JSON.stringify([scope.machine, scope.localId]);
 
 export function projectOrder(projects: Project[]) {
   const children = new Map<string | null, Project[]>(); for (const project of projects) { const rows = children.get(project.parentId) ?? []; rows.push(project); children.set(project.parentId, rows); }
@@ -12,8 +12,9 @@ export function projectOrder(projects: Project[]) {
 }
 
 export function projectGroups<T extends SessionScope>(sessions: T[], projects: Project[], assignments: ProjectAssignment[]): ProjectGroup<T>[] {
+  const projectIds = new Set(projects.map(project => project.id));
   const assigned = new Map(assignments.map(row => [key(row), row.projectId])); const groups = new Map<string, T[]>(); const unassigned: T[] = [];
-  for (const session of sessions) { const id = assigned.get(key(session)); if (id && projects.some(project => project.id === id)) groups.set(id, [...(groups.get(id) ?? []), session]); else unassigned.push(session); }
+  for (const session of sessions) { const id = assigned.get(key(session)); if (!id || !projectIds.has(id)) unassigned.push(session); else { const rows = groups.get(id); if (rows) rows.push(session); else groups.set(id, [session]); } }
   const result: ProjectGroup<T>[] = projectOrder(projects).map(({ project, depth }) => ({ id: project.id, project, depth, sessions: groups.get(project.id) ?? [] }));
   if (unassigned.length) result.push({ id: '', depth: 0, sessions: unassigned });
   return result;

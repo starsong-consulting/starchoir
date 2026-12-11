@@ -221,3 +221,18 @@
 /* The Work tab shows only its icon: even padding, and no reserved room for a hidden close button. */
 .workspace-tabs .command-tab:not(:has(.workspace-tab-text)) > [role=tab] { padding-inline:var(--s-2); }
 .workspace-tabs .command-tab:not(:has(.workspace-tab-text)):not([data-selected]):not(:hover):not(:focus-within) > :not([role=tab]) { display:none; }
+/* The tab row scrolls without a scrollbar over the tabs; the wheel scrolls it sideways. */
+.workspace-tabs { scrollbar-width:none; }
+.workspace-tabs::-webkit-scrollbar { display:none; }
+/* Session actions of a tabbed pane: a slim row at the top of the tab's content. */
+.workspace-pane-subheader { display:flex; flex:none; align-items:center; min-width:0; min-height:var(--h-md); padding:0 var(--s-2); border-bottom:1px solid var(--line); background:var(--bg); }
+.workspace-pane-subheader > .workspace-pane-chrome { flex:1; min-width:0; justify-content:flex-end; }
+/* Tabbed panes: the header holds tabs and pane controls only; the session's actions sit at the end of the conversation's button bar. */
+.workspace-view[data-tabbed]:not([data-compact]) > .workspace-pane-header .pane-heading-identity { display:none; }
+.conversation-actions { display:flex; flex:none; align-items:center; gap:var(--s-1); margin-left:auto; }
+.conversation-actions .pane-heading-actions { flex-wrap:nowrap; }
+/* A tab whose session waits for input pulses in the attention color until it is opened. */
+@keyframes tab-attention { 0%, 100% { background:color-mix(in srgb, var(--attention) 10%, transparent); } 50% { background:color-mix(in srgb, var(--attention) 32%, transparent); } }
+.workspace-tabs .command-tab[data-attention] { animation:tab-attention 1.6s ease-in-out infinite; box-shadow:inset 0 2px 0 var(--attention), inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); color:var(--text); }
+.workspace-tabs .command-tab[data-attention] .workspace-tab-title { font-weight:600; }
+@media (prefers-reduced-motion:reduce) { .workspace-tabs .command-tab[data-attention] { animation:none; background:color-mix(in srgb, var(--attention) 22%, transparent); } }

@@ -76,7 +76,7 @@ function render(tokens: Token[], budget: Budget, depth = 0, inLink = false): Rea
       case 'strong': return <strong key={key}>{children()}</strong>;
       case 'em': return <em key={key}>{children()}</em>;
       case 'del': return <del key={key}>{children()}</del>;
-      case 'blockquote': return <blockquote className="copyable-quote" key={key}>{children()}<CopyBlock quote text={token.raw.replace(/\n+$/, '')} /></blockquote>;
+      case 'blockquote': return <blockquote className="copyable-quote" key={key}>{children()}<CopyBlock quote text={(token as Tokens.Blockquote).text.replace(/\n+$/, '')} /></blockquote>;
       case 'hr': return <hr key={key} />;
       case 'br': return <br key={key} />;
       case 'code': return <div className="code-block" key={key}><pre><code>{(token as Tokens.Code).text}</code></pre><CopyBlock text={(token as Tokens.Code).text} /></div>;

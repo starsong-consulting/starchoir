@@ -1,3 +1,4 @@
+process.env.STARCHOIR_AGENT_LIMITS = 'off';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -232,6 +233,31 @@ test('resume_session resumes on the coordinator without a dashboard tab, past th
     const opened = await caller.peer({ method: 'dashboard', action: 'open', localId: f.localId });
     assert.equal(opened.kind, 'dashboard');
     assert.equal(f.h.app.inventory().dashboardRequests.length, 1, 'the latest request per session is kept');
+  } finally { caller.stop(); await f.close(); }
+});
+
+test('notify_user holds notifications beside other requests and resume_session with show: notify asks for a ready notice', async () => {
+  const f = await fixture();
+  const { AgentClient } = await import('../packages/pi-extension/src/client.ts');
+  let connected = false;
+  const caller = new AgentClient({ config: f.config, runtime: randomUUID(), peers: true, summary: () => ({ localId: 'caller', cwd: f.dir, state: 'working', pending: false }), execute: () => 'invoked', status: status => { connected = status.startsWith('connected'); } });
+  try {
+    await f.h.login(); await f.h.request('/api/peer-machines', { machine: f.config.machine, enabled: true });
+    caller.start(); await until(() => connected);
+    const resumed = await caller.peer({ method: 'dashboard', action: 'resume', localId: f.localId, show: 'notify' });
+    assert.equal(resumed.kind, 'dashboard', JSON.stringify(resumed)); if (resumed.kind !== 'dashboard') return;
+    const plain = await caller.peer({ method: 'notify', text: 'Build finished.' });
+    assert.equal(plain.kind, 'notified'); if (plain.kind !== 'notified') return;
+    assert.equal(plain.session, undefined); assert.equal(plain.pushed, false);
+    const linked = await caller.peer({ method: 'notify', text: 'Look at this one.', localId: f.localId });
+    assert.equal(linked.kind, 'notified'); if (linked.kind !== 'notified') return;
+    assert.equal(linked.session, resumed.session);
+    assert.deepEqual(await caller.peer({ method: 'notify', text: 'Nobody.', localId: randomUUID() }), { kind: 'error', error: 'not_found' });
+    type Request = { id: string; action: string; session: string; show?: string; text?: string };
+    assert.deepEqual(f.h.app.inventory().dashboardRequests.map((request: Request) => [request.id, request.action, request.show ?? request.text]),
+      [[resumed.id, 'resume', 'notify'], [plain.id, 'notify', 'Build finished.'], [linked.id, 'notify', 'Look at this one.']], 'a notification for a session keeps its resume request');
+    await f.h.request('/api/dashboard-requests/done', { id: plain.id });
+    assert.deepEqual(f.h.app.inventory().dashboardRequests.map((request: Request) => request.id), [resumed.id, linked.id]);
   } finally { caller.stop(); await f.close(); }
 });
 

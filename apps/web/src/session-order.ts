@@ -9,6 +9,17 @@ type Entry = { at: number; state: string; pending?: boolean; terminalEventId?: s
 const running = (state?: string) => state === 'working' || state === 'compacting';
 const scope = (row: OrderableSession) => conversationKey(row);
 const label = (row: OrderableSession) => row.summary.name || row.summary.cwd.split(/[\\/]/).filter(Boolean).at(-1) || row.summary.cwd;
+const collate = new Intl.Collator('en').compare;
+// Each poll sorts nearly the same list again; starting from the previous order lets the sort finish in about one pass.
+let previousRank = new Map<string, number>();
+/** Sorts by `first` (larger first), then online first, label, conversation and id; the tie keys are computed once per row. */
+function ordered<T extends OrderableSession>(sessions: T[], first: (row: T) => number) {
+  const result = sessions.map(row => ({ row, rank: previousRank.get(row.id) ?? Number.MAX_SAFE_INTEGER, first: first(row), online: Number(row.status === 'online'), label: label(row), scope: scope(row) }))
+    .sort((a, b) => a.rank - b.rank)
+    .sort((a, b) => b.first - a.first || b.online - a.online || collate(a.label, b.label) || collate(a.scope, b.scope) || collate(a.row.id, b.row.id)).map(item => item.row);
+  previousRank = new Map(result.map((row, index) => [row.id, index]));
+  return result;
+}
 export class SessionOrder {
   private entries = new Map<string, Entry>();
   private saved = '';
@@ -26,9 +37,9 @@ export class SessionOrder {
     try { this.storage?.removeItem?.(KEY); } catch { /* Browser storage can be revoked independently of logout. */ }
   }
   sort<T extends OrderableSession>(sessions: T[], now = Date.now()): T[] {
-    if (sessions.every(row => Number.isFinite(row.orderAt))) return [...sessions].sort((a, b) => b.orderAt! - a.orderAt! || Number(b.status === 'online') - Number(a.status === 'online') || label(a).localeCompare(label(b), 'en') || scope(a).localeCompare(scope(b), 'en') || a.id.localeCompare(b.id, 'en'));
+    if (sessions.every(row => Number.isFinite(row.orderAt))) return ordered(sessions, row => row.orderAt!);
     const conversations = new Map<string, T>();
-    for (const row of [...sessions].sort((a, b) => Number(a.status === 'online') - Number(b.status === 'online') || a.id.localeCompare(b.id, 'en'))) conversations.set(scope(row), row);
+    for (const row of [...sessions].sort((a, b) => Number(a.status === 'online') - Number(b.status === 'online') || collate(a.id, b.id))) conversations.set(scope(row), row);
     for (const row of conversations.values()) {
       const key = scope(row); const previous = this.entries.get(key);
       const terminalEvent = [...row.activity].reverse().find(event => ['run_settled', 'waiting_for_user', 'compacted'].includes(event.event ?? ''));
@@ -51,7 +62,7 @@ export class SessionOrder {
         ...((interaction?.id ?? previous?.interactionEventId) ? { interactionEventId: interaction?.id ?? previous?.interactionEventId } : {}),
       });
     }
-    const result = [...sessions].sort((a, b) => (this.entries.get(scope(b))?.at ?? 0) - (this.entries.get(scope(a))?.at ?? 0) || Number(b.status === 'online') - Number(a.status === 'online') || label(a).localeCompare(label(b), 'en') || scope(a).localeCompare(scope(b), 'en') || a.id.localeCompare(b.id, 'en'));
+    const result = ordered(sessions, row => this.entries.get(scope(row))?.at ?? 0);
     if (this.entries.size > 1000) this.entries = new Map([...this.entries].sort((a, b) => b[1].at - a[1].at || a[0].localeCompare(b[0], 'en')).slice(0, 1000));
     const saved = JSON.stringify([...this.entries]);
     if (saved !== this.saved) { try { this.storage?.setItem(KEY, saved); this.saved = saved; } catch { /* Ordering still works without persistence. */ } }

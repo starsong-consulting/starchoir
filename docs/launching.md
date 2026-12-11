@@ -113,6 +113,15 @@ The original session and its files stay as they were. End the original once the
 copy runs. Credentials, global Pi settings and browser drafts are not copied.
 Both machines need a connected Pi session with content sharing on.
 
+## Resource limits
+
+On Linux with a systemd user manager, each launched session runs in its own systemd
+scope in `starchoir-agents.slice`. The session and everything it starts (builds,
+tests, browsers) can use at most 80% of the machine's CPU and memory, so a runaway
+process slows the machine but does not take the coordinator or other sessions down
+with it. `STARCHOIR_AGENT_SHARE` changes the percentage and `STARCHOIR_AGENT_LIMITS=off`
+turns the limit off. Machines without `systemd-run` launch without a limit.
+
 ## What launching can and cannot do
 
 The dashboard chooses a machine, a directory, a harness and a few names. It never

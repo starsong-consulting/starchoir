@@ -5,6 +5,7 @@ import { SafeMarkdown } from './SafeMarkdown.tsx';
 import { MessageCopy } from './MessageCopy.tsx';
 import { MessageHistory } from './SessionTree.tsx';
 import { CopyIdentifier } from './CopyIdentifier.tsx';
+import { SenderName } from './SenderName.tsx';
 import { ThreadActionsContext, threadRelation, threadRowLabel } from './thread-actions.tsx';
 
 export function IntercomMessage({ entry, state, showThread, replyAction, partial }: { partial?: boolean; entry: ContentEntry; state?: string; replyAction?: React.ReactNode; showThread: (id: string) => void }) {
@@ -19,7 +20,7 @@ export function IntercomMessage({ entry, state, showThread, replyAction, partial
   const preview = singleLine.length > 160 ? `${singleLine.slice(0, 159)}…` : singleLine;
   return <article ref={article} className={`message-row custom intercom-row${entry.history ? ' history' : ''}`}>
     <details className="intercom-message" onToggle={event => { setOpen(event.currentTarget.open); if (!event.currentTarget.open) setDetails(false); }}>
-      <summary><span className="intercom-label">{label}</span><strong title={p.sender.id}>{name}</strong><span className="intercom-preview">{!open && (preview || '(empty message)')}</span>{state && <span>{state}</span>}<time dateTime={new Date(entry.at).toISOString()} title={new Date(entry.at).toLocaleString()}>{new Date(entry.at).toLocaleTimeString()}</time></summary>
+      <summary><span className="intercom-label">{label}</span><strong title={p.sender.id}>{name === p.sender.name ? <SenderName sender={p.sender} /> : name}</strong><span className="intercom-preview">{!open && (preview || '(empty message)')}</span>{state && <span>{state}</span>}<time dateTime={new Date(entry.at).toISOString()} title={new Date(entry.at).toLocaleString()}>{new Date(entry.at).toLocaleTimeString()}</time></summary>
       {open && <div className="intercom-expanded"><div className="intercom-actions">
         {!thread && (p.threadId || p.id) && <button type="button" onClick={() => showThread(`${p.source}:${p.threadId ?? p.id}`)}>View thread</button>}
         {thread && threads && <button type="button" onClick={() => threads.open(p.sender.id)}>{thread.relation === 'parent' ? 'Open parent' : 'Open thread'}</button>}

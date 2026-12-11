@@ -100,7 +100,7 @@ test('copy Markdown preserves a partial selection inside bold text and nested bl
   }, true);
 });
 
-test('each blockquote can copy its original Markdown, including quote prefixes and blank lines', async () => {
+test('each blockquote copies its contents as Markdown, unquoted one level, with blank lines and nested quotes', async () => {
   const quote = '> **First** line\n>\n> > Nested quote\n>\n> - One\n> - Two';
   await markdown(`Before\n\n${quote}\n\nAfter`, async container => {
     const { act, fireEvent, within } = await import('@testing-library/react');
@@ -110,7 +110,7 @@ test('each blockquote can copy its original Markdown, including quote prefixes a
     assert.equal(buttons.length, 2);
     await act(async () => fireEvent.click(buttons[1]));
     await act(async () => fireEvent.click(buttons[0]));
-    assert.deepEqual(copied, [quote, '> Nested quote']);
+    assert.deepEqual(copied, ['**First** line\n\n> Nested quote\n\n- One\n- Two', 'Nested quote']);
   });
 });
 

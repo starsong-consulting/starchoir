@@ -14,8 +14,13 @@ const IMAGE = /\.(?:png|jpe?g|gif|webp|svg|avif|bmp)$/i;
  * pastes, files pasted, dropped or attached as uploaded links, and a Markdown preview. `value` is the raw text,
  * mentions included.
  */
-export function RichTextarea({ value, onChange, disabled, placeholder, 'aria-label': label, id }: {
+export function RichTextarea({ value, onChange, disabled, placeholder, 'aria-label': label, id, onSubmit, actions, autoFocus, required, fieldRef }: {
   value: string; onChange: (value: string) => void; disabled?: boolean; placeholder?: string; 'aria-label'?: string; id?: string;
+  /** Cmd/Ctrl+Enter calls it, as in the session composer. */
+  onSubmit?: () => void;
+  /** Buttons after attach and preview, such as Send. */
+  actions?: React.ReactNode;
+  autoFocus?: boolean; required?: boolean; fieldRef?: React.Ref<HTMLTextAreaElement>;
 }) {
   const input = React.useRef<HTMLTextAreaElement>(null);
   const files = React.useContext(FileContext);
@@ -48,12 +53,17 @@ export function RichTextarea({ value, onChange, disabled, placeholder, 'aria-lab
     }
   }
 
+  React.useImperativeHandle(fieldRef, () => input.current!, []);
   return <div className="rich-textarea" data-preview={preview || undefined}>
     {mentions.suggestions}
+    <div className="rich-textarea-box">
     <div className="rich-textarea-field">{mentions.decoration}
-      <textarea ref={input} {...mentions.fieldProps} id={id} aria-label={label} placeholder={placeholder} disabled={disabled} value={mentions.projection.text}
+      <textarea ref={input} {...mentions.fieldProps} id={id} aria-label={label} placeholder={placeholder} disabled={disabled} required={required} data-initial-focus={autoFocus || undefined} value={mentions.projection.text}
         onCopy={event => mentions.copy(event)} onCut={event => mentions.copy(event, true)} onBlur={() => mentions.blur()}
-        onKeyDown={event => { if (mentions.keyDown(event)) { event.preventDefault(); event.stopPropagation(); } }}
+        onKeyDown={event => {
+          if (mentions.keyDown(event)) { event.preventDefault(); event.stopPropagation(); return; }
+          if (onSubmit && event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); onSubmit(); }
+        }}
         onPaste={event => {
           const images = clipboardImages(event.clipboardData);
           if (images.length && canUpload) { event.preventDefault(); void upload(images); return; }
@@ -67,11 +77,15 @@ export function RichTextarea({ value, onChange, disabled, placeholder, 'aria-lab
         onDrop={event => { if (!canUpload || !event.dataTransfer.files.length) return; event.preventDefault(); void upload([...event.dataTransfer.files]); }} />
     </div>
     <div className="rich-textarea-tools">
+      {uploading > 0 && <small role="status">Uploading {uploading}…</small>}
+      {problem && <small className="rich-textarea-problem" role="alert">{problem}</small>}
+      <span className="rich-textarea-actions">
       {files && <><IconButton icon="attach" size="sm" label="Attach files" disabled={!canUpload || uploading > 0} title={canUpload ? 'Attach files' : files.unavailableReason ?? 'File sharing is not available for this session.'} onClick={() => picker.current?.click()} />
         <input ref={picker} type="file" multiple hidden onChange={event => { const list = [...(event.currentTarget.files ?? [])]; event.currentTarget.value = ''; void upload(list); }} /></>}
       <IconButton icon="markdown" size="sm" label="Preview Markdown" pressed={preview} disabled={!value.trim()} onClick={() => setPreview(open => !open)} />
-      {uploading > 0 && <small role="status">Uploading {uploading}…</small>}
-      {problem && <small className="rich-textarea-problem" role="alert">{problem}</small>}
+      {actions}
+      </span>
+    </div>
     </div>
     {preview && value.trim() && <div className="rich-textarea-preview"><SafeMarkdown text={value} /></div>}
   </div>;

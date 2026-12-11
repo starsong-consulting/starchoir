@@ -1402,6 +1402,11 @@ button.copy-id { min-width:0; max-width:100%; padding:0; border:0; border-radius
 .intercom-details pre { white-space:pre-wrap; overflow-wrap:anywhere; }
 .conversation-rows { list-style:none; margin:0; padding:0; }
 .conversation-rows>li { margin-bottom:.6rem; }
+/* Off-screen rows skip layout and paint; transcript-scroll keeps the reading position when they render at their real height.
+   Containment clips overflow (message action buttons reach a few pixels past their row, hence the clip margin) and holds
+   fixed-position menus, so rows with an open menu or focus inside render without it. */
+.conversation-rows > li { content-visibility:auto; contain-intrinsic-block-size:auto 5rem; overflow-clip-margin:.5rem; }
+.conversation-rows > li:is(:has([aria-expanded="true"], .command-popover), :focus-within) { content-visibility:visible; }
 .message-row { font-size:var(--t-lg); line-height:1.55; overflow-wrap:anywhere; }
 .message-row>header { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; min-height:24px; font-size:var(--t-xs); color:var(--muted); margin-bottom:.1rem; }
 .message-actions,.message-history,.branch-switcher { display:inline-flex; flex:none; align-items:center; gap:1px; }
@@ -2504,13 +2509,17 @@ div.in-page-alert-body { cursor:default; }
 .markdown-inline { display:inline; }
 .markdown-inline > :is(p) { display:inline; margin:0; }
 .question-preview-body { max-height:24rem; overflow:auto; padding:var(--s-2) var(--s-3); border:1px solid var(--line); border-radius:var(--r-1); background:var(--bg-subtle); font-size:var(--t-sm); }
-/* Answer and note fields: the composer's input features in a smaller frame. */
-.rich-textarea { position:relative; display:grid; gap:var(--s-1); min-width:0; }
+/* Secondary composers (answers, notes, form text, Dispatcher and thread briefs): the session composer's box, field and trailing buttons. */
+.rich-textarea { position:relative; display:grid; gap:var(--s-1); min-width:0; width:100%; }
+.rich-textarea-box { min-width:0; border:1px solid var(--line-strong); border-radius:var(--r-2); background:var(--bg); }
+.rich-textarea-box:focus-within { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
 .rich-textarea-field { position:relative; min-width:0; }
-.rich-textarea-field > textarea { display:block; width:100%; min-height:4.5rem; max-height:20rem; padding:var(--s-2); field-sizing:content; border:1px solid var(--line-strong); border-radius:var(--r-1); background:var(--bg); color:var(--text); font:inherit; resize:vertical; }
-.rich-textarea-field > textarea:focus-visible { outline:2px solid var(--focus); outline-offset:0; }
-.rich-textarea-field > .composer-mention-mirror { position:absolute; inset:0; padding:var(--s-2); border:1px solid transparent; pointer-events:none; overflow:hidden; white-space:pre-wrap; overflow-wrap:break-word; color:transparent; }
-.rich-textarea-tools { display:flex; align-items:center; gap:var(--s-1); min-height:var(--h-sm); color:var(--muted); font-size:var(--t-xs); }
+.rich-textarea-field > textarea, .rich-textarea-field > .composer-mention-mirror { padding:var(--s-2) var(--s-2) var(--s-1); font-size:var(--t-md); line-height:1.4; }
+.rich-textarea-field > textarea { position:relative; display:block; width:100%; min-height:4.5rem; max-height:20rem; margin:0; field-sizing:content; border:0; border-radius:var(--r-2) var(--r-2) 0 0; background:transparent; color:var(--text); font-family:inherit; resize:none; }
+.rich-textarea-field > textarea:focus-visible { outline:none; }
+.rich-textarea-field > .composer-mention-mirror { position:absolute; inset:0; border:0; pointer-events:none; overflow:hidden; white-space:pre-wrap; overflow-wrap:break-word; color:transparent; }
+.rich-textarea-tools { display:flex; align-items:center; gap:var(--s-1); min-height:var(--h-sm); padding:0 var(--s-1) var(--s-1) var(--s-2); color:var(--muted); font-size:var(--t-xs); }
+.rich-textarea-actions { display:flex; align-items:center; gap:2px; margin-left:auto; }
 .rich-textarea-problem { color:var(--danger); }
 .rich-textarea-preview { padding:var(--s-2); border:1px solid var(--line); border-radius:var(--r-1); background:var(--bg-subtle); }
 /* The tiles live in a scroll box; with many frames the tiles grow past it instead of shrinking each frame. */
@@ -2548,3 +2557,6 @@ div.in-page-alert-body { cursor:default; }
 .usage-pane .usage-legend > span { display:inline-flex; align-items:center; gap:var(--s-1); }
 .usage-pane .usage-legend i { display:inline-block; width:10px; height:10px; border-radius:50%; }
 .usage-pane-spend .axis-chart { height:15rem; }
+/* A message whose text is JSON (for example a form answer an agent passed on) reads as fields and tables. */
+.json-message { min-width:0; }
+.json-message-lead { margin:0 0 var(--s-1); font-weight:var(--w-medium); }

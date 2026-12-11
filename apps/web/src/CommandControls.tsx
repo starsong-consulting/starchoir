@@ -307,6 +307,8 @@ export interface TabItem<T extends string> {
   style?: React.CSSProperties;
   /** Marks where a dragged tab would land. */
   drop?: 'before' | 'after';
+  /** The tab's session waits for the user: the tab pulses. */
+  attention?: boolean;
 }
 /** Element id fragment for any string (tab ids join two): letters, digits and hyphens pass through; everything else (quotes, slashes) is hex-escaped. */
 export const idPart = (value: string) => value.replace(/[^A-Za-z0-9-]/g, char => `_${char.charCodeAt(0).toString(16)}_`);
@@ -334,7 +336,7 @@ export function Tabs<T extends string>({ label, value, onChange, tabs, id, orien
         onClick={() => onChange(tab.value)} onKeyDown={event => keyDown(event, index)}>
         {tab.icon && <ActionIcon name={tab.icon} />}<span className="command-tab-label">{tab.label}</span>{tab.badge}
       </button>;
-      return tab.after === undefined ? button : <span key={tab.value} className="command-tab" role="presentation" data-selected={tab.value === value || undefined} data-labelled={tab.style ? true : undefined} data-drop={tab.drop} style={tab.style}>{button}{tab.after}</span>;
+      return tab.after === undefined ? button : <span key={tab.value} className="command-tab" role="presentation" data-selected={tab.value === value || undefined} data-labelled={tab.style ? true : undefined} data-drop={tab.drop} data-attention={tab.attention || undefined} style={tab.style}>{button}{tab.after}</span>;
     })}
   </div>;
 }

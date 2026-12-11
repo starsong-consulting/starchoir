@@ -39,6 +39,8 @@ These apply to the Pi extension, the launcher and native sessions on a machine.
 | `STARCHOIR_GEMINI_BIN` | Found on `PATH` | Absolute path to `gemini` |
 | `STARCHOIR_AGY_BIN` | Found on `PATH` | Absolute path to `agy` |
 | `STARCHOIR_NATIVE_PEERS` | On | `0` removes the messaging and thread tools from native sessions |
+| `STARCHOIR_AGENT_LIMITS` | On, on Linux with systemd | `off` runs launched sessions without a resource limit |
+| `STARCHOIR_AGENT_SHARE` | `80` | Percent of the machine's CPU and memory each launched session may use |
 | `STARCHOIR_NATIVE_INTERCOM_SOCKET` | `~/.pi/agent/intercom/broker.sock` if present | Local pi-intercom broker for native sessions; `off` turns it off |
 
 Without an override, a native harness CLI is found in the absolute directories on
@@ -47,7 +49,8 @@ Without an override, a native harness CLI is found in the absolute directories o
 
 Sessions launched in tmux receive `PATH`, `STARCHOIR_AGENT_DIR`,
 `STARCHOIR_CONTENT`, `STARCHOIR_LAUNCH_SESSIONS`, `PI_CODING_AGENT_DIR` and
-`PI_CODING_AGENT_SESSION_DIR` from the launcher, plus the native messaging
+`PI_CODING_AGENT_SESSION_DIR` from the launcher, plus `XDG_RUNTIME_DIR` and
+`DBUS_SESSION_BUS_ADDRESS` for the resource limit scope and the native messaging
 variables. Everything else comes from the tmux server's environment.
 
 ## Coordinator link

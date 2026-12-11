@@ -6,6 +6,52 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
+### Added
+
+- On Linux with a systemd user manager, each launched session runs in its own
+  systemd scope and can use at most 80% of the machine's CPU and memory, together
+  with everything it starts. `STARCHOIR_AGENT_SHARE` sets the percentage and
+  `STARCHOIR_AGENT_LIMITS=off` turns the limit off.
+- `notify_user` tool: a session can show the user a short notification in the
+  dashboard, sent as a push notification when no dashboard is in front.
+- `resume_session` takes `show`: `open` shows the resumed session, `notify` sends
+  a "ready" notification with a link, `none` does neither.
+
+### Changed
+
+- Asking the Dispatcher no longer opens its pane. It acts, notifies you or opens
+  its pane, depending on the request.
+- The Dispatcher prompt, thread briefs and form answers and notes use the session
+  composer: session mentions, rich paste, uploads and Markdown preview. Form text
+  fields use the full width.
+- Messages from other sessions in Claude Code transcripts show as messages under
+  the sender's current name, and JSON message bodies show as fields.
+- Tab rows scroll with the mouse wheel without a scrollbar, session actions of a
+  tabbed pane sit at the end of its conversation's button bar, and tabs of
+  sessions waiting for you pulse.
+- A quote's copy button copies the quote's contents with one level of quoting
+  removed.
+- The dashboard renders far less often while idle and while typing, off-screen
+  transcript rows skip layout, and switching sessions is faster.
+- ccrider transcript search costs less and no longer blocks transcript reads.
+
+### Fixed
+
+- A peer or thread message queued behind a native session's running turn was
+  dropped when the session's connection to the coordinator broke, for example
+  during a coordinator restart, while the sender kept seeing `accepted`. It now
+  stays queued and runs after the turn. A message the coordinator accepted that
+  the recipient refuses or drops later sends the sender a `[Starchoir delivery]`
+  follow-up, and outcomes that settle after a reconnect reach the coordinator.
+- A renamed session kept its old name in some views and after a reload.
+- The transcript's reading position jumped when an image loaded inside the
+  message at the top of the view.
+- Session mentions in the secondary composers hid the session's name.
+
+## [0.1.0] - 2026-12-10
+
 ### Added
 
 - npm packages: `@starsong/starchoir` (coordinator, `starchoir` CLI and the built

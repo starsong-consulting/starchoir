@@ -1,5 +1,6 @@
 import React from 'react';
-import { CommandButton, CommandDialog, CommandInput, CommandTextarea, DialogActions, Field, Segmented, Select } from './CommandControls.tsx';
+import { RichTextarea } from './RichTextarea.tsx';
+import { CommandButton, CommandDialog, CommandInput, DialogActions, Field, Segmented, Select } from './CommandControls.tsx';
 import { harnessLabel, supportsHarnessHandoff, type NativeHarness } from '../../../packages/protocol/src/native-harness.ts';
 import { defaultThreadTitle, threadCreate, type ThreadCreate } from '../../../packages/protocol/src/threads.ts';
 import { THINKING_LEVELS, type ThinkingLevel } from '../../../packages/protocol/src/thinking.ts';
@@ -87,7 +88,7 @@ function ThreadForm({ parent, request, harnesses = [], models, catalogSessions, 
         options={[{ value: 'fork', label: canFork && harness !== parent.harness ? `Fork into ${label(harness)} with the whole conversation` : request.source ? 'Fork from this message' : 'Fork from latest message', title: canFork ? undefined : FORK_HINT }, { value: 'brief', label: 'New thread with brief' }]} /></div>
       {!canFork && <small>{FORK_HINT}</small>}
     </div>
-    <Field label={mode === 'fork' ? 'First message (optional)' : 'Brief'}><CommandTextarea ref={briefField} rows={3} required={mode === 'brief'} value={brief} disabled={sending} placeholder={mode === 'fork' ? 'The thread waits for input without one.' : 'What should this thread work on?'} onChange={event => setBrief(event.target.value)} /></Field>
+    <Field label={mode === 'fork' ? 'First message (optional)' : 'Brief'}><RichTextarea fieldRef={briefField} required={mode === 'brief'} value={brief} disabled={sending} placeholder={mode === 'fork' ? 'The thread waits for input without one.' : 'What should this thread work on?'} onChange={setBrief} /></Field>
     {(choices.length > 1 || !!list.length || !!catalogSession || !!levels.length) && <div className="thread-create-target">
       {choices.length > 1 && <div className="command-form-field"><span id={`${id.current}-harness`} className="command-form-label">Harness</span><Select aria-labelledby={`${id.current}-harness`} value={harness} disabled={sending} onChange={event => { setHarness(event.target.value as ThreadHarness); chooseModel(''); }}
         options={choices.map(kind => ({ value: kind, label: kind === parent.harness ? `${label(kind)} (same as parent)` : label(kind) }))} /></div>}

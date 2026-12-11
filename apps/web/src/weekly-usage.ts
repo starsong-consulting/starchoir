@@ -14,11 +14,15 @@ export function relativeReset(at: number, now: number) {
   if (hours > 0) return minutes > 0 ? `in ${hours}h ${minutes}m` : `in ${hours}h`;
   return `in ${minutes}m`;
 }
+// Building Intl formatters is slow, and usage readouts format deadlines on every render.
+const deadlineFormats = new Map<string, Intl.DateTimeFormat>();
+const zoneFormat = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' });
 export function localDeadline(at: number, dateStyle: 'short' | 'medium' = 'short') {
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  let format = deadlineFormats.get(dateStyle);
+  if (!format) { format = new Intl.DateTimeFormat(undefined, { dateStyle, timeStyle: 'short' }); deadlineFormats.set(dateStyle, format); }
   const date = new Date(at);
-  const formatted = date.toLocaleString(undefined, { dateStyle, timeStyle: 'short', ...(timeZone ? { timeZone } : {}) });
-  const zone = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short', ...(timeZone ? { timeZone } : {}) }).formatToParts(date).find(part => part.type === 'timeZoneName')?.value;
+  const formatted = format.format(date);
+  const zone = zoneFormat.formatToParts(date).find(part => part.type === 'timeZoneName')?.value;
   return zone && !formatted.includes(zone) ? `${formatted} ${zone}` : formatted;
 }
 export function resetCountdown(remaining: number) {

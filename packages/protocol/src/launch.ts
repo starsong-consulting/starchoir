@@ -5,7 +5,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { access, realpath, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
-import { homedir } from 'node:os';
+import { cpus, homedir } from 'node:os';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { createPublicKey } from 'node:crypto';
@@ -87,6 +87,20 @@ export class LaunchSessionExistsError extends Error { constructor(message = 'A t
 // A harness is offered wherever its CLI is installed; STARCHOIR_<HARNESS>_BIN overrides the lookup.
 export function harnessExecutable(kind: NativeHarness) { return loginBinary(kind); }
 export function configuredHarnesses() { return nativeHarness.options.filter(kind => !!harnessExecutable(kind)); }
+/**
+ * Each launched session runs in its own systemd scope, so one agent and everything it starts (builds, tests, browsers)
+ * can use at most 80% of the machine's CPU and memory. Off with STARCHOIR_AGENT_LIMITS=off, or where systemd-run is missing.
+ */
+async function resourceLimits(): Promise<string[]> {
+  if (process.env.STARCHOIR_AGENT_LIMITS === 'off' || process.platform !== 'linux' || !process.env.XDG_RUNTIME_DIR) return [];
+  const runner = ['/usr/bin/systemd-run', '/bin/systemd-run'];
+  let found: string | undefined;
+  for (const candidate of runner) { try { await access(candidate, constants.X_OK); found = candidate; break; } catch { /* Try the next location. */ } }
+  if (!found) return [];
+  const share = Number(process.env.STARCHOIR_AGENT_SHARE ?? 80);
+  const percent = Number.isFinite(share) && share > 0 && share <= 100 ? share : 80;
+  return [found, '--user', '--scope', '--quiet', '--collect', '--slice=starchoir-agents.slice', '-p', `CPUQuota=${Math.round(cpus().length * percent)}%`, '-p', `MemoryHigh=${percent}%`, '-p', `MemoryMax=${Math.min(100, percent + 5)}%`, '-p', 'MemorySwapMax=0', '--'];
+}
 export async function launchPi(cwd: string, name: string, options: { harness?: NativeHarness; tmuxExecutable?: string; piExecutable?: string; launchId?: string; localId?: string; sessionFile?: string; sessionName?: string; legacyResumeName?: string; lockStateDir?: string } = {}) {
   let directory: string;
   try { directory = await realpath(expandDirectory(cwd)); if (!(await stat(directory)).isDirectory()) throw new LaunchDirectoryError(); }
@@ -110,7 +124,8 @@ export async function launchPi(cwd: string, name: string, options: { harness?: N
   }
   if (!available) throw new LaunchExecutableError();
   const args = ['new-session', '-d', '-s', name, '-c', directory, '-x', '120', '-y', '40'];
-  for (const key of ['PATH', 'STARCHOIR_AGENT_DIR', 'STARCHOIR_CONTENT', 'PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_SESSION_DIR', 'STARCHOIR_LAUNCH_SESSIONS']) {
+  // XDG_RUNTIME_DIR and the bus let systemd-run reach the user manager from inside tmux.
+  for (const key of ['PATH', 'STARCHOIR_AGENT_DIR', 'STARCHOIR_CONTENT', 'PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_SESSION_DIR', 'STARCHOIR_LAUNCH_SESSIONS', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS']) {
     if (process.env[key] !== undefined) args.push('-e', `${key}=${process.env[key]}`);
   }
   if (options.launchId) args.push('-e', `STARCHOIR_LAUNCH_ID=${z.string().uuid().parse(options.launchId)}`, '-e', 'STARCHOIR_LAUNCH_SESSION=');
@@ -121,8 +136,8 @@ export async function launchPi(cwd: string, name: string, options: { harness?: N
     const bridge = fileURLToPath(new URL('./native-host.js', import.meta.url));
     try { await access(bridge, constants.R_OK); } catch { throw new LaunchExecutableError(); }
     if (options.lockStateDir) args.push('-e', `STARCHOIR_AGENT_DIR=${options.lockStateDir}`);
-    args.push('--', process.execPath, bridge, kind, executable, options.sessionName ?? '', identity?.id ?? '');
-  } else args.push('--', '/usr/bin/env', executable);
+    args.push('--', ...await resourceLimits(), process.execPath, bridge, kind, executable, options.sessionName ?? '', identity?.id ?? '');
+  } else args.push('--', ...await resourceLimits(), '/usr/bin/env', executable);
   if (!kind && options.sessionName !== undefined) args.push('--name', sessionName.parse(options.sessionName));
   if (options.sessionFile !== undefined) {
     if (!isAbsolute(options.sessionFile) || /[\x00-\x1f\x7f]/.test(options.sessionFile)) throw new Error('Invalid session file');
