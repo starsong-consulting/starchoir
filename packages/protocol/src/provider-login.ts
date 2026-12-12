@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { loginBinary } from './login-discovery.ts';
 import { readGeminiCredential } from './gemini-credentials.ts';
-import { nativeCodexStatus, nativeLogin, nativeNames, NativePromptError } from './native-login.ts';
+import { nativeCodexStatus, nativeVibeStatus, nativeLogin, nativeNames, NativePromptError } from './native-login.ts';
 import { InstalledPi, type Interaction } from './pi-login.ts';
 import { loginResult, officialLoginUrl, supportedProvider, type LoginOperation, type LoginResult, type LoginIssue } from './provider-login-schema.ts';
 
@@ -40,6 +40,7 @@ export class ProviderLogin {
     if (mine?.result.state === 'pending') return mine.result;
     if (op.action === 'status') {
       if (mine) { this.close(); return mine.result; }
+      if (provider === 'native:vibe') return {state:await nativeVibeStatus()};
       return provider === 'native:codex' ? {state:await nativeCodexStatus()} : provider === 'native:gemini' && readGeminiCredential(this.stateDir) ? {state:'signed-in'} : provider.startsWith('pi:') ? {state:await this.pi.status(provider)} : {state:'idle'};
     }
     this.close();

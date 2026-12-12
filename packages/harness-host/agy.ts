@@ -18,7 +18,7 @@ import type { ProviderFailure } from '../protocol/src/usage.ts';
 
 /** What differs between ACP harnesses. Everything else in the bridge is ACP-generic. */
 export interface AcpFlavor {
-  provider: 'agy' | 'gemini';
+  provider: 'agy' | 'gemini' | 'vibe';
   label: string;
   args(skipToolApprovals: boolean): string[];
   /** Tool name whose form elicitation is a human question. */
@@ -37,8 +37,21 @@ export interface AcpFlavor {
   /** The harness's own step log for a session, where it records turns it starts by itself. */
   transcript?(session: string): string;
   quota: boolean;
+  /** session/new allocates an ID before there is any session to load. */
+  saveOnFirstTurn?: boolean;
 }
 export class AcpAuthError extends Error { constructor(readonly detail: string) { super('ACP authentication failed'); } }
+// Keep a failed login visible without pretending a newly minted local ID can be resumed.
+export function unauthenticatedAcp(events: Events, provider: AcpFlavor['provider'], label: string, notice: string, resume?: string) {
+  events.telemetry({ providerIssue: { provider, model: 'unknown', kind: 'authentication', at: Date.now() } });
+  events.notice?.(notice);
+  let closed = false;
+  return { id: resume ?? randomUUID(), resumable: !!resume, exited: Promise.resolve(), activeTurnId: undefined as string | undefined,
+    close() { if (!closed) { closed = true; events.lost(); } },
+    async prompt() { events.notice?.(`Not sent: ${label} has no usable credentials in this process.`); events.settled(true); },
+    abort: async () => false,
+  };
+}
 const MAX_STREAMED = 64 * 1024;
 /** Waits that end a turn the harness started by itself: ACP has no end signal for one. */
 export const ownTurnTiming = { idle: 20_000, working: 600_000, afterTurn: 2_000 };
@@ -54,7 +67,7 @@ function acpToolContent(content: any[]) {
 }
 export async function agy(executable: string, cwd: string, events: Events, resume?: string, skipToolApprovals = false, flavor = antigravity) {
   let session = '', model = '', models: string[] = [], legacy = false;
-  let mode = '', modes: ApprovalMode[] = [], managed: 'pirc-reads' | 'pirc-tools' | undefined, thinking='', levels:string[]=[];
+  let mode = '', modes: ApprovalMode[] = [], managed: 'pirc-reads' | 'pirc-tools' | undefined, thinking='', levels:string[]=[], thinkingId = 'thought_level';
   let nativeLabels: { id: string; name: string }[] = [];
   const nativeId = (value: string) => /^(pirc-|acp:)/.test(value) ? `acp:${value}` : value;
   const calls = new Map<string,{name:string; title:string; input:string; output:string}>();
@@ -67,7 +80,8 @@ export async function agy(executable: string, cwd: string, events: Events, resum
     nativeLabels = unique.length > 64 ? [] : unique.map(o => ({ id: nativeId(o.value), name: (typeof o.name === 'string' && o.name.trim() || o.value).slice(0,160) }));
     modes = nativeLabels.map(option => option.id);
     if (mode !== 'default') managed = undefined;
-    const thought = Array.isArray(options) && options.find(x=>x.id==='thought_level' && x.type==='select');
+    const thought = Array.isArray(options) && options.find(x=>(x.id==='thought_level' || x.category==='thought_level') && x.type==='select');
+    thinkingId = typeof thought?.id === 'string' ? thought.id : 'thought_level';
     levels = Array.isArray(thought?.options) ? thought.options.map((x:any)=>x.value).filter((v:unknown)=>typeof v==='string' && ['off','minimal','low','medium','high','xhigh','max'].includes(v)) : [];
     thinking = levels.includes(thought?.currentValue) ? thought.currentValue : '';
     const selector = Array.isArray(options) && options.find(x => x.id === 'model' && x.type === 'select');
@@ -310,7 +324,8 @@ export async function agy(executable: string, cwd: string, events: Events, resum
       clearTurn(); pipe.notify('session/cancel', { sessionId: session });
       if (await finished !== 'cancelled') throw Error('Cancellation not confirmed');
     }
-    return { id: session, skipToolApprovals, resumable: !!method,
+    let persisted = !!resume || !flavor.saveOnFirstTurn;
+    return { id: session, skipToolApprovals, get resumable() { return !!method && persisted; },
       answerQuestion(response: QuestionResponse) {
         const first = forms.entries().next().value;
         if (!first) return;
@@ -331,7 +346,7 @@ export async function agy(executable: string, cwd: string, events: Events, resum
         }
         if (!await apply(id)) return false;
         events.policies.write(session, id); return true;
-      }, exited: pipe.exited, close: pipe.close, settings: { get mode(){return mode;},get levels(){return levels;},get thinking(){return thinking;},async setThinking(id:string){if(active||!levels.includes(id))return false;const result=await pipe.call('session/set_config_option',{sessionId:session,configId:'thought_level',value:id});catalog(result.configOptions);return thinking===id;}, get models(){return models;}, get current(){return reportedModel();}, async select(id:string){ if(active || !models.includes(id)) return false; if (legacy) { await pipe.call('session/set_model',{sessionId:session,modelId:id}); model = id; return true; } const result = await pipe.call('session/set_config_option',{sessionId:session,configId:'model',value:id}); catalog(result.configOptions); return model===id; } },
+      }, exited: pipe.exited, close: pipe.close, settings: { get mode(){return mode;},get levels(){return levels;},get thinking(){return thinking;},async setThinking(id:string){if(active||!levels.includes(id))return false;const result=await pipe.call('session/set_config_option',{sessionId:session,configId:thinkingId,value:id});catalog(result.configOptions);return thinking===id;}, get models(){return models;}, get current(){return reportedModel();}, async select(id:string){ if(active || !models.includes(id)) return false; if (legacy) { await pipe.call('session/set_model',{sessionId:session,modelId:id}); model = id; return true; } const result = await pipe.call('session/set_config_option',{sessionId:session,configId:'model',value:id}); catalog(result.configOptions); return model===id; } },
       async prompt(text: string) {
         if (active) throw Error('ACP turn already active');
         // The log up to here belongs to whatever ran before this prompt.
@@ -340,6 +355,7 @@ export async function agy(executable: string, cwd: string, events: Events, resum
         const ack = new Promise<void>((resolve, reject) => { accepted = resolve; fail = reject; });
         const finished = pipe.call('session/prompt', { sessionId: session, prompt: [{ type: 'text', text }] }, 0).then(async result => {
           if (!active || typeof result.stopReason !== 'string') throw Error('Turn not confirmed');
+          persisted = true;
           active.ending = true; active.accepted(); if (active.hasText) events.text(active.item, null, true);
           const at = active.messageAt;
           const retryAt = !flavor.quota || at === undefined || active.noticeText.length > 256 ? undefined : agyQuotaReset(active.noticeText, at);

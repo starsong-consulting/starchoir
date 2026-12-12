@@ -9,6 +9,7 @@ import { ClaudeModeControls } from './ClaudeModeControls.tsx';
 import { Select } from './CommandControls.tsx';
 import { ComposerStatus } from './ComposerStatus.tsx';
 import { ContextWindow } from './ContextWindow.tsx';
+import { HarnessMark } from './HarnessMark.tsx';
 import { ModelChooser } from './ModelChooser.tsx';
 import { useModelCatalog, type CatalogRequest } from './model-catalog.ts';
 import type { PendingSettings } from './settings.ts';
@@ -37,10 +38,10 @@ export function PendingSettingsBar({ session, pending, available, clear }: { ses
 }
 
 /**
- * The toolbar under a composer: approval or Claude mode, model, thinking, delivery mode, activity and context window.
+ * The toolbar under a composer: harness, model, thinking, delivery, approvals, activity and context window.
  * Every lane renders it for its own session; changes go to that session.
  */
-export function ComposerSettings({ session, stale, closing = false, busy = false, navigating = false, pending, queueSetting, send, request, commands, claudeTarget, claudeAvailable, modelLists, pinnedModels, onPinnedChange, stageAgySkip, delivery }: {
+export function ComposerSettings({ session, stale, closing = false, busy = false, navigating = false, pending, queueSetting, send, request, commands, claudeTarget, claudeAvailable, modelLists, pinnedModels, onPinnedChange, stageAgySkip, delivery, threadMenu }: {
   session: SettingsSession; stale: boolean;
   /** The session is being ended or replaced. */
   closing?: boolean;
@@ -56,7 +57,7 @@ export function ComposerSettings({ session, stale, closing = false, busy = false
   claudeTarget?: SettingsSession; claudeAvailable?: boolean;
   modelLists?: Record<string, string[]>; pinnedModels?: string[]; onPinnedChange?: (models: string[]) => Promise<void>;
   stageAgySkip?: (enabled: boolean) => void;
-  delivery?: React.ReactNode;
+  delivery?: React.ReactNode; threadMenu?: React.ReactNode;
 }) {
   const native = nativeIdentity(session.localId), harnessName = harnessLabel(native?.harness);
   const available = session.controllable && !stale && !closing;
@@ -77,7 +78,8 @@ export function ComposerSettings({ session, stale, closing = false, busy = false
     : session.summary.harnessMode === 'auto' ? <span className="composer-flag" role="img" aria-label="Auto mode" title="Auto mode"><ActionIcon name="auto-mode" /></span>
     : session.summary.harnessMode && <small className="composer-flag" title="Native harness execution mode">Mode: {session.summary.harnessMode}</small>;
   return <div className="composer-toolbar" role="group" aria-label="Session metadata">
-    <div className="composer-settings">{mode}
+    <div className="composer-settings">
+      <HarnessMark harness={native?.harness} />
       <ModelChooser key={session.id} model={desired.model} models={current?.available ? current.models : session.summary.models ?? modelLists?.[`${session.machine}/${native?.harness ?? 'pi'}`] ?? []} pinnedModels={pinnedModels} onPinnedChange={onPinnedChange}
         note={[session.summary.claudeResolvedModel && `Running: ${session.summary.claudeResolvedModel}`, catalogNote].filter(Boolean).join(' · ')} onOpenChange={setOpen}
         disabled={closing || native?.harness === 'claude' && !session.summary.models?.length && !session.summary.claudeResolvedModel} onSelect={value => queueSetting('model', value)} />
@@ -85,8 +87,9 @@ export function ComposerSettings({ session, stale, closing = false, busy = false
         disabled={closing || !!native && (!session.summary.thinkingLevels?.length || available && !session.thinkingControls)} options={(session.summary.thinkingLevels ?? (native ? [] : THINKING_LEVELS)).map(level => ({ value: level, label: level, short: THINKING_SHORT[level] ?? level }))}
         onChange={event => { const level = THINKING_LEVELS.find(value => value === event.target.value); if (level) queueSetting('thinking', level); }} /></span>
       {delivery}
+      {mode}
     </div>
-    <div className="composer-readout"><ComposerStatus question={!!session.question} summary={session.summary} available={available} stale={stale} status={session.status} subagents={session.subagents} />
+    <div className="composer-readout">{threadMenu}<ComposerStatus question={!!session.question} summary={session.summary} available={available} stale={stale} status={session.status} subagents={session.subagents} />
       <ContextWindow key={session.id} summary={session.summary} harness={harnessName} confirmed={available} disabled={!canManage || busy || !!pending || navigating} onModel={value => queueSetting('model', value)} onBudget={(model, tokens) => void send({ kind: 'context_budget', model, tokens })} /></div>
   </div>;
 }

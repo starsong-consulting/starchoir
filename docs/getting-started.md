@@ -6,7 +6,7 @@ devices over Tailscale, and connects a first agent. It takes about ten minutes.
 Starchoir has two parts. The coordinator is a server that stores session
 metadata and serves the dashboard. Agents run on your machines, next to the
 sessions they report: the Pi extension inside Pi, a bridge for each Claude Code,
-Codex, Gemini CLI or Antigravity session, and the launcher that starts sessions
+Codex, Gemini CLI, Mistral Vibe or Antigravity session, and the launcher that starts sessions
 from the dashboard. Every agent connects out to the coordinator; nothing listens
 on the agent machines.
 
@@ -19,8 +19,8 @@ on the agent machines.
 - tmux on every machine that should start sessions from the dashboard. Linux and
   macOS hosts can launch sessions; Windows machines cannot.
 - The agent CLIs you want to use, installed and signed in as usual:
-  [Pi](https://github.com/earendil-works/pi), Claude Code, Codex, Gemini CLI or
-  Antigravity.
+  [Pi](https://github.com/earendil-works/pi), Claude Code, Codex, Gemini CLI,
+  [Mistral Vibe](harnesses.md#mistral-vibe) or Antigravity.
 
 ## Install and start the coordinator
 
@@ -126,9 +126,10 @@ identity through a one-time enrollment token.
 
    Select **New session** beside the sidebar search, choose a harness and a
    working directory, and select **Start in tmux**. Pi is the default harness
-   and needs `pi` on the coordinator's `PATH`. Claude Code, Codex, Gemini CLI and
-   Antigravity are offered when their CLIs (`claude`, `codex`, `gemini`, `agy`)
-   are on the `PATH`, next to the coordinator's Node.js, or in `~/.local/bin`.
+   and needs `pi` on the coordinator's `PATH`. Claude Code, Codex, Gemini CLI,
+   Mistral Vibe and Antigravity are offered when their CLIs (`claude`, `codex`,
+   `gemini`, `vibe-acp`, `agy`) are on the `PATH`, next to the coordinator's
+   Node.js, or in `~/.local/bin`.
 
 ## Add another machine
 

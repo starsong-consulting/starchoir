@@ -1,34 +1,31 @@
-.thread-strip { flex:none; width:100%; height:var(--bar-h); }
-.thread-strip-inner { display:flex; align-items:stretch; width:100%; height:100%; max-width:var(--conversation-max-width,1200px); margin-inline:auto; padding-inline:var(--conversation-gutter,var(--s-2)); }
-.thread-strip-tabs { position:relative; display:flex; align-items:center; flex:1 1 auto; min-width:0; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:none; }
-.thread-strip-tabs::-webkit-scrollbar { display:none; }
-.thread-strip-tabs > .command-tabs { flex:none; align-items:center; gap:var(--s-1); min-width:auto; margin-inline:auto; border-bottom:0; }
-.thread-strip .command-tabs[data-orientation] [role=tab] { flex:none; min-width:0; min-height:var(--h-sm); max-width:16rem; margin:0; padding:0 var(--s-3); border:1px solid var(--line); border-radius:2rem; background:var(--bg-subtle); color:var(--muted); font-weight:400; }
-.thread-strip .command-tabs[data-orientation] [role=tab]:hover:not([aria-selected=true]) { border-color:var(--line-strong); background:var(--hover); color:var(--text); }
-.thread-strip .command-tabs[data-orientation] [role=tab][aria-selected=true] { border-color:var(--accent-border); background:var(--selected); color:var(--accent-ink); font-weight:var(--w-medium); }
-.thread-strip .command-tab-label { display:flex; align-items:center; gap:var(--s-2); flex:1 1 auto; min-width:0; }
-.thread-strip .status-dot { width:8px; height:8px; }
-.thread-tab-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.thread-tab-title[data-strong] { font-weight:var(--w-medium); }
-.thread-tab-title[data-state=offline] { color:var(--muted); }
-.thread-tab-harness { display:inline-flex; flex:none; }
-.thread-tab-harness .harness-mark { width:12px; height:12px; }
-.thread-tab-badge { display:inline-flex; flex:none; }
-.thread-tab-unread { flex:none; width:6px; height:6px; border-radius:50%; background:var(--accent); }
-.thread-tab-draft { display:inline-flex; flex:none; color:var(--muted); }
-.thread-strip .thread-tab-draft .action-icon { width:12px; height:12px; color:inherit; }
-.thread-tab-starting { display:inline-flex; align-items:center; gap:var(--s-2); flex:none; height:var(--h-md); padding:0 var(--s-3); color:var(--muted); font-size:var(--t-sm); white-space:nowrap; }
-.thread-tab-rename { position:absolute; top:50%; z-index:1; flex:none; transform:translateY(-50%); }
-.thread-tab-rename input { height:var(--h-sm); min-height:0; padding:0 var(--s-2); border-radius:2rem; font-size:var(--t-sm); font-weight:var(--w-medium); }
-.thread-strip-actions { display:flex; flex:none; gap:0; align-items:center; margin-inline-start:auto; }
-.command-dialog.thread-family-sheet { margin:auto auto 0; max-height:80dvh; border-radius:var(--r-2) var(--r-2) 0 0; }
-.thread-family-sheet .dialog-body { padding:var(--s-2) var(--s-3) max(var(--s-2),env(safe-area-inset-bottom)); }
+.command-icon-button.thread-menu-trigger { position:relative; display:inline-flex; justify-content:center; flex:none; width:2.25rem; gap:1px; }
+.thread-menu-trigger > svg:last-child { width:11px; height:11px; }
+.thread-menu-trigger[aria-expanded=true] > svg:last-child { transform:rotate(180deg); }
+.workspace-view[data-compact] .thread-menu-trigger { width:var(--h-sm); }
+.workspace-view[data-compact] .thread-menu-trigger > svg:last-child { display:none; }
+.thread-menu-trigger[data-unread]::after { content:''; position:absolute; inset-block-start:2px; inset-inline-end:2px; width:6px; height:6px; border-radius:50%; background:var(--accent); }
+.command-dialog.thread-family-sheet {
+  position:absolute; z-index:12; display:flex; flex-direction:column; margin:0;
+  --dialog-w:31rem; width:min(var(--dialog-w),calc(100% - 2 * var(--s-2)));
+  right:clamp(var(--s-2),var(--anchor-end),calc(100% - var(--dialog-w) - var(--s-2)));
+  bottom:calc(var(--anchor-bottom) + var(--s-1)); max-height:calc(100% - var(--anchor-bottom) - var(--s-3));
+  border:1px solid var(--line-strong); border-radius:var(--r-2);
+}
+.thread-family-sheet .dialog-header h2 { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.thread-family-sheet .dialog-body { gap:var(--s-2); padding:var(--s-2) var(--s-3) max(var(--s-3),env(safe-area-inset-bottom)); }
+.thread-family-sheet input[type=search] { position:sticky; top:0; z-index:1; width:100%; }
 .thread-sheet-tree,.thread-sheet-tree ul { margin:0; padding:0; list-style:none; }
-.thread-sheet-tree ul { margin-inline-start:var(--s-4); padding-inline-start:var(--s-1); border-inline-start:1px solid var(--line); }
-.thread-sheet-row { display:flex; align-items:center; gap:var(--s-2); width:100%; min-height:44px; padding:var(--s-2); border:0; border-radius:var(--r-1); background:transparent; color:var(--text); text-align:start; }
-.thread-sheet-row:hover,.thread-sheet-row[aria-current] { background:var(--hover); }
-.thread-sheet-row .thread-tab-title { flex:1; white-space:normal; overflow-wrap:anywhere; }
+.thread-sheet-tree ul { margin-inline-start:var(--s-4); padding-inline-start:var(--s-2); border-inline-start:1px solid var(--line); }
+.thread-sheet-tree ul ul ul ul { margin-inline-start:0; }
+.thread-sheet-row { display:flex; align-items:center; gap:var(--s-3); width:100%; min-height:48px; padding:var(--s-2) var(--s-3); border:0; border-radius:var(--r-2); background:transparent; color:var(--text); text-align:start; }
+.thread-sheet-row:hover { background:var(--hover); }
+.thread-sheet-row[aria-current] { background:var(--selected); color:var(--accent-ink); }
+.thread-sheet-row .harness-mark { width:16px; height:16px; }
+.thread-sheet-identity { flex:1; display:grid; min-width:0; gap:var(--s-0); }
+.thread-sheet-title { font-weight:var(--w-medium); white-space:normal; overflow-wrap:anywhere; }
+.thread-sheet-identity small { display:flex; align-items:center; gap:var(--s-1); color:var(--muted); font-size:var(--t-xs); }
+.thread-sheet-identity .status-dot { flex:none; width:7px; height:7px; }
 @media (max-width:700px) {
-  .thread-strip .command-tabs[data-orientation] [role=tab] { max-width:11rem; }
-  .thread-tab-rename input { font-size:1rem; }
+  .thread-sheet-tree ul { margin-inline-start:var(--s-2); }
+  .thread-family-sheet input[type=search] { font-size:1rem; }
 }

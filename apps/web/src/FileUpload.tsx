@@ -2,7 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { ActionIcon } from './ActionIcon.tsx';
 import { FileContext, FileLink } from './FileAttachment.tsx';
-import { fileApi, uploadFile } from './files.ts';
+import { fileApi } from './files.ts';
 import { imageTypeFromName, pastedImageFile, readClipboardImages } from './clipboard.ts';
 import { buttonOnlyComposer } from './composerKeyboard.ts';
 import { droppedFiles, type FileTransfer } from './file-drop.ts';
@@ -11,8 +11,8 @@ import { LocalFilePreview } from './LocalFilePreview.tsx';
 import { LocalFileDialog } from './ImagePreview.tsx';
 import { PersistentFilePreview } from './FilePreviewDialog.tsx';
 import { newUploads, type UploadAttachment } from './upload-draft.ts';
-import { fileHash } from './file-hash.ts';
-export interface FileUploadHandle { paste: (files: File[]) => void; drop: (data: FileTransfer) => void; discard: (id: string) => void; handoff: (ids: string[]) => Map<string, { file: File; digest?: string }>; }
+import { startUpload, type UploadSource } from './background-uploads.ts';
+export interface FileUploadHandle { paste: (files: File[]) => void; drop: (data: FileTransfer) => void; discard: (id: string) => void; handoff: (ids: string[]) => Map<string, UploadSource>; }
 interface Props {
   session: string; available: boolean; resumable?: boolean; multipart?: boolean; largeFiles?: boolean; attachments?: UploadAttachment[];
   onAdd?: (files: File[]) => UploadAttachment[]; onChange?: (attachment: UploadAttachment) => void; onRemove?: (id: string) => void;
@@ -27,7 +27,7 @@ export function FileUpload({ session, available, resumable = false, multipart = 
   const [own, setOwn] = React.useState<UploadAttachment[]>([]); const items = attachments ?? own;
   const current = React.useRef(items); current.current = items;
   const files = React.useRef(new Map<string, File>()); const hashes = React.useRef(new WeakMap<File, string>());
-  const queue = React.useRef<string[]>([]); const active = React.useRef<{ id: string; controller: AbortController } | undefined>(undefined); const draining = React.useRef(false); const generation = React.useRef(0);
+  const queue = React.useRef<string[]>([]); const active = React.useRef<ReturnType<typeof startUpload> | undefined>(undefined); const draining = React.useRef(false); const generation = React.useRef(0);
   const [states, setStates] = React.useState<Record<string, State>>({}); const [busy, setBusy] = React.useState(false); const [notice, setNotice] = React.useState(''); const [issues, setIssues] = React.useState<string[]>([]); const [enabling, setEnabling] = React.useState(false); const [preview, setPreview] = React.useState<{ file: File; label: string }>();
   const picker = React.useRef<HTMLInputElement>(null); const picking = React.useRef<string | undefined>(undefined); const cancelled = React.useRef(new Set<string>()); const handedOff = React.useRef(new Set<string>()); const id = React.useId();
   const callbacks = React.useRef({ onChange, onRemove, onUploaded, onBusyChange, available }); callbacks.current = { onChange, onRemove, onUploaded, onBusyChange, available };
@@ -39,26 +39,23 @@ export function FileUpload({ session, available, resumable = false, multipart = 
     if (callbacks.current.onChange) callbacks.current.onChange(next); else setOwn(current.current);
   }
   function notify(value: boolean) { setBusy(value); callbacks.current.onBusyChange?.(value); }
-  async function digest(file: File, signal: AbortSignal) {
-    let hash = hashes.current.get(file);
-    if (!hash) { hash = await fileHash(file, signal); hashes.current.set(file, hash); }
-    return hash;
-  }
   async function drain() {
     if (draining.current || !queue.current.length) return;
     const version = generation.current; draining.current = true; notify(true);
     while (generation.current === version && queue.current.length) {
       if (!callbacks.current.available) { for (const key of queue.current) state(key, { phase: 'paused', progress: 0 }); queue.current = []; setNotice(unavailableReason); break; }
-      const key = queue.current.shift()!; let item = current.current.find(item => item.id === key); const file = files.current.get(key); if (!item || item.path || !file) continue;
-      const controller = new AbortController(); active.current = { id: key, controller }; state(key, { phase: 'uploading', progress: item.size ? item.offset / item.size : 0 });
+      const key = queue.current.shift()!; const item = current.current.find(item => item.id === key); const file = files.current.get(key); if (!item || item.path || !file) continue;
+      state(key, { phase: 'uploading', progress: item.size ? item.offset / item.size : 0 });
+      const job = startUpload(session, item, file, hashes.current.get(file), multipart, (changes, progress) => {
+        if (changes.digest) hashes.current.set(file, changes.digest);
+        if (changes.digest || changes.offset !== undefined) patch(key, changes);
+        if (progress !== undefined) state(key, { phase: 'uploading', progress });
+      });
+      active.current = job; const { controller } = job;
       try {
-        const fingerprint = await digest(file, controller.signal); controller.signal.throwIfAborted();
-        if (item.digest && item.digest !== fingerprint) throw new Error('This is a different file. Choose the original file or remove its marker.');
-        patch(key, { digest: fingerprint });
-        const checkpoint = { id: item.uploadId, offset: item.offset }; let savedOffset = checkpoint.offset;
-        const result = await uploadFile(session, file, progress => { if (!controller.signal.aborted && generation.current === version) { if (checkpoint.offset !== savedOffset) { savedOffset = checkpoint.offset; patch(key, { offset: savedOffset }); } state(key, { phase: 'uploading', progress }); } }, controller.signal, checkpoint, multipart);
+        const result = await job.done;
         if (!controller.signal.aborted && generation.current === version && current.current.some(item => item.id === key)) {
-          patch(key, { path: result.path!, offset: file.size }); state(key, { phase: 'ready', progress: 1 }); callbacks.current.onUploaded?.(result.path!, result.name!, file);
+          patch(key, result); state(key, { phase: 'ready', progress: 1 }); callbacks.current.onUploaded?.(result.path, file.name, file);
         }
       } catch (error) { if (generation.current === version && !controller.signal.aborted) state(key, { phase: 'failed', progress: item.size ? (current.current.find(row => row.id === key)?.offset ?? 0) / item.size : 0, error: `${item.name}: ${(error as Error).message}` }); }
       finally { if (active.current?.controller === controller) active.current = undefined; }
@@ -106,7 +103,20 @@ export function FileUpload({ session, available, resumable = false, multipart = 
     try { if (typeof picker.current?.showPicker === 'function') picker.current.showPicker(); else picker.current?.click(); }
     catch { try { picker.current?.click(); } catch { setNotice('The file picker could not open. Check browser permissions and try again.'); } }
   }
-  React.useImperativeHandle(ref, () => ({ handoff(ids) { const chosen = new Set(ids); const result = new Map<string, { file: File; digest?: string }>(); for (const id of chosen) { const file = files.current.get(id); if (file) result.set(id, { file, digest: hashes.current.get(file) }); handedOff.current.add(id); files.current.delete(id); state(id, { phase: 'paused', progress: 0 }); } queue.current = queue.current.filter(id => !chosen.has(id)); if (active.current && chosen.has(active.current.id)) active.current.controller.abort(); return result; }, discard(id) { const item = current.current.find(row => row.id === id); if (item) discard(item); }, paste(incoming) { enqueue(incoming.map(file => pastedImageFile(file))); }, drop(data) { if (!available) { setNotice(unavailableReason); return; } const result = droppedFiles(data); if (result.skipped) issue('Folders or unreadable items were skipped. Drop individual files.'); enqueue(result.files); } }));
+  React.useImperativeHandle(ref, () => ({ handoff(ids) {
+    const chosen = new Set(ids); const result = new Map<string, UploadSource>();
+    queue.current = queue.current.filter(id => !chosen.has(id));
+    for (const id of chosen) {
+      const file = files.current.get(id); const running = active.current?.id === id ? active.current : undefined;
+      if (file) result.set(id, { file, digest: hashes.current.get(file), running });
+      if (running) {
+        // Detach before clearing the draft so cleanup cannot cancel the queue's request.
+        active.current = undefined; generation.current++; draining.current = false; notify(false);
+      }
+      handedOff.current.add(id); files.current.delete(id); state(id, { phase: 'paused', progress: 0 });
+    }
+    return result;
+  }, discard(id) { const item = current.current.find(row => row.id === id); if (item) discard(item); }, paste(incoming) { enqueue(incoming.map(file => pastedImageFile(file))); }, drop(data) { if (!available) { setNotice(unavailableReason); return; } const result = droppedFiles(data); if (result.skipped) issue('Folders or unreadable items were skipped. Drop individual files.'); enqueue(result.files); } }));
   React.useEffect(() => {
     const keep = new Set(items.map(item => item.id)); queue.current = queue.current.filter(key => keep.has(key)); for (const key of files.current.keys()) if (!keep.has(key)) files.current.delete(key);
     if (active.current && !keep.has(active.current.id)) active.current.controller.abort();

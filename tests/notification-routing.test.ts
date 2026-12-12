@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { dashboardMessage } from '../apps/web/src/notification-routing.ts';
 import { canonicalSession, resumedSession, sessionIdentity } from '../apps/web/src/session-link.ts';
 function worker() {
   const listeners: Record<string, (event: any) => void> = {}; const opened: string[] = []; const calls: string[] = []; let clients: any[] = [];
@@ -10,7 +11,11 @@ function worker() {
   const client = (name: string, url: string, focused = false) => {
     const value = { url, focused, focus: async () => { calls.push(`focus:${name}`); return value; }, navigate: async (target: string) => { calls.push(`navigate:${name}:${target}`); return value; } }; return value;
   };
-  return { calls, opened, client, set: (value: any[]) => { clients = value; }, click: async (url: string) => { let work: Promise<unknown> | undefined; listeners.notificationclick({ notification: { data: { url }, close() {} }, waitUntil: (promise: Promise<unknown>) => { work = promise; } }); await work; } };
+  return { calls, opened, client, alert: async (source: unknown, path: string) => {
+    let work: Promise<unknown> | undefined; let reply: unknown;
+    listeners.message({ source, data: { type: 'starchoir-find-pane', path }, ports: [{ postMessage: (value: string) => { reply = value; } }], waitUntil: (promise: Promise<unknown>) => { work = promise; } });
+    await work; return reply;
+  }, set: (value: any[]) => { clients = value; }, click: async (url: string) => { let work: Promise<unknown> | undefined; listeners.notificationclick({ notification: { data: { url }, close() {} }, waitUntil: (promise: Promise<unknown>) => { work = promise; } }); await work; } };
 }
 test('an answered notification targets its original session tab across machine-filter URLs and encoding variants', async () => {
   const w = worker(); const target = 'https://coordinator.example/s/host%2Fruntime%2Fsession';
@@ -23,6 +28,7 @@ test('a push notification activates an inline session without navigating a dashb
   const client = w.client('open', 'https://coordinator.example/s/another-session', true);
   let accept = true;
   w.set([{ ...client, postMessage: (message: { type: string; path: string }, [port]: MessagePort[]) => {
+    if (message.type === 'starchoir-has-pane') { port.postMessage(false); port.close(); return; }
     assert.equal(message.type, 'starchoir-open-inline-session');
     w.calls.push(`inline:${message.path}`);
     port.postMessage(accept); port.close();
@@ -33,6 +39,27 @@ test('a push notification activates an inline session without navigating a dashb
   await w.click('/s/session');
   assert.deepEqual(w.calls, ['focus:open', 'inline:/s/session', 'navigate:open:https://coordinator.example/s/session', 'focus:open']);
   assert.deepEqual(w.opened, []);
+});
+
+test('push and in-page alerts find an existing split behind another URL and only select one window', async () => {
+  const w = worker();
+  const pane = (id: string, owns: boolean) => ({ ...w.client(id, `https://coordinator.example/s/${id}`, id === 'front'), id,
+    postMessage(data: unknown, ports: MessagePort[]) {
+      dashboardMessage(new MessageEvent('message', { data, ports }), (session, select) => {
+        if (!owns || session !== 'host/r/local') return false;
+        if (select) w.calls.push(`select:${id}`); return true;
+      }, () => { w.calls.push('duplicate'); return true; });
+    },
+  });
+  const front = pane('front', false), split = pane('split', true);
+  w.set([front, split, pane('other', true)]);
+  const path = '/s/host%2Fr%2Flocal';
+  await w.click(path); assert.deepEqual(w.calls, ['select:split', 'focus:split']);
+  w.calls.length = 0;
+  assert.equal(await w.alert(front, path), 'focused'); assert.deepEqual(w.calls, ['select:split', 'focus:split']);
+  w.calls.length = 0; split.focus = async () => { throw new Error('denied'); };
+  assert.equal(await w.alert(front, path), 'selected'); assert.deepEqual(w.calls, ['select:split']);
+  w.set([front]); assert.equal(await w.alert(front, path), 'absent'); assert.deepEqual(w.opened, []);
 });
 
 test('initial focus rejection does not suppress navigation and a closed matching tab does not steal routing', async () => {

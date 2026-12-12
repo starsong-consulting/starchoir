@@ -2,7 +2,7 @@ import { sessionFocus, type SessionFocus } from '../protocol/src/focus.ts';
 import { fitsHumanBatch, humanPrompt } from '../protocol/src/human-input.ts';
 import { SessionFiles } from '../pi-extension/src/files.ts';
 import { resolveHostArchive, type SelectedArchive } from './pi-source-archive.ts';
-import { archivePointer } from '../pi-extension/src/source-archive.ts';
+import { archivePointer, vibeHandoff } from '../pi-extension/src/source-archive.ts';
 import { readAgySkip } from './agy-launch-policy.ts';
 import { receiptText, type PermissionReceipt } from '../protocol/src/claude-receipt.ts';
 import { claudePreferences } from './claude-settings.ts';
@@ -344,7 +344,7 @@ export async function host(kind: NativeHarness, start: typeof codex | typeof agy
       return requestSecret(files, secrets, params);
     } } : {}),
     // Codex, Antigravity and Claude Code ask quick questions through their own native forms.
-    ...(share && kind === 'gemini' ? { ask: askQuestion } : {}), ...(share ? { form: askForm } : {}) });
+    ...(share && (kind === 'gemini' || kind === 'vibe') ? { ask: askQuestion } : {}), ...(share ? { form: askForm } : {}) });
   const toolRowId = (toolCallId: string) => hash(`${runtime}/${toolCallId}`);
   // Dashboard tool row id -> the harness's own tool call id, while the call runs.
   const runningTools = new Map<string, string>();
@@ -556,7 +556,7 @@ export async function host(kind: NativeHarness, start: typeof codex | typeof agy
       agySkipRunning: 'skipToolApprovals' in native ? native.skipToolApprovals : undefined, agyNewSession: kind === 'agy' && !resume, bridgeReload, lifecycle: { end: true, detach: false, newSession: !!bridge?.replace, compact: 'compact' in native }, ...(navigation ? { navigation } : {}),
       ...(files ? { uploadResume, imageThumbnails:true, largeFileReads: true, largeFiles: true, files: (op, id) => !dead && !closing && connected && id === localId ? op.kind === 'thumbnail' ? files!.imageThumbnail(op.path,op.digest,op.version) : op.kind === 'secret' || op.kind === 'secrets' ? secrets.submit(op, files!) : files!.execute(op) : { error: 'denied' } } : {}),
       ...(share ? { goals: true, slashCommands: [{ name: 'goal', description: GOAL_COMMAND_DESCRIPTION, source: 'extension' as const }] } : {}),
-      subagents: !!events.subagents && share, cancelTools: true, backgroundTools: kind === 'claude', config, runtime, piSourceFile: true, sourceArchive: true, exactSourceArchive: true, peers, messageChannels: peers, version: `starchoir-${kind}`, content: share, providerUsage: 'providerUsage' in native ? native.providerUsage : undefined, advancedControls: true, thinkingControls:!!settings, thinkingWhileBusy:!!settings?.whileBusy, modelWhileBusy:!!settings?.whileBusy, ...(settings ? {models:()=>({models:settings.models.map(id=>`${kind}/${id}`),omitted:0})} : {}), wakeups: true,
+      subagents: !!events.subagents && share, cancelTools: true, backgroundTools: kind === 'claude', config, runtime, piSourceFile: true, sourceArchive: kind !== 'vibe' || !!settings, exactSourceArchive: true, peers, messageChannels: peers, version: `starchoir-${kind}`, content: share, providerUsage: 'providerUsage' in native ? native.providerUsage : undefined, advancedControls: true, thinkingControls:!!settings, thinkingWhileBusy:!!settings?.whileBusy, modelWhileBusy:!!settings?.whileBusy, ...(settings ? {models:()=>({models:settings.models.map(id=>`${kind}/${id}`),omitted:0})} : {}), wakeups: true,
       summary: () => ({ localId, cwd, context, usage, ...(focus ? { focus } : {}), ...('backgroundTasks' in native && native.backgroundTasks ? { background: { jobs: native.backgroundTasks, subscriptions: 0, blocking: false } } : {}), ...(controls && 'appliedModel' in controls && typeof controls.appliedModel === 'string' ? { claudeResolvedModel: controls.appliedModel } : {}), providerIssue: issue, ...(attention ? { needsAttention: true } : {}), ...(share && client?.supportsGoals ? { goal: goals?.snapshot() } : {}), approvalModes: 'approvalModes' in native ? native.approvalModes : undefined, contextSettings: 'contextSettings' in native ? native.contextSettings : undefined, nativeQueue: true, ...('activeTurnId' in native ? { activeTurnId: native.activeTurnId } : {}), ...(settings?.mode?{harnessMode:settings.mode}:{}), ...(settings ? {thinkingLevels:settings.levels,thinking:settings.thinking||undefined} : {}), ...(settings?.current ? { model:`${kind}/${settings.current}`, models:settings.models.map(id=>`${kind}/${id}`).filter(key=>key.length<=192).slice(0,80) } : {}), name: name ?? `${kind}: ${basename(cwd)}`.slice(0, 256), state: approval || form || asks.waiting() ? 'waiting_for_user' : compacting ? 'compacting' : busy || starting ? 'working' : 'idle', pending: queue.length > 0, ...(process.env.STARCHOIR_LAUNCH_ID ? { launchId: process.env.STARCHOIR_LAUNCH_ID } : {}) }),
       status: status => { if (status === 'revoked') native.close(); },
       ...(acp && share ? { restore: () => [...rows.values()].map(row => ({ row, at: timestamps.get(row.id), ...(historyIds.has(row.id) ? { history: true as const } : {}) })) } : {}),
@@ -651,6 +651,8 @@ export async function host(kind: NativeHarness, start: typeof codex | typeof agy
           if (busy || starting || queue.length) return 'rejected_busy';
           const { source, instruction, recent } = frame.control;
           releaseSnapshot();
+          const tail = vibeHandoff(source, instruction, recent);
+          if (tail) return prompt(frame.id, tail);
           const result = resolveHostArchive(source, cwd, frame.archiveLookup?.piSource, archiveTools);
           if ('error' in result) return frame.archiveLookup ? result.error : 'rejected_archive';
           if (frame.expiresAt < Date.now()) {

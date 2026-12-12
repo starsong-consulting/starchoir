@@ -27,6 +27,7 @@ const hosts:Record<string,string[]> = {
   'pi:openai-codex':['auth.openai.com'], 'pi:openai':['auth.openai.com'], 'pi:anthropic':['claude.ai','claude.com'],
   'pi:openrouter':['openrouter.ai'], 'pi:github-copilot':['github.com'], 'pi:kimi-coding':['kimi.com','www.kimi.com','auth.kimi.com'],
   'pi:xai':['x.ai','auth.x.ai','accounts.x.ai'], 'pi:meta':['meta.com','www.meta.com','auth.meta.com','meta.ai','www.meta.ai'], 'pi:radius':['radius.pi.dev','pi.dev','auth.pi.dev'],
+  'native:vibe':['auth.mistral.ai','console.mistral.ai','chat.mistral.ai'],
   'native:codex':['auth.openai.com'], 'native:gemini':['accounts.google.com'], 'native:agy':['accounts.google.com'],
 };
 export function supportedProvider(provider:string) { return Object.hasOwn(hosts, provider); }

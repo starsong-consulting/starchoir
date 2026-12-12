@@ -203,6 +203,14 @@ export class HarnessSwitches {
   private columnsAfterIdentity(table: string) {
     return (this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(column => column.name).filter(name => name !== 'machine' && name !== 'localId').join(',');
   }
+  retryExpiredModel(id: string) {
+    const s = this.get(id);
+    if (!s || s.phase !== 'held' || s.switched || s.reason !== 'Model: rejected_expired' || !s.destination || !s.model || !s.modelCommand ||
+        this.receipt(s.modelCommand, s.destination, 'model') !== 'rejected_expired') throw new SwitchError(409);
+    // Only the expired model choice is replaced. Keep the launch, history and queued input IDs.
+    this.db.prepare("UPDATE harness_switches SET modelCommand=NULL,phase='waiting',reason='' WHERE id=?").run(id);
+    this.tick(s.destination);
+  }
   finish(id: string) {
     const s = this.get(id);
     if (!s || !['waiting', 'complete'].includes(s.phase) || !s.hold) throw new SwitchError(409);

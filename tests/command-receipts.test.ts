@@ -58,6 +58,20 @@ test('only a sufficiently old missing command within retention is safe to classi
     for (const [created, expected] of [[Date.now(), 'unknown'], [Date.now() - COMMAND_TTL - 6000, 'not_recorded'], [Date.now() - 90 * 86400_000, 'unknown']] as const) { const response = await h.request('/api/command-receipts', { commands: [{ id, session, created }] }); assert.equal((await response.json()).commands[0].status, expected); }
   } finally { await h.close(); }
 });
+test('a missing receipt cannot authorize old tabs to retry into a switching or retired session', async () => {
+  const h = await harness();
+  try {
+    await h.login();
+    const db = h.app.store.db;
+    db.prepare(`INSERT INTO harness_switches(id,logical,source,destination,cwd,workspace,phase,reason,pointer,ending,switched,hold) VALUES(?,?,?,?,?,?,'waiting','',?,?,0,0)`)
+      .run(randomUUID(), 'old', 'old', 'new', '/work', 'default', randomUUID(), randomUUID());
+    const commands = ['old', 'new'].map(session => ({ session, id: randomUUID(), created: Date.now() - COMMAND_TTL - 6000 }));
+    const receipts = async () => (await (await h.request('/api/command-receipts', { commands })).json()).commands.map((c: any) => c.status);
+    assert.deepEqual(await receipts(), ['unknown', 'unknown']);
+    db.prepare("UPDATE harness_switches SET phase='complete',switched=1").run();
+    assert.deepEqual(await receipts(), ['unknown', 'not_recorded']);
+  } finally { await h.close(); }
+});
 test('missing and reserved-only ledger records remain uncertain and never trigger replay', async () => {
   const dir = temp(); const ledger = new Ledger(dir); const h = await harness(); const config = await h.enroll(); const runtime = randomUUID(); let executed = 0; const client = new AgentClient({ config, runtime, summary: () => ({ localId: 's', cwd: '/work', state: 'idle', pending: false }), receipts: commands => ledger.receipts(runtime, commands), execute: () => { executed++; return 'invoked'; }, status: () => {} });
   try {

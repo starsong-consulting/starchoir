@@ -55,15 +55,32 @@ test('after a page reload a pending image resumes from its checkpoint only after
   } finally { await h.close(); }
 });
 
+test('immediate Enter after paste and drop keeps the active upload and sends both paths once', async () => {
+  const h = await setup([1, 2]); const { ui, testing: t } = h;
+  try {
+    const input = ui.getByLabelText('Message');
+    t.fireEvent.paste(input, { clipboardData: { files: [new File(['image'], 'photo.png', { type: 'image/png' })], getData: () => '' } });
+    t.fireEvent.drop(input, { dataTransfer: { types: ['Files'], files: [new File(['data'], 'notes.txt')] } });
+    t.fireEvent.keyDown(input, { key: 'Enter' });
+    await t.waitFor(() => assert.equal(h.uploads.length, 1));
+    assert.equal(h.holds.get(1)?.signal?.aborted, false); h.holds.get(1)!.success();
+    await t.waitFor(() => assert.equal(h.uploads.length, 2)); assert.equal(h.controls.length, 0); h.holds.get(2)!.success();
+    await t.waitFor(() => assert.equal(h.controls.length, 1));
+    assert.match(h.controls[0].control.text, /photo\.png/); assert.match(h.controls[0].control.text, /notes\.txt/);
+    assert.equal(h.uploads.length, 2);
+  } finally { await h.close(); }
+});
+
 test('a submitted upload continues after switching sessions and sends once when complete', async () => {
   const h = await setup([1, 2], true); const t = h.testing; const file = new File([Buffer.alloc(FILE_CHUNK_BYTES + 3, 7)], 'photo.png', { type: 'image/png' });
   try {
     const input = h.ui.getByLabelText('Message') as HTMLTextAreaElement; t.fireEvent.change(input, { target: { value: 'Please inspect' } });
     t.fireEvent.change(h.ui.getByLabelText('File to attach'), { target: { files: [file] } }); await t.waitFor(() => assert.equal(h.uploads.length, 1));
     t.fireEvent.click(h.ui.getByRole('button', { name: 'Send' })); assert.equal(input.value, '');
-    await t.waitFor(() => assert.equal(h.uploads.length, 2)); assert.equal(h.controls.length, 0); assert.ok(h.ui.getByText(/Waiting for attachments to upload/));
+    assert.equal(h.holds.get(1)?.signal?.aborted, false); assert.equal(h.controls.length, 0); assert.ok(h.ui.getByText(/Waiting for attachments to upload/));
     await switchToOther(h);
-    h.holds.get(2)!.success(); await t.waitFor(() => assert.equal(h.controls.length, 1), { timeout: 5000 });
+    h.holds.get(1)!.success(); await t.waitFor(() => assert.equal(h.uploads.length, 2));
+    assert.deepEqual(h.uploads.map(op => op.offset), [0, FILE_CHUNK_BYTES]); h.holds.get(2)!.success(); await t.waitFor(() => assert.equal(h.controls.length, 1), { timeout: 5000 });
     assert.equal(h.controls[0].session, 'session'); assert.match(h.controls[0].control.text, /Please inspect \[Image 1\]\(.+photo\.png\)/);
     assert.equal(h.uploads[0].id, h.uploads[1].id); assert.equal(h.controls.length, 1);
   } finally { await h.close(); }
@@ -73,8 +90,8 @@ test('removing a submitted upload cancels it without sending', async () => {
   const h = await setup([1, 2]); const t = h.testing; const file = new File(['data'], 'data.txt', { type: 'text/plain' });
   try {
     t.fireEvent.change(h.ui.getByLabelText('File to attach'), { target: { files: [file] } }); await t.waitFor(() => assert.equal(h.uploads.length, 1));
-    t.fireEvent.click(h.ui.getByRole('button', { name: 'Send' })); await t.waitFor(() => assert.equal(h.uploads.length, 2));
-    t.fireEvent.click(h.ui.getByRole('button', { name: 'Remove from queue' })); await t.waitFor(() => assert.equal(h.holds.get(2)?.signal?.aborted, true));
+    t.fireEvent.click(h.ui.getByRole('button', { name: 'Send' }));
+    t.fireEvent.click(h.ui.getByRole('button', { name: 'Remove from queue' })); await t.waitFor(() => assert.equal(h.holds.get(1)?.signal?.aborted, true)); assert.equal(h.uploads.length, 1);
     assert.equal(h.controls.length, 0); assert.equal(h.ui.queryByRole('region', { name: 'Message queue' }), null);
   } finally { await h.close(); }
 });
@@ -84,8 +101,8 @@ test('a submitted message waits for every attachment before it is sent', async (
   try {
     const files = [new File(['first'], 'first.txt', { type: 'text/plain' }), new File(['second'], 'second.txt', { type: 'text/plain' })];
     t.fireEvent.change(h.ui.getByLabelText('File to attach'), { target: { files } }); await t.waitFor(() => assert.equal(h.uploads.length, 1));
-    t.fireEvent.click(h.ui.getByRole('button', { name: 'Send' })); await t.waitFor(() => assert.equal(h.uploads.length, 2)); h.holds.get(2)!.success();
-    await t.waitFor(() => assert.equal(h.uploads.length, 3)); assert.equal(h.controls.length, 0); h.holds.get(3)!.success();
+    t.fireEvent.click(h.ui.getByRole('button', { name: 'Send' })); h.holds.get(1)!.success();
+    await t.waitFor(() => assert.equal(h.uploads.length, 2)); assert.equal(h.controls.length, 0); h.holds.get(2)!.success();
     await t.waitFor(() => assert.equal(h.controls.length, 1)); assert.match(h.controls[0].control.text, /\[File 1\]\(.+first\.txt\)\n\[File 2\]\(.+second\.txt\)/);
   } finally { await h.close(); }
 });
@@ -94,7 +111,7 @@ test('failed submitted uploads need attention and retain their message for recov
   const h = await setup([1, 2], true); const t = h.testing; const file = new File([Buffer.alloc(FILE_CHUNK_BYTES + 3, 7)], 'photo.png', { type: 'image/png' });
   try {
     t.fireEvent.change(h.ui.getByLabelText('Message'), { target: { value: 'Keep this' } }); t.fireEvent.change(h.ui.getByLabelText('File to attach'), { target: { files: [file] } });
-    await t.waitFor(() => assert.equal(h.uploads.length, 1)); t.fireEvent.click(h.ui.getByRole('button', { name: 'Send' })); await t.waitFor(() => assert.equal(h.uploads.length, 2));
+    await t.waitFor(() => assert.equal(h.uploads.length, 1)); t.fireEvent.click(h.ui.getByRole('button', { name: 'Send' })); h.holds.get(1)!.success(); await t.waitFor(() => assert.equal(h.uploads.length, 2));
     await switchToOther(h);
     h.holds.get(2)!.fail(); await t.waitFor(() => assert.ok(h.ui.getByRole('region', { name: 'Uploads need attention' }))); assert.equal(h.controls.length, 0);
     const area = h.ui.getByRole('region', { name: 'Uploads need attention' }); t.fireEvent.click(t.within(area).getByRole('link', { name: /Upload work/ }));
@@ -107,7 +124,7 @@ test('a submitted upload interrupted by reload is held for attention without sen
   const h = await setup([1, 2]); const t = h.testing; const file = new File([Buffer.alloc(FILE_CHUNK_BYTES + 3, 7)], 'photo.png', { type: 'image/png' });
   try {
     t.fireEvent.change(h.ui.getByLabelText('File to attach'), { target: { files: [file] } }); await t.waitFor(() => assert.equal(h.uploads.length, 1));
-    t.fireEvent.click(h.ui.getByRole('button', { name: 'Send' })); await t.waitFor(() => assert.equal(h.uploads.length, 2));
+    t.fireEvent.click(h.ui.getByRole('button', { name: 'Send' })); assert.equal(h.uploads.length, 1);
     h.ui.unmount(); const ui = h.render(); await t.waitFor(() => assert.ok(ui.getByText(/Upload needs attention/)), { timeout: 5000 }); assert.equal(h.controls.length, 0);
     t.fireEvent.click(ui.getByRole('button', { name: 'Recall' })); assert.equal((ui.getByLabelText('Message') as HTMLTextAreaElement).value, ''); assert.ok(ui.getByRole('button', { name: 'Choose file for Image 1' }));
   } finally { await h.close(); }
@@ -127,8 +144,8 @@ test('agy picker, drop and WebP paste share one path-only submission queue', asy
     const card = ui.getByRole('button', { name: /Preview Image 1: pasted-image-.*\.webp/ }); assert.ok(card.querySelector('.attachment-thumbnail'));
     t.fireEvent.click(card); assert.ok(ui.getByRole('dialog', { name: 'File preview' }).querySelector('img[src^="blob:"]'));
     t.fireEvent.click(ui.getByRole('button', { name: 'Close preview' }));
-    t.fireEvent.click(ui.getByRole('button', { name: 'Send' })); await t.waitFor(() => assert.equal(h.uploads.length, 4));
-    assert.equal(h.controls.length, 0); h.holds.get(4)!.success();
+    t.fireEvent.click(ui.getByRole('button', { name: 'Send' })); assert.equal(h.holds.get(3)?.signal?.aborted, false);
+    assert.equal(h.controls.length, 0); h.holds.get(3)!.success();
     await t.waitFor(() => assert.equal(h.controls.length, 1));
     const paths = h.uploads.slice(0, 3).map(op => join(h.native.root, `${op.id}-${op.name}`));
     assert.deepEqual(h.controls[0].control, { kind: 'prompt', text: `Inspect [File 1](${paths[0]}) [File 2](${paths[1]}) [Image 1](${paths[2]})` });

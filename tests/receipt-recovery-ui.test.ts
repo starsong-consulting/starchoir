@@ -12,6 +12,43 @@ async function setup() {
 const queueRows = (ui: { getByRole: (role: string, options: { name: string }) => HTMLElement }) => [...ui.getByRole('region', { name: 'Message queue' }).querySelectorAll<HTMLElement>('li')].map(li => [li.dataset.delivery, li.querySelector('.queue-text')?.textContent]);
 const savedMessage = (id: string, text: string, delivery: 'queued' | 'uncertain', created: number) => ({ id, session: 's', machine: 'm', localId: 'l', text, mode: 'follow_up', delivery, pending: true, created });
 const session = { id: 's', machine: 'm', runtime: 'r', localId: 'l', status: 'online', controllable: true, summary: { localId: 'l', cwd: '/work', state: 'idle', pending: false }, lastSeen: Date.now(), activity: [] };
+test('a full legacy outbox cannot replay a retired harness or block a new draft in another conversation', async () => {
+ const s = await setup(); const controls: any[] = [];
+ const rows = Array.from({ length: 20 }, (_, i) => ({ ...savedMessage(randomUUID(), 'old input', 'uncertain', i + 1), session: 'old', localId: 'old-id' }));
+ s.dom.window.localStorage.setItem(FOLLOWUP_KEY, JSON.stringify({ version: 2, rows }));
+ globalThis.fetch = async (path, init) => {
+  if (String(path) === '/api/control') { controls.push(JSON.parse(String(init?.body))); return Response.json({ status: 'invoked' }); }
+  if (String(path) === '/api/command-receipts') return Response.json({ commands: rows.map(row => ({ id: row.id, session: row.session, status: 'not_recorded' })) });
+  return Response.json({ sessions: [session, { ...session, id: 'old', localId: 'old-id', controllable: false, status: 'offline' }], machines: [], commands: [], commandReceipts: true,
+    harnessSwitches: [{ id: 'switch', source: 'old', logical: 'old', destination: 's', switched: 1, phase: 'complete', reason: '', pending: 0 }] });
+ };
+ try {
+  const ui = s.render(s.React.createElement(s.App)); const field = await ui.findByLabelText('Message');
+  s.fireEvent.change(field, { target: { value: 'fresh input' } }); s.fireEvent.click(ui.getByRole('button', { name: 'Send' }));
+  await s.waitFor(() => assert.deepEqual(controls.map(row => row.control.text), ['fresh input']));
+  const saved = JSON.parse(s.dom.window.localStorage.getItem(FOLLOWUP_KEY)!).rows;
+  assert.equal(saved.length, 20); assert.ok(saved.every((row: any) => !row.pending && row.text === 'old input'));
+ } finally { await s.restore(); }
+});
+
+test('receipt checks are batched without limiting new input to twenty pending messages across tabs', async () => {
+ const s = await setup(); const lookups: number[] = []; const controls: any[] = [];
+ const rows = Array.from({ length: 21 }, (_, i) => ({ ...savedMessage(randomUUID(), `held ${i}`, 'uncertain', i + 1), session: 'another', localId: 'another-id' }));
+ s.dom.window.localStorage.setItem(FOLLOWUP_KEY, JSON.stringify({ version: 2, rows }));
+ globalThis.fetch = async (path, init) => {
+  if (String(path) === '/api/command-receipts') { const { commands } = JSON.parse(String(init?.body)); lookups.push(commands.length); return Response.json({ commands: commands.map((row: any) => ({ ...row, status: 'unknown' })) }); }
+  if (String(path) === '/api/control') { controls.push(JSON.parse(String(init?.body))); return Response.json({ status: 'invoked' }); }
+  return Response.json({ sessions: [session], machines: [], commands: [], commandReceipts: true });
+ };
+ try {
+  const ui = s.render(s.React.createElement(s.App)); const field = await ui.findByLabelText('Message');
+  await s.waitFor(() => assert.deepEqual(lookups.slice(0, 2), [20, 1]));
+  s.fireEvent.change(field, { target: { value: 'new draft' } }); s.fireEvent.click(ui.getByRole('button', { name: 'Send' }));
+  await s.waitFor(() => assert.deepEqual(controls.map(row => row.control.text), ['new draft']));
+  assert.equal(JSON.parse(s.dom.window.localStorage.getItem(FOLLOWUP_KEY)!).rows.length, 21);
+ } finally { await s.restore(); }
+});
+
 test('a stored uncertain delivery older than the inventory window is confirmed without replay and releases the next message', async () => {
  const s = await setup(); const first = randomUUID(), second = randomUUID(); const controls: any[] = []; const lookups: any[] = [];
  s.dom.window.localStorage.setItem(FOLLOWUP_KEY, JSON.stringify({ version: 2, rows: [savedMessage(first, 'Already handed to Pi', 'uncertain', 1), savedMessage(second, 'Next queued message', 'queued', 2)] }));

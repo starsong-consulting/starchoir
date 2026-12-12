@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { attach, detached, recordRequest } from './fixtures/conversation-records.ts';
 import { FakeAgent, harness, until } from '../packages/test-fixtures/fakes.ts';
 import { AgentClient } from '../packages/pi-extension/src/client.ts';
+import { vibeHandoff } from '../packages/pi-extension/src/source-archive.ts';
 
 test('handoff launches once on the source machine, binds only a new matching conversation, and preserves source work', async () => {
   const h = await harness(800, { launchSessions: true, localLaunchSessions: false });
@@ -41,6 +42,32 @@ test('handoff launches once on the source machine, binds only a new matching con
   } finally { for (const agent of agents) agent.close(); await h.close(); }
 });
 
+test('linked handoff out of Vibe sends the shared context from the bound source without using its recovery journal', async () => {
+  const h = await harness(800, { launchSessions: true, localLaunchSessions: false });
+  const host = await h.enroll(), id = randomUUID();
+  const source = new FakeAgent(host, randomUUID(), {content:true, launchSessions:true, advancedControls:true});
+  source.summary = {...source.summary, localId:`vibe:${randomUUID()}`, cwd:'/work'};
+  let destination: FakeAgent | undefined;
+  try {
+    await h.login(); await until(()=>source.registered);
+    const session = h.app.inventory().sessions.find(row=>row.runtime === source.runtime)!;
+    source.content(1, {id:randomUUID(), kind:'message', role:'user', text:'Check the blue build', state:'complete', truncated:false});
+    await until(()=>!!h.app.liveContent.view(session.id)?.rows.length);
+    assert.equal((await h.request('/api/launch', {id, machine:host.machine, cwd:'/work', handoffFrom:session.id})).status,202);
+    await until(()=>source.commands.length === 1); source.result(source.commands[0]);
+    destination = new FakeAgent(host, randomUUID(), {advancedControls:true, sourceArchive:true, headers:{'x-starchoir-exact-source-archive':'1'}});
+    destination.summary = {...destination.summary, localId:randomUUID(), cwd:'/work', launchId:id};
+    await until(()=>!!destination?.registered);
+    const target = h.app.inventory().sessions.find(row=>row.runtime === destination!.runtime)!;
+    const control = {kind:'source_archive', source:source.summary.localId, instruction:'Take over'};
+    assert.equal((await h.request('/api/control', {id:randomUUID(), session:target.id, requestedAt:Date.now(), control})).status,202);
+    await until(()=>destination?.commands.length === 1);
+    const sent = destination.commands[0].control;
+    assert.ok(sent.kind === 'source_archive');
+    assert.match(vibeHandoff(sent.source, sent.instruction, sent.recent)!, /Check the blue build[\s\S]*Take over/);
+  } finally {source.close(); destination?.close(); await h.close();}
+});
+
 test('a thread forked from Codex into Claude Code launches Claude with the handoff, then hands it the source archive with the brief', async () => {
   const h = await harness(800, { launchSessions: true, localLaunchSessions: false });
   const host = await h.enroll(); const agents: FakeAgent[] = [];
@@ -68,7 +95,8 @@ test('a thread forked from Codex into Claude Code launches Claude with the hando
   } finally { for (const agent of agents) agent.close(); await h.close(); }
 });
 
-test('a Claude Code thread applies model then thinking before handing off its brief', async () => {
+for (const [kind, initial, model] of [['claude', 'claude-sonnet-4-5', 'claude-opus-4-1'], ['vibe', 'devstral', 'mistral-large']] as const)
+test(`a ${kind} thread applies model then thinking before handing off its brief`, async () => {
   const h = await harness(800, { launchSessions: true, localLaunchSessions: false });
   const host = await h.enroll(); const agents: FakeAgent[] = [];
   const connect = (localId: string, options: ConstructorParameters<typeof FakeAgent>[2], launchId?: string) => {
@@ -77,25 +105,25 @@ test('a Claude Code thread applies model then thinking before handing off its br
   };
   try {
     const parent = connect('codex:parent', {});
-    const broker = connect('launcher', { launchSessions: true, namedLaunchSessions: true, headers: { 'x-starchoir-harnesses': 'claude' } });
+    const broker = connect('launcher', { launchSessions: true, namedLaunchSessions: true, headers: { 'x-starchoir-harnesses': kind } });
     await until(() => parent.registered && broker.registered); await h.login();
     const session = h.app.inventory().sessions.find(row => row.runtime === parent.runtime)!;
     const id = randomUUID();
-    assert.equal((await h.request('/api/threads/create', { id, session: session.id, mode: 'fork', harness: 'claude', model: 'claude/claude-opus-4-1', thinking: 'high', brief: 'Review the patch' })).status, 202);
+    assert.equal((await h.request('/api/threads/create', { id, session: session.id, mode: 'fork', harness: kind, model: `${kind}/${model}`, thinking: 'high', brief: 'Review the patch' })).status, 202);
     await until(() => broker.commands.length === 1); broker.result(broker.commands[0]);
-    // The new session reports no models in its summary, so the first choice is refused until the catalog is in.
-    const claude = connect(`claude:${randomUUID()}`, { sourceArchive: true, thinkingControls: true, modelCatalog: ['claude/claude-sonnet-4-5', 'claude/claude-opus-4-1'], headers: { 'x-starchoir-exact-source-archive': '1' } }, id);
-    await until(() => claude.commands.length === 1 && claude.modelRequests === 1, 8000);
+    // Claude requires the catalog before accepting a model. Vibe confirms selection through ACP.
+    const child = connect(`${kind}:${randomUUID()}`, { sourceArchive: true, thinkingControls: true, modelCatalog: [`${kind}/${initial}`, `${kind}/${model}`], headers: { 'x-starchoir-exact-source-archive': '1' } }, id);
+    await until(() => child.commands.length === 1 && (kind !== 'claude' || child.modelRequests === 1), 8000);
     // The handoff waits until the host confirmed the model.
-    await new Promise(resolve => setTimeout(resolve, 300)); assert.equal(claude.commands.length, 1);
-    claude.result(claude.commands[0]);
-    await until(() => claude.commands.length === 2, 8000);
-    assert.deepEqual(claude.commands[1].control, { kind: 'thinking', level: 'high' });
-    await new Promise(resolve => setTimeout(resolve, 300)); assert.equal(claude.commands.length, 2);
-    claude.result(claude.commands[1]);
-    await until(() => claude.commands.length === 3, 8000);
-    assert.deepEqual(claude.commands.map(command => command.control), [
-      { kind: 'model', provider: 'claude', modelId: 'claude-opus-4-1' },
+    await new Promise(resolve => setTimeout(resolve, 300)); assert.equal(child.commands.length, 1);
+    child.result(child.commands[0]);
+    await until(() => child.commands.length === 2, 8000);
+    assert.deepEqual(child.commands[1].control, { kind: 'thinking', level: 'high' });
+    await new Promise(resolve => setTimeout(resolve, 300)); assert.equal(child.commands.length, 2);
+    child.result(child.commands[1]);
+    await until(() => child.commands.length === 3, 8000);
+    assert.deepEqual(child.commands.map(command => command.control), [
+      { kind: 'model', provider: kind, modelId: model },
       { kind: 'thinking', level: 'high' },
       { kind: 'source_archive', source: 'codex:parent', instruction: 'Review the patch' },
     ]);

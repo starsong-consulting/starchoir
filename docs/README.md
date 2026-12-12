@@ -1,7 +1,7 @@
 # Starchoir documentation
 
 Starchoir is a self-hosted dashboard for the coding agent sessions on your own
-machines. Pi, Claude Code, Codex, Gemini CLI and Antigravity sessions report to
+machines. Pi, Claude Code, Codex, Gemini CLI, Mistral Vibe and Antigravity sessions report to
 one page, where you answer their questions, steer them, start new ones and hand
 work between them, from a desktop browser or a phone.
 
@@ -21,7 +21,7 @@ The Work overview: sessions waiting for you, follow-ups agents suggested, and sc
 
 - [Enrolling machines](machines.md): machine identities, the Pi extension, content sharing and revocation.
 - [Launching sessions](launching.md): starting, resuming and moving sessions from the dashboard, and the standalone launcher.
-- [Harnesses](harnesses.md): Pi, Claude Code, Codex, Gemini CLI, Antigravity and OpenClaw, how each is found, signed in and controlled.
+- [Harnesses](harnesses.md): Pi, Claude Code, Codex, Gemini CLI, Mistral Vibe, Antigravity and OpenClaw, how each is found, signed in and controlled.
 
 ## Using the dashboard
 

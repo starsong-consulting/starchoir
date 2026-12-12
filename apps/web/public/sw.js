@@ -12,23 +12,45 @@ function notificationTarget(value) {
 function dashboardRoute(value) {
   try {
     const url = new URL(value);
-    if (url.origin !== self.location.origin || url.href.length > 2048 || !/^\/(?:s\/[^/]+|m\/[^/]+(?:\/[^/]+)?)?$/.test(url.pathname)) return;
+    if (url.origin !== self.location.origin || url.searchParams.has('preview-layout') || url.href.length > 2048 || !/^\/(?:s\/[^/]+|m\/[^/]+(?:\/[^/]+)?)?$/.test(url.pathname)) return;
     const parts = url.pathname.split('/');
     const session = parts[1] === 's' ? parts[2] : parts[1] === 'm' ? parts[3] : undefined;
     return { path: url.pathname, session: session ? decodeURIComponent(session) : undefined };
   } catch { /* Not a dashboard route. */ }
 }
-function openInline(client, path) {
+function askDashboard(client, path, type = 'starchoir-open-inline-session') {
   if (typeof client.postMessage !== 'function') return false;
   return new Promise(resolve => {
     const { port1, port2 } = new MessageChannel();
     const finish = opened => { clearTimeout(timeout); port1.close(); resolve(opened); };
     const timeout = setTimeout(() => finish(false), 500);
     port1.onmessage = event => finish(event.data === true);
-    try { client.postMessage({ type: 'starchoir-open-inline-session', path }, [port2]); }
+    try { client.postMessage({ type, path }, [port2]); }
     catch { port2.close(); finish(false); }
   });
 }
+async function dashboards() {
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }).catch(() => []);
+  return windows.filter(client => dashboardRoute(client.url)).sort((a, b) => Number(!!b.focused) - Number(!!a.focused) || Number(b.visibilityState === 'visible') - Number(a.visibilityState === 'visible'));
+}
+// URL matching misses splits and background tabs. Only the chosen window may change its selection.
+async function existingPane(candidates, path) {
+  const matches = await Promise.all(candidates.map(client => askDashboard(client, path, 'starchoir-has-pane')));
+  for (const [i, client] of candidates.entries()) {
+    if (!matches[i] || !await askDashboard(client, path, 'starchoir-select-pane')) continue;
+    try { await client.focus(); return 'focused'; } catch { return 'selected'; }
+  }
+  return 'absent';
+}
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'starchoir-find-pane' || !event.ports[0] || !dashboardRoute(event.source?.url)) return;
+  const target = notificationTarget(event.data.path);
+  if (!dashboardRoute(target.href)?.session) return;
+  event.waitUntil((async () => {
+    const others = (await dashboards()).filter(client => client.id !== event.source.id);
+    event.ports[0].postMessage(await existingPane(others, target.pathname));
+  })());
+});
 self.addEventListener('push', event => {
   let payload = {};
   try { payload = event.data?.json() || {}; } catch { /* generic alert */ }
@@ -39,14 +61,14 @@ self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
     const target = notificationTarget(event.notification.data?.url);
-    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }).catch(() => []);
     const route = dashboardRoute(target.href);
-    const candidates = windows.filter(client => dashboardRoute(client.url)).sort((a, b) => Number(!!b.focused) - Number(!!a.focused) || Number(b.visibilityState === 'visible') - Number(a.visibilityState === 'visible'));
+    const candidates = await dashboards();
+    if (route?.session && await existingPane(candidates, target.pathname) !== 'absent') return;
     const matching = candidates.filter(client => { const other = dashboardRoute(client.url); return route?.session ? other.session === route.session : other.path === target.pathname; });
     for (const client of matching.length ? matching : candidates.slice(0, 1)) {
       let focused = false;
       try { await client.focus(); focused = true; } catch { /* Navigation can still succeed if initial focus is denied. */ }
-      if (focused && route?.session && await openInline(client, target.pathname)) return;
+      if (focused && route?.session && await askDashboard(client, target.pathname)) return;
       try {
         const navigated = await client.navigate(target.href);
         if (navigated) {

@@ -51,6 +51,7 @@ It offers each harness whose CLI it finds:
 | Claude Code | `claude` | `STARCHOIR_CLAUDE_BIN` |
 | Codex | `codex` | `STARCHOIR_CODEX_BIN` |
 | Gemini CLI | `gemini` | `STARCHOIR_GEMINI_BIN` |
+| Mistral Vibe | `vibe-acp` | `STARCHOIR_VIBE_BIN` |
 | Antigravity | `agy` | `STARCHOIR_AGY_BIN` |
 | Pi | `pi` | `STARCHOIR_PI_EXECUTABLE` |
 
@@ -96,7 +97,8 @@ that machine before starting another session.
 An ended or offline conversation offers **Resume now** above its composer when
 its machine can launch. Starchoir starts the same harness with the same
 conversation in its original directory: Pi with `--session`, Claude Code with
-`--resume`, and the native resume of Codex, Gemini CLI and Antigravity.
+`--resume`, and the native resume of Codex, Gemini CLI, Mistral Vibe and Antigravity.
+Vibe can resume a conversation once it has saved the first turn.
 Check that the original process has exited first; offline can also mean the
 network dropped. When the machine cannot launch, **More info** shows the
 command to resume it by hand.

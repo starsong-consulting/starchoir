@@ -2,13 +2,50 @@ import { execFile, spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { stripVTControlCharacters } from 'node:util';
 import { loginBinary } from './login-discovery.ts';
+import { rpc } from '../../harness-host/rpc.ts';
 import { clearGeminiCredential, geminiCredentialInput, writeGeminiCredential, type GeminiCredential } from './gemini-credentials.ts';
 import type { Interaction } from './pi-login.ts';
 
 export class NativePromptError extends Error {
   constructor(readonly issue:'method'|'device'|'google') { super(); }
 }
-export const nativeNames = ['claude','codex','agy','gemini'] as const;
+export const nativeNames = ['claude','codex','agy','gemini','vibe'] as const;
+
+// Only the sign-in link and optional user code leave the host. Vibe owns the
+// attempt, exchanges the credentials and saves them in its own store.
+const delegated = 'browser-auth-delegated';
+function vibeAuthPipe(bin: string) {
+  // The dashboard browser can be on another machine even when the host has a display.
+  return rpc(bin, [], homedir(), () => {}, () => {}, { VIBE_CLI_OIDC_FLOW: 'device' });
+}
+const vibeInit = { protocolVersion: 1, clientCapabilities: { _meta: { [delegated]: true } } };
+export async function nativeVibeStatus(): Promise<'unknown' | 'signed-in' | 'signed-out'> {
+  const bin = loginBinary('vibe');
+  if (!bin) return 'unknown';
+  const pipe = vibeAuthPipe(bin), signal = AbortSignal.timeout(8000);
+  try {
+    await pipe.call('initialize', vibeInit, signal);
+    const { authenticated } = await pipe.call('_auth/status', {}, signal);
+    return typeof authenticated === 'boolean' ? authenticated ? 'signed-in' : 'signed-out' : 'unknown';
+  } catch { return 'unknown'; }
+  finally { pipe.close(); }
+}
+async function vibeLogin(bin: string, i: Interaction) {
+  const pipe = vibeAuthPipe(bin);
+  try {
+    const init = await pipe.call('initialize', vibeInit, i.signal);
+    if (!init.authMethods?.some((m: { id: string }) => m.id === delegated)) throw new NativePromptError('method');
+    const start = await pipe.call('authenticate', { methodId: delegated, _meta: { action: 'start', signInTarget: 'mistral' } }, i.signal);
+    const attempt = start._meta?.[delegated];
+    if (typeof attempt?.attemptId !== 'string' || !attempt.attemptId || typeof attempt.signInUrl !== 'string') throw Error();
+    if (attempt.userCode) i.notify({ type: 'device_code', verificationUri: attempt.verificationUri ?? attempt.signInUrl, userCode: attempt.userCode });
+    else i.notify({ type: 'auth_url', url: attempt.signInUrl });
+    const done = await pipe.call('authenticate', { methodId: delegated, _meta: { action: 'complete', attemptId: attempt.attemptId } }, i.signal);
+    const result = done._meta?.[delegated];
+    if (result?.status !== 'completed' || result.attemptId !== attempt.attemptId) throw Error();
+  } finally { pipe.close(); }
+}
+
 export function nativeCodexStatus():Promise<'unknown'|'signed-in'|'signed-out'> {
   const bin = loginBinary('codex');
   if (!bin) return Promise.resolve('unknown');
@@ -41,6 +78,7 @@ export async function nativeLogin(provider:string, i:Interaction, stateDir?:stri
   const bin = kind && loginBinary(kind);
   if (!bin || !kind || kind === 'claude' || process.platform === 'win32') throw Error();
   i.signal.throwIfAborted();
+  if (kind === 'vibe') return vibeLogin(bin, i);
   const gemini = kind === 'gemini';
   if (gemini) {
     const method = await i.prompt({type:'select',message:'Choose how Gemini CLI authenticates on this host.',options:[{id:'gemini-api-key',label:'Gemini API key'},{id:'vertex-ai',label:'Vertex AI'},{id:'oauth-personal',label:'Google account'}]});

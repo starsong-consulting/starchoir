@@ -23,7 +23,7 @@ function parse(raw: string | null): SavedFollowup[] {
   if (new TextEncoder().encode(raw).length > MAX_BYTES) throw new Error('Saved messages exceed the 1 MiB storage limit');
   const result = z.object({ version: z.union([z.literal(1), z.literal(2)]), rows: z.array(entry).max(MAX_SAVED_MESSAGES) }).strict().safeParse(JSON.parse(raw));
   if (!result.success) throw new Error('Invalid saved messages; export before attempting recovery');
-  if (new Set(result.data.rows.map(row => row.id)).size !== result.data.rows.length || result.data.rows.filter(row => row.pending).length > 20) throw new Error('Invalid saved queue');
+  if (new Set(result.data.rows.map(row => row.id)).size !== result.data.rows.length) throw new Error('Invalid saved queue');
   return result.data.rows;
 }
 const equal = (a: SavedFollowup | undefined, b: SavedFollowup | undefined) => JSON.stringify(a) === JSON.stringify(b);
@@ -74,7 +74,6 @@ export class FollowupStore {
     const rows = this.expected !== undefined && current !== this.expected ? mergeMessages(this.rows, proposed, parse(current)) : proposed;
     const serialized = JSON.stringify({ version: 2, rows });
     if (rows.length > MAX_SAVED_MESSAGES) throw new Error('Saved message count limit reached. Export copies before explicitly forgetting any');
-    if (rows.filter(row => row.pending).length > 20) throw new Error('Twenty queued messages are already saved across your tabs');
     if (new TextEncoder().encode(serialized).length > MAX_BYTES) throw new Error('Saved messages reached the 1 MiB limit. Export copies before explicitly forgetting any');
     if (rows.length) {
       if (current !== this.expected || serialized !== this.plain) this.expected = this.write(current, serialized);
@@ -139,5 +138,5 @@ export function messageStorageError(error: unknown) {
   if (fullQuota(error)) return 'Browser storage is full. In Settings > Recovery > Saved inputs, export before removing any copies.';
   if (name === 'SecurityError') return 'This browser has blocked storage. Export your input before changing browser settings.';
   const message = error instanceof Error ? error.message : '';
-  return /^(The same message|Saved message count|Twenty queued messages|Saved messages reached|Invalid saved|Saved messages exceed)/.test(message) ? message : 'Browser storage could not be written. Export or copy your input before attempting recovery.';
+  return /^(The same message|Saved message count|Saved messages reached|Invalid saved|Saved messages exceed)/.test(message) ? message : 'Browser storage could not be written. Export or copy your input before attempting recovery.';
 }

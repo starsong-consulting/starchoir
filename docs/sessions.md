@@ -47,7 +47,7 @@ marks the session in the list:
 
 - Questions and forms from agents, with options, free text and notes.
 - Terminal confirmations and short selections from Pi.
-- Tool approvals from Claude Code, Codex, Gemini CLI and Antigravity, with
+- Tool approvals from Claude Code, Codex, Gemini CLI, Mistral Vibe and Antigravity, with
   **Deny** and **Allow once**, and **Always allow** where the harness offers it.
   **Inspect complete request** shows the full input of a long request.
 

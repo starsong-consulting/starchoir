@@ -5,7 +5,7 @@ import type { SubagentMeta } from '../../../packages/protocol/src/subagents.ts';
 import { ActionIcon } from './ActionIcon.tsx';
 import { AgyQuestion } from './AgyQuestion.tsx';
 import { Questionnaire } from './App.tsx';
-import { dismissToast, tabPanelProps, toast } from './CommandControls.tsx';
+import { dismissToast, tabPanelId, toast } from './CommandControls.tsx';
 import { composerPayload, oversize, unpackComposer } from './composer-content.ts';
 import { ComposerInput, insertFileReference, uploadUnavailableReason, type ComposerDraft } from './ComposerInput.tsx';
 import { projectMentions, rawMentionRange, visibleMentionCaret } from './session-mentions.ts';
@@ -54,7 +54,7 @@ export type ThreadRequest = (path: string, body?: unknown, signal?: AbortSignal)
 export function threadHasDraft(drafts: DraftStore | undefined, row: ConversationRef) {
   try { const saved = drafts?.read({ machine: row.machine, localId: row.localId }, 'composer')?.value; return saved?.kind === 'composer' && !!saved.text.trim(); } catch { return false; }
 }
-/** A predicate for the strip's draft badge that follows draft changes in this tab and others. */
+/** A predicate for the thread menu's draft badge that follows draft changes in this tab and others. */
 export function useThreadDrafts(drafts: DraftStore | undefined) {
   const [, changed] = React.useReducer((count: number) => count + 1, 0);
   React.useEffect(() => {
@@ -77,7 +77,7 @@ export interface ThreadOutbox {
   dashboard: boolean;
   multipart: boolean;
   /** Puts a message in line for the thread and returns why it could not, or ''. */
-  queue: (id: string, text: string, mode: DeliveryModeValue, uploads: UploadAttachment[], handoff: (ids: string[]) => Map<string, { file: File; digest?: string }> | undefined) => string;
+  queue: (id: string, text: string, mode: DeliveryModeValue, uploads: UploadAttachment[], handoff: (ids: string[]) => ReturnType<FileUploadHandle['handoff']> | undefined) => string;
   /** Interrupts the running turn and sends `text` as its correction. */
   redirect: (id: string, text: string) => boolean;
   /** Takes a queued message out of line; a non-empty `draft` goes to Recovery first. */
@@ -285,15 +285,13 @@ function ThreadComposer({ session, title, sessionTab, available, stale, drafts, 
 
 export interface ThreadPaneProps {
   previous?: PreviousConversation;
-  /** Shared with the strip, so the lane is the tab panel of `tabId(id, session.id)`. */
+  /** Workspace view ID, used to focus the lane's composer. */
   id: string;
   session: ThreadPaneSession;
   title?: string;
   sessionTab?: boolean;
   /** Touch handlers of the main lane, so the same swipe opens the sidebar here. */
   swipe?: React.HTMLAttributes<HTMLElement>;
-  /** The `ThreadStrip` with `placement="lane"`, rendered above the composer. */
-  strip?: React.ReactNode;
   /** The `SessionPaneHeader` at the top of the lane. */
   header?: React.ReactNode;
   /** The toolbar under the header, around the conversation filters: provider usage for the thread's rows before them, session tools after. */
@@ -328,7 +326,7 @@ export function ThreadStartupWarning({ model, dismiss }: { model?: string; /** A
   return model ? <p className="warning" role="alert">Could not set the requested model ({model}). The startup brief or handoff was not sent.{dismiss && <> <button type="button" className="warning-dismiss" onClick={dismiss}>Dismiss</button></>}</p> : null;
 }
 
-export function ThreadPane({ id, session, previous, title = threadTitle(session), sessionTab = false, strip, header, usage, tools, input: inputRef, newThreadRef, contentCache, historyCache, drafts, request, loadContent = fetchContent, stale = false, inventoryAt, clockOffset = 0, focused, visible = true, onActivate, onResume, machineName, outbox, swipe, toolbar, pendingBar }: ThreadPaneProps) {
+export function ThreadPane({ id, session, previous, title = threadTitle(session), sessionTab = false, header, usage, tools, input: inputRef, newThreadRef, contentCache, historyCache, drafts, request, loadContent = fetchContent, stale = false, inventoryAt, clockOffset = 0, focused, visible = true, onActivate, onResume, machineName, outbox, swipe, toolbar, pendingBar }: ThreadPaneProps) {
   const uid = React.useId();
   const [startupDismissed, setStartupDismissed] = React.useState(false);
   const paneVisible = React.useContext(WorkspaceViewVisible);
@@ -399,7 +397,7 @@ export function ThreadPane({ id, session, previous, title = threadTitle(session)
   const question = session.question;
   const answer = (response: unknown) => request('question-answer', { session: session.id, response });
 
-  return <SessionHarness.Provider value={harness}><section className={`workspace lane thread-lane has-session${expanded ? ' composer-expanded' : ''}`} {...tabPanelProps(id, session.id)} data-focused={focused || undefined} {...swipe}
+  return <SessionHarness.Provider value={harness}><section className={`workspace lane thread-lane has-session${expanded ? ' composer-expanded' : ''}`} id={tabPanelId(id, session.id)} aria-label={`${sessionTab ? 'Session' : 'Thread'} pane: ${title}`} tabIndex={-1} data-focused={focused || undefined} {...swipe}
     onFocusCapture={onActivate} onPointerDownCapture={onActivate} onKeyDown={event => {
       if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.altKey || !event.shiftKey || event.key !== 'Enter' || !input.current) return;
       event.preventDefault(); input.current.focus({ preventScroll: true });
@@ -431,7 +429,6 @@ export function ThreadPane({ id, session, previous, title = threadTitle(session)
     </FileContext.Provider>
     <MessageQueue local={outbox.local} submitted={queue} edit={outbox.edit} recall={id => composer.current?.recall(id)} resend={outbox.resend} remove={outbox.remove} />
     </div></div>
-    {strip}
     <ThreadComposer key={key} session={session} title={title} sessionTab={sessionTab} available={available} stale={stale} drafts={drafts} request={request} outbox={outbox} rows={replyRows} settingsPending={!!pendingBar} expanded={expanded} setExpanded={setExpanded} input={input} handle={composer} toolbar={toolbar} pendingBar={pendingBar}
       banner={<><ThreadStartupWarning model={startupDismissed ? undefined : session.thread?.startupModelError} dismiss={() => void request('threads', { action: 'dismiss_startup', session: session.id }).then(() => setStartupDismissed(true), () => {})} /><ProviderFailureNotice failure={answeredSince(session.summary.providerIssue, rows) ? undefined : session.summary.providerIssue} confirmed={available} usageBelow={!harness} errorText={recordedFailure(session.summary.providerIssue, rows)} />
         {!session.controllable && <ResumeSession key={session.id} cwd={session.summary.cwd} localId={session.localId} sessionFile={session.summary.sessionFile} machine={machineName} unavailable={session.resumeUnavailable} onResume={onResume} />}</>} />

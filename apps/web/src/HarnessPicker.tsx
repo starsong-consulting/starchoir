@@ -54,6 +54,7 @@ export function HarnessPicker({ source, target, disabled, choose, seamless, sess
       ...alternatives.map(kind => ({ label: label(kind), run: (opener: HTMLButtonElement) => select(kind, opener) })),
     ] }]} />
     {kind && <CommandDialog title={`Switch to ${label(kind)}`} onClose={() => setKind(undefined)} returnFocus={trigger} size="md">
+      {current === 'vibe' && <DialogCopy>Only recent shared messages transfer from Vibe. Its full history stays in the original session.</DialogCopy>}
       <div className="thread-create"><TargetModel machine={source.machine} kind={kind} sessions={sessions} modelLists={modelLists} api={api} pinnedModels={pinnedModels} onPinnedChange={onPinnedChange} model={model} setModel={setModel} disabled={disabled} />
         <label><input type="checkbox" checked={hold} onChange={event => setHold(event.target.checked)} /> Wait for my first message before sending context</label>
         <DialogActions><CommandButton onClick={() => setKind(undefined)}>Cancel</CommandButton>
@@ -156,9 +157,10 @@ export function HandoffReview<T extends Session>({ intent, sessions, commands, a
     try { const r = await request('command-receipts', { commands: [receipt] }); setResult(r.commands.find((c: Receipt) => c.session === receipt.session && c.id === receipt.id)?.status ?? 'unknown'); }
     catch { setResult('uncertain'); }
   }
-  const from = label(nativeIdentity(source.localId)?.harness ?? 'pi');
+  const sourceKind = nativeIdentity(source.localId)?.harness ?? 'pi';
+  const from = label(sourceKind);
   return <CommandDialog title={`Continue in ${label(kind)}`} onClose={dismiss} returnFocus={returnFocus} size="sm">
-    <DialogCopy>{`Starchoir starts ${label(kind)} in the same folder and hands it this ${from} conversation's history to read, with the same title, label and project. The ${from} session keeps running.`}</DialogCopy>
+    <DialogCopy>{`Starchoir starts ${label(kind)} in the same folder and hands it this ${from} conversation's ${sourceKind === 'vibe' ? 'recent shared messages' : 'history'} to read, with the same title, label and project. The ${from} session keeps running.`}</DialogCopy>
     <div className="thread-create"><TargetModel machine={source.machine} kind={kind} sessions={sessions} {...options} api={request} model={model} setModel={setModel} disabled={started || disabled} /></div>
     <label>First instruction (optional)<CommandTextarea data-initial-focus rows={2} maxLength={2000} value={text} readOnly={started} placeholder={`Without one, ${label(kind)} reads the history and waits.`} onChange={e => setText(e.target.value)} /></label>
     {message && <p role="status" className="handoff-status">{message}</p>}

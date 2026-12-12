@@ -1,7 +1,6 @@
-import { randomUUID } from 'node:crypto';
 import { geminiAuth, readGeminiCredential } from '../protocol/src/gemini-credentials.ts';
 import type { ProviderFailure } from '../protocol/src/usage.ts';
-import { AcpAuthError, agy, type AcpFlavor } from './agy.ts';
+import { AcpAuthError, agy, unauthenticatedAcp, type AcpFlavor } from './agy.ts';
 import type { Events } from './codex.ts';
 
 export function geminiIssue(detail: string): ProviderFailure['kind'] | undefined {
@@ -31,14 +30,6 @@ export async function gemini(executable: string, cwd: string, events: Events, re
   try { return await agy(executable, cwd, events, resume, false, geminiFlavor()); }
   catch (error) {
     if (!(error instanceof AcpAuthError)) throw error;
-    // Keep the conversation visible with Google's reason instead of a launch that never connects.
-    events.telemetry({ providerIssue: { provider: 'gemini', model: 'unknown', kind: 'authentication', at: Date.now() } });
-    events.notice?.(`Gemini CLI could not authenticate on this host: ${error.detail || 'no details'} Store a Gemini API key or Vertex AI credentials with Provider login for Gemini CLI, then ${resume ? 'resume this conversation' : 'start a new session'}.`);
-    let closed = false;
-    return { id: resume ?? randomUUID(), resumable: !!resume, exited: Promise.resolve(), activeTurnId: undefined as string | undefined,
-      close() { if (!closed) { closed = true; events.lost(); } },
-      async prompt() { events.notice?.('Not sent: Gemini CLI has no usable credentials in this process.'); events.settled(true); },
-      abort: async () => false,
-    };
+    return unauthenticatedAcp(events, 'gemini', 'Gemini CLI', `Gemini CLI could not authenticate on this host: ${error.detail || 'no details'} Store a Gemini API key or Vertex AI credentials with Provider login for Gemini CLI, then ${resume ? 'resume this conversation' : 'start a new session'}.`, resume);
   }
 }

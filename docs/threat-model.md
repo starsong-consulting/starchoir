@@ -3,7 +3,7 @@
 ## Trust boundary
 
 Starchoir is a single-user control plane for coding agent sessions (Pi TUIs, and
-Claude Code, Codex, Gemini CLI and Antigravity sessions run by the native host),
+Claude Code, Codex, Gemini CLI, Mistral Vibe and Antigravity sessions run by the native host),
 reached over a Tailnet or another authenticated HTTPS proxy. Administrative
 control can cause the agents' normal tools to act with the agent user's
 filesystem/network permissions. Tailnet membership alone is not application authorization, and an

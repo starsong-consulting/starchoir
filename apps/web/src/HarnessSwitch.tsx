@@ -117,12 +117,14 @@ export function SwitchProgress({ handoff: s, request }: { handoff: HarnessSwitch
   }, [request, s.id]);
   React.useEffect(() => { if (s.pending) void load(); else setItems([]); }, [load, s.phase, s.pending]);
   const step = STEP_OF[s.phase] ?? 0, held = s.phase === 'held', stopped = s.phase === 'stopped';
-  const detail = s.phase === 'draining' && !s.pending ? 'Checking that the old session is done.' : s.reason || (held ? 'Waiting for the old session to finish its current work.' : '');
+  const expiredModel = held && !s.switched && s.reason === 'Model: rejected_expired';
+  const detail = expiredModel ? 'The model change expired. Retry it on the same session without starting another one.' : s.phase === 'draining' && !s.pending ? 'Checking that the old session is done.' : s.reason || (held ? 'Waiting for the old session to finish its current work.' : '');
   const destination = switchTarget(s);
   const ready = s.phase === 'complete' && !!s.hold;
   const waiting = ready || s.phase === 'waiting' && !!s.hold && !s.pending;
   return <section className="switch-progress" aria-label="Harness switch" data-phase={s.phase} data-waiting={waiting || undefined}>
     <header><ActionIcon name="harness" /><strong>{stopped ? 'Switch stopped' : ready ? `${destination} is ready` : `Switching from ${harnessOf(s.source)} to ${destination}`}{!stopped && s.model && <small>{s.model}</small>}</strong>
+      {expiredModel && <button type="button" className="switch-finish" disabled={changing} onClick={() => void load('switch-retry-model')}>Retry model change</button>}
       {ready && <button className="switch-finish" disabled={changing} onClick={() => void load('switch-finish')} type="button">Send history now</button>}
       {!ready && !stopped && (confirmStop
         ? <span className="switch-confirm" role="group" aria-label="Confirm"><small>Stop? Commands already sent can't be taken back.</small><button type="button" onClick={() => { setConfirmStop(false); void load('switch-stop'); }}>Stop switch</button><button type="button" onClick={() => setConfirmStop(false)}>Cancel</button></span>

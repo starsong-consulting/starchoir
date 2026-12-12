@@ -2,7 +2,7 @@
 
 The Starchoir agent connects Pi sessions to a [Starchoir](https://github.com/starsong-consulting/starchoir)
 coordinator, and ships the native host that launches and bridges Claude Code,
-Codex, Gemini CLI and Antigravity sessions on this machine.
+Codex, Gemini CLI, Mistral Vibe and Antigravity sessions on this machine.
 
 ## Installation
 
@@ -181,7 +181,7 @@ The same RPC session publishes its transcript, activity, model and thinking stat
 ## Standalone launcher
 
 A machine without Pi, or without a running Pi TUI, can still host sessions the
-dashboard starts: Claude Code, Codex, Gemini CLI and Antigravity through the native
+dashboard starts: Claude Code, Codex, Gemini CLI, Mistral Vibe and Antigravity through the native
 host, and Pi itself when it is installed. It offers each harness CLI it finds on
 its `PATH`, next to its Node.js or in `~/.local/bin` (`STARCHOIR_CLAUDE_BIN` and
 the other `*_BIN` variables override the lookup). Enroll as above, install tmux,

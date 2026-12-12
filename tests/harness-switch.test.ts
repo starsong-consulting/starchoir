@@ -227,6 +227,29 @@ test('a thread switched to another harness keeps its place under the parent', as
   } finally {await f.close();}
 });
 
+test('an expired model choice retries on the existing destination and keeps the first-message hold', async () => {
+  const f = await fixture(); const { body, broker, source } = f;
+  try {
+    assert.equal((await f.post('/api/launch', { ...body, hold: true, model: 'vendor/new' })).status, 202);
+    await until(() => broker.commands.length === 1); broker.result(broker.commands[0]);
+    const dest = f.connect('fresh', body.id, { sourceArchive: true });
+    const retry = () => f.post('/api/switch-retry-model', { id: body.id });
+    await until(() => dest.commands.length === 1);
+    assert.equal((await retry()).status, 409);
+    dest.result(dest.commands[0], 'rejected_expired');
+    await until(() => f.state().phase === 'held');
+    assert.equal(source.commands.length, 0);
+    assert.equal((await retry()).status, 200); assert.equal((await retry()).status, 409);
+    await until(() => dest.commands.length === 2);
+    assert.notEqual(dest.commands[1].id, dest.commands[0].id);
+    assert.deepEqual(dest.commands[1].control, dest.commands[0].control);
+    dest.result(dest.commands[1]); await until(() => source.commands.length === 1);
+    source.result(source.commands[0]); source.close(); await until(() => f.state().phase === 'complete');
+    assert.equal(f.state().hold, 1); assert.equal(broker.commands.length, 1);
+    assert.deepEqual(dest.commands.map(c => c.control.kind), ['model', 'model']);
+  } finally { await f.close(); }
+});
+
 test('Send history now releases deferred context only once after the switch completes', async () => {
   const f = await fixture();
   try {

@@ -11,6 +11,56 @@ import { AgentClient } from '../packages/pi-extension/src/client.ts';
 import { harness, temp, until } from '../packages/test-fixtures/fakes.ts';
 import type { LoginOperation, LoginResult } from '../packages/protocol/src/provider-login-schema.ts';
 
+test('Mistral Vibe dashboard login delegates to the selected host, keeps attempt metadata private and checks completion', async () => {
+  const dir = temp(), bin = join(dir, 'vibe-acp'), prior = process.env.STARCHOIR_VIBE_BIN;
+  const provider = 'native:vibe', url = 'https://auth.mistral.ai/activate';
+  writeFileSync(bin, `#!${process.execPath}
+const fs = require('node:fs'), path = require('node:path');
+const method = 'browser-auth-delegated', file = name => path.join(__dirname, name);
+require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+  const {id,method:op,params:p} = JSON.parse(line);
+  const send = result => console.log(JSON.stringify({jsonrpc:'2.0',id,result}));
+  const auth = meta => send({_meta:{[method]:{attemptId:'host-private',...meta}}});
+  if (op === 'initialize' && p.clientCapabilities._meta[method] && process.env.VIBE_CLI_OIDC_FLOW === 'device') return send({protocolVersion:1,authMethods:[{id:method}]});
+  if (op === '_auth/status') return send({authenticated:fs.existsSync(file('approved'))});
+  if (op !== 'authenticate' || p.methodId !== method) process.exit(1);
+  if (p._meta.action === 'start') return auth({signInUrl:fs.existsSync(file('invalid')) ? 'https://auth.mistral.ai.invalid/fake' : '${url}',userCode:'TEST-ONLY'});
+  if (p._meta.action !== 'complete' || p._meta.attemptId !== 'host-private') process.exit(1);
+  const timer = setInterval(() => { if (fs.existsSync(file('approved'))) {clearInterval(timer);auth({status:'completed',extra:'host-private'});} }, 10);
+});`, {mode:0o700});
+  process.env.STARCHOIR_VIBE_BIN = bin;
+  const h = await harness(500, {launchSessions:true, localLaunchSessions:false}), config = await h.enroll('Vibe host');
+  const login = new ProviderLogin({providers:async()=>[], status:async()=>'unknown', login:async()=>assert.fail()});
+  const client = new AgentClient({config,runtime:randomUUID(),providerLogin:login,resumeSessions:true,peers:true,harnesses:['vibe'],summary:()=>({localId:'launcher',cwd:dir,state:'idle',pending:false}),execute:()=>'invoked',status:()=>{}});
+  let launcher: string | undefined;
+  const call = async (operation:LoginOperation) => {
+    const response = await h.request('/api/provider-login',{machine:config.machine,launcher,operation});
+    const raw = await response.text(); assert.doesNotMatch(raw,/host-private/);
+    const data = JSON.parse(raw); launcher ??= data.launcher; return data.result;
+  };
+  try {
+    await h.login(); client.start(); await until(()=>client.isConnected);
+    assert.ok((await call({action:'inventory'})).providers.includes(provider));
+    const status = () => call({action:'status',provider});
+    assert.equal((await status()).state,'signed-out');
+    const start = () => call({action:'start',provider});
+    const {job} = await start();
+    await until(async()=>(await status()).url === url);
+    assert.deepEqual(await status(),{state:'pending',url,job,code:'TEST-ONLY'});
+    assert.equal((await call({action:'cancel',provider,job})).state,'idle');
+    await start(); await until(async()=>(await status()).code === 'TEST-ONLY');
+    writeFileSync(join(dir,'approved'),'');
+    await until(async()=>(await status()).state === 'complete');
+    assert.equal((await status()).state,'signed-in');
+    writeFileSync(join(dir,'invalid'),''); await start();
+    await until(async()=>(await status()).issue === 'link');
+    assert.equal(h.app.inventory().commands.length,0);
+  } finally {
+    client.stop(); login.close(); await h.close(); rmSync(dir,{recursive:true,force:true});
+    if (prior === undefined) delete process.env.STARCHOIR_VIBE_BIN; else process.env.STARCHOIR_VIBE_BIN = prior;
+  }
+});
+
 test('selected enrolled launcher runs Pi choices and masked callback, never sends credentials or creates a command',async()=>{
   const h=await harness(500,{launchSessions:true,localLaunchSessions:false}), config=await h.enroll('remote');
   const provider='pi:openai-codex', url='https://auth.openai.com/codex/device'; let starts=0;

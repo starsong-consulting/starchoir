@@ -52,12 +52,12 @@ async function mount(url: string, { pins, extra = [], desktop = false, phone = f
   return { ui, dom, requests, reload, ...library, restore: async () => { library.cleanup(); await new Promise(resolve => setTimeout(resolve, 50)); Object.assign(globalThis, original); dom.window.close(); } };
 }
 
-/** The thread pills sit in the lane after the transcript, directly above the composer. */
-function assertStripAboveComposer(lane: Element) {
-  const strip = lane.querySelector(':scope > .thread-strip');
-  assert.ok(strip, 'the strip is a child of the lane');
-  assert.ok(strip.previousElementSibling?.matches('.session-scroll'), 'the transcript comes before the strip');
-  assert.ok(strip.nextElementSibling?.matches('.composer-area'), 'the composer follows the strip');
+function threadTrigger(lane: Element) {
+  assert.equal(lane.querySelector('.thread-strip, [role=tablist][aria-label=Threads]'), null);
+  const trigger = lane.querySelector<HTMLButtonElement>('.composer-toolbar button[aria-label=Threads]');
+  assert.ok(trigger, 'the thread picker shares the composer toolbar');
+  assert.ok(trigger.nextElementSibling?.matches('.composer-status'));
+  return trigger;
 }
 
 test('a family thread opens as a tab and can split beside the main session on request', async () => {
@@ -65,7 +65,7 @@ test('a family thread opens as a tab and can split beside the main session on re
   try {
     const input = await waitFor(() => ui.getByLabelText('Message thread Flaky test')) as HTMLTextAreaElement;
     const lane = input.closest('.thread-lane')!; const main = dom.window.document.getElementById('workspace')!;
-    assert.equal(lane.getAttribute('role'), 'tabpanel'); assert.equal(main.contains(lane), false);
+    assert.equal(lane.getAttribute('aria-label'), 'Thread pane: Flaky test'); assert.equal(main.contains(lane), false);
     assert.equal(main.getAttribute('aria-label'), 'Main session: Upload pipeline');
     const threadPane = lane.closest('.workspace-view')!, mainPane = main.closest('.workspace-view')!;
     assert.equal(threadPane.parentElement === mainPane.parentElement, true);
@@ -80,13 +80,7 @@ test('a family thread opens as a tab and can split beside the main session on re
     assert.equal((threadPane as HTMLElement).style.top, (mainPane as HTMLElement).style.top);
     await waitFor(() => { assert.match(lane.querySelector('.session-scroll')!.textContent ?? '', /Transcript of child/); assert.match(main.querySelector('.session-scroll')!.textContent ?? '', /Transcript of root/); });
     assert.notEqual(lane.querySelector('.session-scroll'), main.querySelector('.session-scroll'));
-    const tabs = lane.querySelector('[role=tablist]')!;
-    assert.equal(tabs.getAttribute('aria-label'), 'Threads');
-    assert.equal(tabs.querySelector('[role=tab]')?.id, 'thread-root-tab');
-    assertStripAboveComposer(lane);
-    assertStripAboveComposer(main);
-    assert.equal(main.querySelector('.thread-strip [role=tab][aria-selected=true]')?.id, 'thread-dock-root-tab');
-    // The lane has a title bar at the top like the main session, then its toolbar; only the tabs sit above the composer.
+    threadTrigger(lane); threadTrigger(main);
     const header = threadPane.querySelector('header.pane-heading')!;
     assert.ok(mainPane.querySelector('header.pane-heading .pane-heading-identity')); assert.equal(header.getAttribute('aria-label'), 'Thread: Flaky test');
     const tools = threadPane.querySelector<HTMLElement>('.workspace-pane-tools')!;
@@ -107,7 +101,6 @@ test('a family thread opens as a tab and can split beside the main session on re
     fireEvent.click(within(details).getByRole('button', { name: 'Close session details' }));
     assert.ok(lane.firstElementChild?.matches('.conversation-dock'));
     assert.equal(tools.lastElementChild?.getAttribute('aria-label'), 'Close tab: Flaky test');
-    assert.deepEqual([...tabs.querySelectorAll('[role=tab][aria-selected=true]')].map(tab => tab.id), ['thread-child-tab']);
     // Family grouping stays in the sidebar, with each thread linked independently.
     const group = await waitFor(() => ui.getByRole('group', { name: 'Threads of Upload pipeline' }));
     assert.equal(dom.window.document.querySelector('.session-list button[aria-label^="Threads of"]'), null);
@@ -120,8 +113,8 @@ test('a family thread opens as a tab and can split beside the main session on re
     await waitFor(() => assert.ok(requests.some(request => request.path.endsWith('/control'))));
     const sent = requests.filter(request => request.path.endsWith('/control'));
     assert.deepEqual(sent.map(request => [request.body.session, request.body.control.text]), [['child', 'why does it fail on CI?']]);
-    // Switching tabs replaces the thread in the same lane.
-    fireEvent.click(dom.window.document.getElementById('thread-second-tab')!);
+    fireEvent.click(threadTrigger(lane));
+    fireEvent.click(within(ui.getByRole('dialog')).getByRole('button', { name: /Retry logic/ }));
     await waitFor(() => assert.equal(dom.window.location.search, '?thread=second'));
     await waitFor(() => ui.getByLabelText('Message thread Retry logic'));
     await waitFor(() => assert.equal(splitMark('right'), '/s/second'));
@@ -615,7 +608,7 @@ test('a thread can split beside an unrelated session without opening its parent'
   } finally { await restore(); }
 });
 
-test('sidebar sessions and family tabs can be dropped into the center or edge of a pane', async () => {
+test('sidebar sessions and the active thread can be dropped into the center or edge of a pane', async () => {
   const { dom, ui, fireEvent, createEvent, restore } = await mount('https://coordinator.example/s/root', { desktop: true });
   try {
     await ui.findByText('Transcript of root');
@@ -638,18 +631,20 @@ test('sidebar sessions and family tabs can be dropped into the center or edge of
     await ui.findByText('Transcript of other');
     assert.equal(main.hidden, true);
     fireEvent.click(ui.getByRole('tab', { name: 'Upload pipeline' }));
-    drop(ui.getByRole('tab', { name: 'Flaky test' }), 390, 'right');
+    drop(dom.window.document.querySelector('.session-list a[href="/s/child"]')!, 390, 'right');
     await ui.findByText('Transcript of child');
     assert.equal(main.hidden, false);
     assert.ok(ui.getByRole('separator', { name: 'Resize side-by-side panes' }));
     const childPane = ui.getByText('Transcript of child').closest<HTMLElement>('.workspace-view')!;
     function checkFamily() {
-      const strip = childPane.querySelector('[role=tablist][aria-label=Threads]')!;
-      assert.deepEqual([...strip.querySelectorAll('.thread-tab-title')].map(tab => tab.textContent), ['Upload pipeline', 'Flaky test', 'Retry logic']);
-      assert.equal(strip.querySelector('[aria-selected=true]')?.textContent, 'Flaky test');
+      fireEvent.click(threadTrigger(childPane));
+      const picker = ui.getByRole('dialog');
+      assert.deepEqual([...picker.querySelectorAll('.thread-sheet-title')].map(row => row.textContent), ['Upload pipeline', 'Flaky test', 'Retry logic']);
+      assert.equal(picker.querySelector('[aria-current] .thread-sheet-title')?.textContent, 'Flaky test');
+      fireEvent.keyDown(picker, { key: 'Escape' });
     }
     checkFamily();
-    drop(childPane.querySelector('.thread-strip [aria-selected=true]')!, 200, 'tab');
+    drop(threadTrigger(childPane), 200, 'tab');
     assert.equal(main.hidden, true);
     assert.equal(childPane.hidden, false);
     assert.equal(childPane.querySelector('.workspace-tabs [aria-selected=true] .workspace-tab-title')?.textContent, 'Flaky test');
@@ -755,68 +750,64 @@ test('changing the main pane preserves a thread already open in a separate split
   } finally { await restore(); }
 });
 
-test('a parent opened as a secondary pane has its thread bar and opens a child beside its own tab', async () => {
+test('a parent opened as a secondary pane has its thread menu and opens a child beside its own tab', async () => {
   const { dom, ui, fireEvent, within, restore } = await mount('https://coordinator.example/s/other');
   try {
     fireEvent.click(await ui.findByRole('button', { name: 'Sidebar actions: Upload pipeline' }));
     fireEvent.click(ui.getByRole('menuitem', { name: 'Split right' }));
     const parent = (await ui.findByText('Transcript of root')).closest<HTMLElement>('.workspace')!;
-    assertStripAboveComposer(parent);
-    const tabs = within(parent).getByRole('tablist', { name: 'Threads' });
-    assert.equal(tabs.querySelector('[role=tab]')?.getAttribute('aria-selected'), 'true');
-    assert.equal(tabs.querySelector('[role=tab]')?.textContent, 'Upload pipeline');
-    fireEvent.click(within(tabs).getByRole('tab', { name: /Flaky test/ }));
+    fireEvent.click(threadTrigger(parent));
+    const picker = within(ui.getByRole('dialog'));
+    assert.ok(picker.getByRole('button', { current: 'page', name: /Upload pipeline/ }));
+    fireEvent.click(picker.getByRole('button', { name: /Flaky test/ }));
     const child = (await ui.findByText('Transcript of child')).closest<HTMLElement>('.workspace-view')!;
     assert.equal(child.getAttribute('data-focused'), 'true');
     assert.ok(within(within(child).getByRole('tablist', { name: 'Pane tabs' })).getByRole('tab', { name: 'Upload pipeline' }));
-    const family = within(child).getByRole('tablist', { name: 'Threads' });
-    assert.match(within(family).getByRole('tab', { selected: true }).textContent!, /Flaky test/);
+    fireEvent.click(threadTrigger(child));
+    assert.ok(within(ui.getByRole('dialog')).getByRole('button', { current: 'page', name: /Flaky test/ }));
+    fireEvent.keyDown(ui.getByRole('dialog'), { key: 'Escape' });
     fireEvent.keyDown(child.querySelector('textarea')!, { key: 'ArrowDown', altKey: true, shiftKey: true });
     const sibling = (await ui.findByText('Transcript of second')).closest<HTMLElement>('.workspace-view')!;
-    const siblingTabs = within(sibling).getByRole('tablist', { name: 'Threads' });
-    assert.match(within(siblingTabs).getByRole('tab', { selected: true }).textContent!, /Retry logic/);
-    fireEvent.click(within(siblingTabs).getByRole('tab', { name: /Flaky test/ }));
+    fireEvent.click(threadTrigger(sibling));
+    const siblings = within(ui.getByRole('dialog'));
+    assert.ok(siblings.getByRole('button', { current: 'page', name: /Retry logic/ }));
+    fireEvent.click(siblings.getByRole('button', { name: /Flaky test/ }));
     assert.equal(child.getAttribute('data-focused'), 'true');
     assert.ok(ui.getByText('Transcript of other'));
     assert.equal(dom.window.location.pathname + dom.window.location.search, '/s/other');
   } finally { await restore(); }
 });
 
-test('a directly opened grandchild and its ancestors share one family strip without opening the whole family', async () => {
+test('a directly opened grandchild and its ancestors share one family menu without opening the whole family', async () => {
   const { dom, ui, within, fireEvent, restore } = await mount('https://coordinator.example/s/nested', {
     extra: [['nested', 'nested-local', 'Nested session']], overrides: { nested: { fields: { thread: { parent: { machine: 'm', localId: 'child-local' }, title: 'Nested check', createdAt: 2 } } } },
   });
   try {
-    async function strip(id: string, title: string) {
+    async function menu(id: string, title: string) {
       const pane = (await ui.findByText(`Transcript of ${id}`)).closest<HTMLElement>('.workspace')!;
-      const tabs = within(pane).getByRole('tablist', { name: 'Threads' });
-      assert.deepEqual([...tabs.querySelectorAll('.thread-tab-title')].map(tab => tab.textContent), ['Upload pipeline', 'Flaky test', 'Retry logic', 'Nested check']);
-      const selected = within(tabs).getByRole('tab', { selected: true });
-      assert.equal(selected.textContent, title);
-      assert.equal(selected.getAttribute('aria-controls'), pane.id);
-      return within(tabs);
+      fireEvent.click(threadTrigger(pane));
+      const picker = ui.getByRole('dialog');
+      assert.deepEqual([...picker.querySelectorAll('.thread-sheet-title')].map(row => row.textContent), ['Upload pipeline', 'Flaky test', 'Nested check', 'Retry logic']);
+      assert.equal(picker.querySelector('[aria-current] .thread-sheet-title')?.textContent, title);
+      return within(picker);
     }
-    const child = await strip('nested', 'Nested check');
+    const child = await menu('nested', 'Nested check');
     assert.equal(ui.queryByText('Transcript of root'), null);
-    fireEvent.click(child.getByRole('tab', { name: /Flaky test/ }));
-    const parent = await strip('child', 'Flaky test');
-    fireEvent.click(parent.getByRole('tab', { name: /Upload pipeline/ }));
-    await strip('root', 'Upload pipeline');
+    fireEvent.click(child.getByRole('button', { name: /Flaky test/ }));
+    const parent = await menu('child', 'Flaky test');
+    fireEvent.click(parent.getByRole('button', { name: /Upload pipeline/ }));
+    await menu('root', 'Upload pipeline');
     assert.equal(dom.window.location.pathname + dom.window.location.search, '/s/nested');
   } finally { await restore(); }
 });
 
-test('a thread parameter outside the family is dropped and the strip sits above the main composer', async () => {
+test('a thread parameter outside the family is dropped and the main composer keeps its menu', async () => {
   const { ui, dom, waitFor, restore } = await mount('https://coordinator.example/s/root?thread=other');
   try {
     await waitFor(() => assert.equal(dom.window.location.search, ''));
     assert.equal(dom.window.location.pathname, '/s/root');
-    const tabs = await waitFor(() => ui.getByRole('tablist', { name: 'Threads' }));
-    assertStripAboveComposer(dom.window.document.getElementById('workspace')!);
+    assert.equal(await ui.findByRole('button', { name: 'Threads' }), threadTrigger(dom.window.document.getElementById('workspace')!));
     assert.equal(dom.window.document.querySelector('.thread-lane'), null);
-    const first = tabs.querySelector('[role=tab]');
-    assert.equal(first?.id, 'thread-dock-root-tab');
-    assert.equal(first?.getAttribute('aria-selected'), 'true');
   } finally { await restore(); }
 });
 
@@ -858,6 +849,17 @@ test('linked handoffs accept a model without a catalog and wait for its receipt 
     await waitFor(() => assert.deepEqual(sent.map(row => row.control), [{ kind: 'model', provider: 'provider', modelId: 'new' }]));
     review.rerender(React.createElement(HandoffReview, { ...props, commands: [{ id: sent[0].id, session: target.id, status: 'invoked' }] }));
     await waitFor(() => assert.deepEqual(sent.map(row => row.control.kind), ['model', 'source_archive']));
+  } finally { await restore(); }
+});
+
+test('an expired model choice can be retried without starting a second session', async () => {
+  const { ui, requests, fireEvent, waitFor, restore } = await mount('https://coordinator.example/s/root', {
+    extra: [['dest', 'new-pi', 'Destination']],
+    harnessSwitches: [{ id: 'expired', logical: 'root', source: 'root', destination: 'dest', switched: 0, phase: 'held', reason: 'Model: rejected_expired', pending: 0, hold: 1, harness: 'pi', model: 'vendor/new' }],
+  });
+  try {
+    fireEvent.click(await ui.findByRole('button', { name: 'Retry model change' }));
+    await waitFor(() => assert.deepEqual(requests.filter(row => row.path.endsWith('/switch-retry-model') || row.path.endsWith('/launch')).map(row => row.body), [{ id: 'expired' }]));
   } finally { await restore(); }
 });
 
@@ -972,7 +974,8 @@ test('threads stay open when a switched main session is replaced by its canonica
     await ui.findByLabelText('Message thread Flaky test');
     fireEvent.click(ui.getByRole('button', { name: 'Close tab: Flaky test' }));
     await waitFor(() => assert.equal(dom.window.location.search, ''));
-    fireEvent.click(ui.getByRole('tab', { name: /Flaky test/ }));
+    fireEvent.click(ui.getByRole('button', { name: 'Threads' }));
+    fireEvent.click(ui.getByRole('dialog').querySelectorAll('button.thread-sheet-row')[1]);
     await waitFor(() => assert.equal(dom.window.location.pathname + dom.window.location.search, '/s/original?thread=child'));
     await ui.findByLabelText('Message thread Flaky test');
   } finally { await restore(); }
@@ -1108,7 +1111,7 @@ test('on a phone, the sidebar replaces the pane header and returning restores th
     assert.equal(workspace.hasAttribute('inert'), false);
     const input = await ui.findByRole('textbox', { name: 'Message thread Flaky test' }) as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: 'Draft stays here' } });
-    assert.ok(within(ui.getByRole('tablist', { name: 'Threads' })).getByRole('tab', { name: /Upload pipeline/ }));
+    assert.ok(ui.getByRole('button', { name: 'Threads' }));
     const pane = workspace.querySelector<HTMLElement>('.workspace-view[data-focused][data-compact]')!;
     assert.equal(pane.querySelector('.nav-session-name')?.textContent, 'Flaky test');
     assert.equal(doc.querySelector('.session-list a[aria-current="page"]')?.getAttribute('href'), '/s/child');
@@ -1127,7 +1130,7 @@ test('on a phone, the sidebar replaces the pane header and returning restores th
     assert.equal(dom.window.getComputedStyle(pane.querySelector('.workspace-tabs')!).order, '2');
     assert.equal(dom.window.getComputedStyle(pane.querySelector('.composer-toolbar')!).flexWrap, 'nowrap');
     assert.equal(doc.querySelector('.sidebar-pane-mark'), null);
-    assertStripAboveComposer(doc.querySelector('.thread-lane')!);
+    threadTrigger(doc.querySelector('.thread-lane')!);
     // The swipe that opens the sidebar works in the thread lane again after the workspace returned.
     const laneAgain = doc.querySelector('.thread-lane .session-scroll') ?? doc.querySelector('.thread-lane')!;
     fireEvent.touchStart(laneAgain, { touches: [{ identifier: 1, clientX: 20, clientY: 300 }] });

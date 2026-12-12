@@ -75,21 +75,12 @@
 
 .work-card {
   display:flex; flex-direction:column; gap:var(--s-2); min-width:0;
-  padding:var(--s-3); border:1px solid var(--line); border-inline-start:3px solid var(--line-strong);
+  padding:var(--s-3); border:1px solid var(--line);
   border-radius:var(--r-2); background:var(--surface-raised);
   transition:border-color .12s ease, background-color .12s ease;
 }
 .work-card:hover { border-color:var(--line-strong); }
-.work-card[data-kind=blocked] { border-inline-start-color:var(--status-waiting); }
-.work-card[data-kind=review] { border-inline-start-color:var(--accent); }
-.work-card[data-kind=report] { border-inline-start-color:var(--info); }
-.work-card[data-kind=goal] { border-inline-start-color:var(--warn); }
-.work-card[data-kind=draft] { border-style:dashed; border-inline-start-style:solid; border-inline-start-color:var(--muted); }
-.work-card[data-kind=running] { border-inline-start-color:var(--status-busy); }
-.work-card[data-kind=blocker] { border-inline-start-color:var(--warn); }
-.work-card[data-kind=followup] { border-inline-start-color:var(--accent-border); }
-.work-card[data-kind=headline] { border-inline-start-color:var(--line-strong); }
-.work-card[data-kind=scheduled] { border-inline-start-color:var(--info); }
+.work-card[data-kind=draft] { border-style:dashed; }
 .work-card-suggestion { background:var(--surface); }
 
 .work-card-head { display:flex; align-items:center; gap:var(--s-2); min-width:0; }
@@ -129,7 +120,7 @@
 .sidebar-work-bar > .command-button[aria-current=page] { --button-bg:var(--selected); --button-hover:var(--selected); --button-line:var(--accent-border); --button-ink:var(--accent-ink); }
 .sidebar-work-bar > .command-button[aria-current=page] > svg { color:currentColor; }
 .sidebar-work-bar > .command-button > .command-count { margin-inline-start:auto; }
-.session-row.is-unread::before { content:''; position:absolute; inset-inline-start:0; inset-block:.28rem; width:2px; background:var(--accent); border-radius:2px; pointer-events:none; }
+.session-row.is-unread::before { content:''; position:absolute; inset-inline-start:1px; top:calc(50% - 2px); width:5px; height:5px; background:var(--accent); border-radius:50%; pointer-events:none; }
 /* Summary pills: one line of text, centered in a fixed height. */
 .work-summary-chip { align-items:center; height:var(--h-sm); padding:0 var(--s-2); line-height:1; }
 .work-summary { padding-bottom:var(--s-1); }

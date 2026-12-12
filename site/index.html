@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Starchoir: one page for every coding agent session on your machines</title>
-<meta name="description" content="Starchoir is a self-hosted dashboard for the coding agent sessions on your own machines. Pi, Claude Code, Codex, Gemini CLI and Antigravity report to one page; answer, steer and hand off from a desk or a phone.">
+<meta name="description" content="Starchoir is a self-hosted dashboard for the coding agent sessions on your own machines. Pi, Claude Code, Codex, Gemini CLI, Mistral Vibe and Antigravity report to one page; answer, steer and hand off from a desk or a phone.">
 <meta name="theme-color" content="#f5f5f7">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -34,7 +34,7 @@
 
 <section class="hero grid">
   <h1>Seven agents are running. Two are waiting for you.</h1>
-  <p class="lede">Starchoir is a self-hosted dashboard for the coding agent sessions on your own machines. Pi, Claude Code, Codex, Gemini CLI and Antigravity report to one page, and you answer, steer or hand off from a desk or a phone.</p>
+  <p class="lede">Starchoir is a self-hosted dashboard for the coding agent sessions on your own machines. Pi, Claude Code, Codex, Gemini CLI, Mistral Vibe and Antigravity report to one page, and you answer, steer or hand off from a desk or a phone.</p>
   <div class="act">
     <code>npm install -g @starsong/starchoir</code>
     <a href="#install">Read the setup steps</a>
@@ -123,13 +123,13 @@
       <dt>Steer without opening a terminal.</dt>
       <dd>Prompt, steer, queue a follow-up, abort, change model or thinking level, compact. A delivery that may not have arrived is reported as uncertain and never resent on its own.</dd>
       <dt>Split work into threads.</dt>
-      <dd>Start a thread from a conversation or fork at any message. The thread reports back to the session that started it.</dd>
+      <dd>Start a thread from a conversation or fork at a message. Each pane has a thread picker. A thread reports back to the session that started it.</dd>
       <dt>Hand a conversation to another harness.</dt>
-      <dd>Continue in Claude Code what started in Pi, in the same directory. Messages you send during the switch wait until the new session is ready.</dd>
+      <dd>Pick a model and continue in another harness in the same directory. Send context right away or wait for your first message. <a href="/docs/threads#switch-harness">How handoffs work.</a></dd>
       <dt>Launch and resume on any machine.</dt>
       <dd>Start sessions in tmux on an enrolled machine, resume ended ones, or move one to another machine with selected files.</dd>
       <dt>Keep groups of sessions apart.</dt>
-      <dd>Workspaces group sessions. A message from an agent in one workspace to another waits for your approval.</dd>
+      <dd>Focus each window on a project or thread group. Workspaces control which sessions can exchange messages without your approval.</dd>
     </dl>
   </div>
 </section>
@@ -137,7 +137,7 @@
 <section class="connects">
   <div class="grid">
     <h2>How it connects</h2>
-    <p class="lede">Every agent machine dials out to a coordinator you run. Nothing listens on the agent machines, and nothing goes to a hosted service.</p>
+    <p class="lede">Each agent connects out to your coordinator. You don't need to open a port on the agent machines. Optional notifications use your browser's push service.</p>
   </div>
   <figure class="figure-seating">
 <!-- figure:seating -->
@@ -257,7 +257,7 @@
 <section id="install" class="install grid">
   <h2>Install</h2>
   <div class="install-body">
-    <p class="lede">A coordinator on one host, reachable over Tailscale, with agents on that host and on other machines. Every machine needs Node.js 24. The <a href="/docs/getting-started">getting started guide</a> walks through these steps in more detail, and the <a href="/docs/">documentation</a> covers running as a service, other proxies and each harness.</p>
+    <p class="lede">A coordinator on one host, reachable over Tailscale, with agents on that host and on other machines. Every machine needs Node.js 24 or later. Install <code>tmux</code> on each machine that will start sessions from the dashboard. The <a href="/docs/getting-started">getting started guide</a> walks through these steps in more detail, and the <a href="/docs/">documentation</a> covers running as a service, other proxies and each harness.</p>
     <ol class="steps">
       <li>
         <h3>Start the coordinator</h3>
@@ -279,7 +279,7 @@ STARCHOIR_ORIGIN=https://coordinator.example.ts.net starchoir start</code></pre>
       </li>
       <li>
         <h3>Offer agents</h3>
-        <p>On the coordinator host, restart the coordinator with <code>STARCHOIR_LAUNCH_SESSIONS=on</code>. On other machines, run the launcher. Either way, Claude Code, Codex, Gemini CLI and Antigravity are offered when their CLIs are on the <code>PATH</code>, and you start sessions from the dashboard.</p>
+        <p>On the coordinator host, restart the coordinator with <code>STARCHOIR_LAUNCH_SESSIONS=on</code>. On other machines, run the launcher. The dashboard offers Claude Code, Codex, Gemini CLI, <a href="/docs/harnesses#mistral-vibe">Mistral Vibe</a> and Antigravity when their CLIs are on the launcher's <code>PATH</code>. For Vibe, the launcher looks for <code>vibe-acp</code>.</p>
 <pre><code>npm install -g @starsong/starchoir-agent
 starchoir-launcher</code></pre>
         <p>For Pi sessions you start in a terminal, install the agent package with Pi:</p>

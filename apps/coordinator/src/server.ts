@@ -495,12 +495,17 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
     // During a harness switch only new input would race the handoff queue; other controls stay available.
     if (!switchDispatch && ['prompt', 'steer', 'follow_up', 'redirect', 'slash'].includes(data.control.kind) && switches.blocks(data.session)) throw new HttpError(409, 'A harness switch is in progress for this conversation. Queue input through the switch or wait for it to finish.');
     let archiveLookup: Command['archiveLookup'];
+    let handoffContext: string | undefined;
     if (data.control.kind === 'source_archive') {
       if (peer || serviceConversationPredicate()({ machine: row.machine, localId: data.control.source }) ||
           !switchDispatch && store.db.prepare('SELECT 1 FROM harness_switches s JOIN launch_handoffs h ON h.id=s.id WHERE h.machine=? AND h.source=? AND h.destination=?').get(row.machine,data.control.source,row.localId) ||
           !store.db.prepare('SELECT 1 FROM launch_handoffs WHERE machine=? AND destination=? AND source=?').get(row.machine, row.localId, data.control.source)) throw new HttpError(409);
       if (entry?.exactSourceArchive) {
         archiveLookup = {};
+        if (nativeIdentity(data.control.source)?.harness === 'vibe' && !data.control.recent) {
+          const link = store.db.prepare('SELECT sourceSession FROM launch_handoffs WHERE id=? AND machine=? AND destinationSession=? AND destination=? AND source=?').get(summary.launchId ?? '', row.machine, row.id, row.localId, data.control.source);
+          if (typeof link?.sourceSession === 'string') handoffContext = recentContext(link.sourceSession);
+        }
         if (entry.piSourceFile && !nativeIdentity(data.control.source)) {
           const link = store.db.prepare(`SELECT s.summary,h.piSessionFile FROM launch_handoffs h JOIN sessions s ON s.id=h.sourceSession AND s.machine=h.machine AND s.localId=h.source
             WHERE h.id=? AND h.machine=? AND h.destinationSession=? AND h.destination=? AND h.source=?`).get(summary.launchId ?? '', row.machine, row.id, row.localId, data.control.source);
@@ -546,6 +551,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
       store.db.prepare('INSERT INTO counters VALUES (?,1) ON CONFLICT(runtime) DO UPDATE SET seq=seq+1').run(row.runtime);
       const { seq } = store.db.prepare('SELECT seq FROM counters WHERE runtime=?').get(row.runtime) as { seq: number };
       const frame: Command = { v: 1, type: 'command', id: data.id, runtime: row.runtime, localId: row.localId, seq, issuedAt: now, expiresAt: now + COMMAND_TTL, control: data.control, ...(archiveLookup ? { archiveLookup } : {}), ...(peer ? { peer } : {}) };
+      if (handoffContext && frame.control.kind === 'source_archive') frame.control = { ...frame.control, recent: handoffContext };
       const payload = JSON.stringify(frame);
       if (Buffer.byteLength(payload, 'utf8') > commandFrame(entry)) throw new HttpError(413);
       store.db.prepare('INSERT INTO commands VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(data.id, row.id, row.runtime, seq, data.control.kind, hash(text), text.length, now, now + COMMAND_TTL, status, fingerprint, owner);
@@ -652,7 +658,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
     }
     const job = (async () => {
       try {
-        const title = summary.name && !/^(?:claude|codex|agy|gemini): [^/]*$/.test(summary.name) ? summary.name : undefined;
+        const title = summary.name && !/^(?:claude|codex|agy|gemini|vibe): [^/]*$/.test(summary.name) ? summary.name : undefined;
         const directory = await launchPi(summary.cwd, tmuxSession, { ...options, launchId: id, localId, ...(title ? { sessionName: title } : {}), ...(descriptive ? { legacyResumeName: legacy } : {}) });
         store.transaction(() => {
           store.db.prepare("UPDATE launches SET status='launched' WHERE id=?").run(id);
@@ -775,7 +781,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
           const ccriderHost = ccrider && (!data.machine || data.machine === currentLocalMachine()?.machine) ? currentLocalMachine()?.machine : undefined;
           const archiveCandidates = representatives.flatMap(session => {
             if (archiveIndex.isComplete(session.machine, session.localId)) return [];
-            if (ccriderHost && session.machine === ccriderHost && nativeIdentity(session.localId)?.harness !== 'gemini') return [];
+            if (ccriderHost && session.machine === ccriderHost && !['gemini', 'vibe'].includes(nativeIdentity(session.localId)?.harness ?? 'pi')) return [];
             const entry = live.get(session.id);
             if (!session.controllable || !entry?.history || content.meta(session.id)?.mode !== 'live') { coverage.historyUnavailable++; return []; }
             const metadata = [session.summary.name, session.summary.cwd, session.summary.branch, session.summary.model, labels.get(session.machine)].filter(Boolean).join(' · ').toLowerCase();
@@ -1194,7 +1200,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
     const resumeSummary = resume ? (JSON.parse(resume.summary) as Summary) : undefined;
     // A handoff or resume keeps the conversation's title unless it is only the bridge's "<harness>: <folder>" default.
     const sourceTitle = !name && (!broker || broker.namedLaunchSessions) ? (handoffSource ? (JSON.parse(handoffSource.summary) as Summary).name : resumeSummary?.name) : undefined;
-    const title = name ?? (sourceTitle && !/^(?:claude|codex|agy|gemini): [^/]*$/.test(sourceTitle) ? sourceTitle : undefined);
+    const title = name ?? (sourceTitle && !/^(?:claude|codex|agy|gemini|vibe): [^/]*$/.test(sourceTitle) ? sourceTitle : undefined);
     const cwd = resumeSummary ? resumeSummary.cwd : (data as z.infer<typeof launchRequest>).cwd;
     const now = Date.now();
     const counts = launchCounts(now);
@@ -2415,7 +2421,12 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
           const grouped = new Map<Live, { id: string; seq: number }[]>();
           const commands = data.commands.map(item => {
             const row = lookup.get(item.id) as (CommandRow & { owner: string }) | undefined;
-            if (!row) { const now = Date.now(); return { id: item.id, session: item.session, status: item.created <= now - COMMAND_TTL - 5_000 && item.created >= now - 89 * 86400_000 ? 'not_recorded' : 'unknown' }; }
+            if (!row) {
+              // Older dashboards treat not_recorded as permission to send again under a fresh ID.
+              const now = Date.now();
+              const retry = item.created <= now - COMMAND_TTL - 5_000 && item.created >= now - 89 * 86400_000 && !switches.blocks(item.session);
+              return { id: item.id, session: item.session, status: retry ? 'not_recorded' : 'unknown' };
+            }
             if (row.owner !== administrator.id || row.session !== item.session || !['prompt', 'steer', 'follow_up', 'redirect', 'source_archive'].includes(row.kind)) return { id: item.id, session: item.session, status: 'unknown' };
             const source = live.get(row.session);
             if (row.status === 'uncertain' && source?.receiptLookup && source.runtime === row.runtime && !machine(source.machine)?.revoked && Date.now() - source.seen < liveWindow && source.ws.readyState === WebSocket.OPEN) { const batch = grouped.get(source) ?? []; batch.push({ id: row.id, seq: row.seq }); grouped.set(source, batch); }
@@ -2594,10 +2605,11 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
           if (target) switches.tick(target);
           return json(res,200,receipt);
         }
-        if (['/api/switch-inputs', '/api/switch-stop', '/api/switch-finish'].includes(path) && req.method === 'POST') {
+        if (['/api/switch-inputs', '/api/switch-stop', '/api/switch-finish', '/api/switch-retry-model'].includes(path) && req.method === 'POST') {
           requirePermission(req,'admin'); const { id } = z.object({id:z.string().uuid()}).strict().parse(await body(req));
           if (path === '/api/switch-stop') switches.stop(id);
           if (path === '/api/switch-finish') switches.finish(id);
+          if (path === '/api/switch-retry-model') switches.retryExpiredModel(id);
           return json(res,200,{ inputs:switches.inputs(id) });
         }
         if (path === '/api/agy-launch-policy' && req.method === 'POST') {

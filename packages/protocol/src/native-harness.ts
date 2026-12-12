@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const nativeHarness = z.enum(['codex', 'agy', 'claude', 'gemini']);
+export const nativeHarness = z.enum(['codex', 'agy', 'claude', 'gemini', 'vibe']);
 export type NativeHarness = z.infer<typeof nativeHarness>;
 export const nativeSessionId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/);
 const claudeId = z.string().uuid();
@@ -26,11 +26,11 @@ export function supportsHarnessHandoff(from: NativeHarness | 'pi', to: NativeHar
 export function supportsNativeSteer(kind?: NativeHarness) { return kind === 'codex' || kind === 'claude'; }
 
 export function harnessLabel(kind?: NativeHarness) {
-  return kind === 'claude' ? 'Claude Code' : kind === 'codex' ? 'Codex' : kind === 'agy' ? 'Antigravity' : kind === 'gemini' ? 'Gemini CLI' : 'Pi';
+  return kind === 'claude' ? 'Claude Code' : kind === 'codex' ? 'Codex' : kind === 'agy' ? 'Antigravity' : kind === 'gemini' ? 'Gemini CLI' : kind === 'vibe' ? 'Mistral Vibe' : 'Pi';
 }
 // Harnesses bridged through the Agent Client Protocol share turn, file and receipt behavior.
 export function acpHarness(kind?: NativeHarness | 'pi') {
-  return kind === 'agy' || kind === 'gemini';
+  return kind === 'agy' || kind === 'gemini' || kind === 'vibe';
 }
 // advancedControls covers native model/rename too; only Pi has extensions to reload.
 export function supportsExtensionReload(localId: string, advancedControls?: boolean) {

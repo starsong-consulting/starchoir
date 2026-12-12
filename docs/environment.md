@@ -37,6 +37,7 @@ These apply to the Pi extension, the launcher and native sessions on a machine.
 | `STARCHOIR_CLAUDE_BIN` | Found on `PATH` | Absolute path to `claude` |
 | `STARCHOIR_CODEX_BIN` | Found on `PATH` | Absolute path to `codex` |
 | `STARCHOIR_GEMINI_BIN` | Found on `PATH` | Absolute path to `gemini` |
+| `STARCHOIR_VIBE_BIN` | Found on `PATH` | Absolute path to `vibe-acp` |
 | `STARCHOIR_AGY_BIN` | Found on `PATH` | Absolute path to `agy` |
 | `STARCHOIR_NATIVE_PEERS` | On | `0` removes the messaging and thread tools from native sessions |
 | `STARCHOIR_AGENT_LIMITS` | On, on Linux with systemd | `off` runs launched sessions without a resource limit |

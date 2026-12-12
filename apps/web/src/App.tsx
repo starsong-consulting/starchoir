@@ -21,7 +21,7 @@ import { focusFilter, focusLink, readWindowFocus, writeWindowFocus, type WindowF
 import { DetachDropBar, SplitPaneMark, ThreadDots, ThreadGroup, ThreadPrefix, sessionDragProps } from './ThreadSidebar.tsx';
 import { MoveUnderDialog, moveThread } from './MoveUnderDialog.tsx';
 import { ThreadAnnouncer } from './ThreadAnnouncer.tsx';
-import { ThreadStrip, useThreadSeen } from './ThreadStrip.tsx';
+import { ThreadMenu, useThreadSeen } from './ThreadStrip.tsx';
 import { ORGANIZE_GROUP, SessionPaneHeader } from './SessionPaneHeader.tsx';
 import { ThreadPane, ThreadStartupWarning, useThreadDrafts, type ThreadOutbox } from './ThreadPane.tsx';
 import { ThreadCreateDialog, type ThreadCreateRequest, type ThreadHarness } from './ThreadCreate.tsx';
@@ -142,6 +142,7 @@ import { ActivityTimeline, BackgroundTool, Conversation } from './SessionTimelin
 import { DISPATCHER_MODEL, DISPATCHER_NAME, canonicalDispatcher, dispatcherBrief, findDispatcher, isDispatcher } from './dispatcher.ts';
 import { SidebarUsage, USAGE_VIEW_ID, UsagePane } from './SidebarUsage.tsx';
 import { InPageAlerts } from './InPageAlerts.tsx';
+import { dashboardMessage, findNotificationPane } from './notification-routing.ts';
 import { insertMessageReply, parseMessageReply, replyPreviewExcerpt, withReplyContext } from './message-reply.ts';
 import type { ActivityEntry, ContentEntry, LiveContent, Control, Summary, QuestionRequest, QuestionResponse, TodoTask, SessionSearchMatch, SessionSearchResults } from '../../../packages/protocol/src/index.ts';
 import { historyPage, slashText } from '../../../packages/protocol/src/index.ts';
@@ -868,8 +869,7 @@ function SessionWorkspace() {
   const handledRequests = useRef(new Set<string>());
   // Sessions an agent resumed with show: notify, by launch ID; a toast says when each runs.
   const readyWatch = useRef(new Map<string, number>());
-  const sessionsRef = useRef(data.sessions); sessionsRef.current = data.sessions;
-  const openFromToast = (id: string) => { const row = sessionsRef.current.find(item => item.id === id); if (row) { prepareSessionSelection(row); navigate(sessionPath(machine === row.machine ? machine : '', row.id)); } };
+  const openFromToast = (id: string) => { void openAlert(id); };
   const announceReady = (row: Session) => toast(`${sessionName(row)} is ready.`, { tone: 'success', timeout: 15_000, action: { label: 'Open', run: () => openFromToast(row.id) } });
   useEffect(() => {
     for (const [id, since] of readyWatch.current) {
@@ -1222,15 +1222,24 @@ function SessionWorkspace() {
   const openLinkLatest = useRef(openLinkedSession); openLinkLatest.current = openLinkedSession;
   // Context values stay the same object between renders: a new one re-renders every link and message that reads it.
   const openLinkStable = React.useCallback((href: string, from?: HTMLElement) => openLinkLatest.current(href, from), []);
+  function notificationPane(id: string, select: boolean) {
+    const target = linkedConversation(projection.resolve(id));
+    if (!target || !conversationView(target)) return false;
+    if (select) selectInlineSession(target);
+    return true;
+  }
+  const paneLatest = useRef(notificationPane); paneLatest.current = notificationPane;
+  async function openAlert(id: string) {
+    if (paneLatest.current(id, true)) return;
+    const result = await findNotificationPane(id);
+    if (result === 'absent') threadLatest.current.openConversation(id);
+    if (result === 'selected') setNotice('Session selected in another Starchoir window. The browser blocked switching windows.');
+  }
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
-    const open = (event: MessageEvent) => {
-      if (event.origin && event.origin !== window.location.origin || !['starchoir-open-inline-session', 'conning-open-inline-session', 'pirc-open-inline-session', 'pi-open-session'].includes(event.data?.type) || typeof event.data.path !== 'string') return;
-      const path = event.data.path;
-      const handled = path.length <= 2048 && /^\/(?:s\/[A-Za-z0-9%_.~-]+|m\/[A-Za-z0-9%_.~-]+\/[A-Za-z0-9%_.~-]+)$/.test(path) && openLinkLatest.current(path);
-      event.ports[0]?.postMessage(handled);
-    };
+    const open = (event: MessageEvent) => dashboardMessage(event, paneLatest.current, openLinkLatest.current);
     navigator.serviceWorker.addEventListener('message', open);
+    void navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(() => {});
     return () => navigator.serviceWorker.removeEventListener('message', open);
   }, []);
   function closeNarrowSidebar() { if (!window.matchMedia || window.matchMedia('(max-width:700px)').matches) setSidebarOpen(false); }
@@ -1424,7 +1433,19 @@ function SessionWorkspace() {
   useEffect(() => {
     if (!loggedIn || stale || !data.commandReceipts || !receiptQuery.length) return;
     const controller = new AbortController();
-    void api('command-receipts', { commands: receiptQuery }, controller.signal).then(result => { if (!controller.signal.aborted && Array.isArray(result.commands)) setReceiptState({ key: receiptKey, commands: result.commands.filter((row: unknown) => !!row && typeof row === 'object' && receiptQuery.some(item => item.id === (row as { id?: unknown }).id && (row as { session?: unknown }).session === item.session) && typeof (row as { status?: unknown }).status === 'string') }); }).catch(() => {});
+    // Twenty is the receipt endpoint's page size, not a limit on saved work across tabs.
+    void (async () => {
+      const commands: Inventory['commands'] = [];
+      for (let offset = 0; offset < receiptQuery.length; offset += 20) {
+        const page = receiptQuery.slice(offset, offset + 20);
+        const result = await api('command-receipts', { commands: page }, controller.signal);
+        if (controller.signal.aborted) return;
+        if (Array.isArray(result.commands)) for (const row of result.commands) {
+          if (typeof row?.status === 'string' && page.some(item => item.id === row.id && item.session === row.session)) commands.push(row);
+        }
+      }
+      setReceiptState({ key: receiptKey, commands });
+    })().catch(() => {});
     return () => controller.abort();
   }, [loggedIn, stale, data.commandReceipts, receiptKey, lastUpdate]);
   const queueCommands = [...data.commands, ...(receiptState?.key === receiptKey ? receiptState.commands.filter(command => command.status !== 'unknown' && !data.commands.some(current => current.id === command.id)) : [])];
@@ -1438,7 +1459,11 @@ function SessionWorkspace() {
     if (received.length) setQueuedHere(previous => [...previous, ...received.filter(item => !previous.some(row => row.id === item.id))].slice(-20));
     try { followups?.confirm(new Set(queueCommands.filter(command => command.status === 'invoked').map(command => command.id))); setSavedFollowups([...(followups?.rows ?? [])]); }
     catch (error) { setStorageProblem(true); setNotice(messageStorageError(error)); }
+    // Never replay an old harness's draft into its successor. Removing it from the outbox keeps the recovery copy.
+    const retired = new Set(data.harnessSwitches?.filter(s => s.switched).map(s => s.source));
+    if (outboxRef.current.some(item => retired.has(item.session))) setNotice('Messages for a previous harness were kept in Settings > Recovery > Saved inputs. Nothing was resent.');
     setOutbox(previous => previous.flatMap(item => {
+      if (retired.has(item.session)) return [];
       const command = queueCommands.find(command => command.id === item.id && command.session === item.session);
       if (command?.status === 'invoked' && item.state !== 'queued') return [];
       if (nativeIdentity(item.localId) && command && (command.status.startsWith('rejected_') && !['rejected_offline', 'rejected_busy'].includes(command.status) || command.status === 'failed') && item.state !== 'queued') return [{ ...item, state: 'uncertain' as const }];
@@ -1448,7 +1473,7 @@ function SessionWorkspace() {
       if (command?.status === 'accepted') return [{ ...item, state: 'sending' as const }];
       return [item];
     }));
-  }, [data.commands, receiptState, receiptKey, lastUpdate, loggedIn]);
+  }, [data.commands, data.harnessSwitches, receiptState, receiptKey, lastUpdate, loggedIn]);
   const [retryTick, setRetryTick] = useState(0);
   useEffect(() => {
     const due = outbox.flatMap(item => item.state === 'queued' && item.retryAt !== undefined && item.retryAt > Date.now() ? [item.retryAt] : []);
@@ -1458,7 +1483,11 @@ function SessionWorkspace() {
   }, [outbox, retryTick]);
   useEffect(() => {
     if (!loggedIn || stale || sending || storageProblem || queueDispatching.current) return;
-    const next = nextSteering(outboxRef.current.filter(item => !settings.some(row => sameConversation(row, item))), data.sessions.filter(row => (!lifecycleAction || !sameConversation(row, lifecycleAction)) && row.question?.native?.kind !== 'form'), lastUpdate);
+    const next = nextSteering(outboxRef.current.filter(item => {
+      const handoff = projection.handoffFor(item.session);
+      if (handoff && (handoff.source === item.session || handoff.phase !== 'complete' || handoff.hold)) return false;
+      return !settings.some(row => sameConversation(row, item));
+    }), data.sessions.filter(row => (!lifecycleAction || !sameConversation(row, lifecycleAction)) && row.question?.native?.kind !== 'form'), lastUpdate);
     if (!next) return;
     const { item, target } = next;
     const batch = target.humanBatch ? nextHumanBatch(outboxRef.current, item, lastUpdate, target.commandBytes) : [item];
@@ -1526,7 +1555,7 @@ function SessionWorkspace() {
   /** Queues a short generated message for the selected session, like sending it from the composer. */
   function queueText(text: string) {
     if (!session || !canSend) return;
-    if (outbox.length >= 20) { setNotice('This tab has 20 queued messages. Remove or deliver some before adding more.'); return; }
+    if (inSwitch) { void queueSwitchInput(switching, text); return; }
     setOutbox(previous => [...previous, { id: crypto.randomUUID(), session: session.id, machine: session.machine, localId: session.localId, text, mode: sendMode, ...(session.humanBatch ? { batchBoundary: controlBoundary.current } : {}), ...(native && sendMode === 'steer' ? { expectedTurnId: session.summary.activeTurnId } : {}), state: 'queued' }]);
   }
   function submitMessage(redirect = false) {
@@ -1545,7 +1574,6 @@ function SessionWorkspace() {
         return;
       }
     }
-    if (outbox.length >= 20) { setNotice('This tab has 20 queued messages. Remove or deliver some before adding more.'); return; }
     const outgoing = withReplyContext(messageText, composerReplyExcerpt || '');
     const id = crypto.randomUUID(); const uploads = pendingUploads ? attachments : [];
     if (oversize(outgoing, session)) { setNotice(oversize(outgoing, session)); return; }
@@ -1559,10 +1587,10 @@ function SessionWorkspace() {
     updateComposer('', []); setNotice('');
   }
   /** Puts a message for `target` in the outbox. Attached files leave their composer through `handoff` once it is saved, and upload in the background before it goes out. */
-  function queueMessage(target: Session, id: string, outgoing: string, mode: DeliveryModeValue, uploads: UploadAttachment[], handoff: (ids: string[]) => Map<string, { file: File; digest?: string }> | undefined) {
+  function queueMessage(target: Session, id: string, outgoing: string, mode: DeliveryModeValue, uploads: UploadAttachment[], handoff: (ids: string[]) => ReturnType<FileUploadHandle['handoff']> | undefined) {
     // Queued prompts and follow-ups go out together unless a control (model, thinking, compact…) was sent between them.
     if (!setOutbox(previous => [...previous, { id, session: target.id, machine: target.machine, localId: target.localId, text: outgoing, mode, ...(target.humanBatch ? { batchBoundary: controlBoundary.current } : {}), ...(nativeIdentity(target.localId) && mode === 'steer' ? { expectedTurnId: target.summary.activeTurnId } : {}), state: 'queued', ...(uploads.length ? { uploads, uploadStatus: 'uploading' as const } : {}) }])) return false;
-    const files = uploads.length ? handoff(uploads.map(item => item.id)) ?? new Map<string, { file: File; digest?: string }>() : undefined;
+    const files = uploads.length ? handoff(uploads.map(item => item.id)) ?? new Map() : undefined;
     if (files) {
       const controller = new AbortController(); backgroundUploads.current.set(id, controller);
       const update = (next: UploadAttachment[]) => !controller.signal.aborted && outboxRef.current.some(row => row.id === id) && setOutbox(previous => previous.map(row => row.id === id ? { ...row, uploads: next, uploadStatus: 'uploading' } : row));
@@ -2149,8 +2177,7 @@ function SessionWorkspace() {
   async function queueSuggestionFromBoard(target: Session, promptText: string, suggestionId: string) {
     const tNative = nativeIdentity(target.localId);
     const deliverMode = acpHarness(tNative?.harness) ? 'prompt' : deliveryModes.read(target, tNative && tNative.harness !== 'claude' ? 'prompt' : 'steer');
-    if (outbox.length >= 20) { setNotice('This tab has 20 queued messages. Remove or deliver some before adding more.'); return; }
-    queueMessage(target, crypto.randomUUID(), `Next, work on: ${promptText}`, deliverMode, [], () => undefined);
+    if (!queueMessage(target, crypto.randomUUID(), `Next, work on: ${promptText}`, deliverMode, [], () => undefined)) return;
     await dismissSuggestion(suggestionId);
   }
   function openFromBoard(target: Session, openMode: 'open' | 'split') {
@@ -2200,12 +2227,9 @@ function SessionWorkspace() {
     onDismissSuggestion={dismissSuggestion}
     onCancelWakeup={id => cancelWakeups([id])}
   />;
-  const stripActions = {
+  const familyActions = {
     rename: (row: Session, title: string) => threadMutation({ action: 'rename', session: row.id, title }).then(() => true, reason => { setNotice((reason as Error).message || 'Could not rename the thread.'); return false; }),
     openAsMain: (row: Session) => { if (sending) return; prepareSessionSelection(row); navigate(sessionPath(machine, row.id)); },
-    copyLink: (row: Session) => { void navigator.clipboard?.writeText(window.location.origin + sessionPath(machine, row.id)).catch(() => setNotice('Could not copy the link.')); },
-    move: (row: Session) => setMoveUnder(row), detach: (row: Session) => moveThreadTo(row.id, null), end: (row: Session) => { void lifecycle('end', row); },
-    archive: (row: Session) => { void threadMutation({ action: 'archive', session: row.id, archived: !row.thread?.archived }).catch(() => setNotice('Could not update the thread archive.')); },
   };
   function familyOf(row: Session) {
     const root = families.rootOf(row);
@@ -2219,7 +2243,7 @@ function SessionWorkspace() {
     else if ((view === 'main' || view === 'thread') && familyThreads.some(row => sameConversation(row, target))) showThread(target);
     else openInPane(target, view, 'tab');
   }
-  function familyThreadBar(row: Session, view: string) {
+  function familyMenu(row: Session, view: string) {
     const { main, threads } = familyOf(row);
     const starting = pendingThreads.some(pending => pending.parent === main.id || threads.some(thread => thread.id === pending.parent));
     if (!threads.length && !starting) return;
@@ -2229,14 +2253,12 @@ function SessionWorkspace() {
       else if (stale) setNotice('Thread launching is unavailable on this coordinator.');
       else setThreadForm({ parent: row, key: Date.now() });
     }
-    return <ThreadStrip id={primary ? 'thread-dock' : view} main={main} threads={threads} selected={row.id} placement={row.id === main.id ? 'dock' : 'lane'}
-      selectedPanel={primary ? 'workspace' : tabPanelId(view, row.id)} starting={starting} activity={activityFor} hasDraft={threadDraft} actions={stripActions}
+    return <ThreadMenu main={main} threads={threads} selected={row.id} starting={starting} activity={activityFor} hasDraft={threadDraft}
       onSelect={target => openFamilyTab(target, view)} onNew={data.launchSessions ? start : undefined} />;
   }
   function paneOutbox(threadSession: Session): ThreadOutbox { return {
     local: outbox.filter(item => sameConversation(item, threadSession)), submitted: queuedHere, sending, modes: deliveryModes, dashboard: !!data.launchSessions, multipart: !!data.multipartUploads,
-    queue: (id, text, mode, uploads, handoff) => outbox.length >= 20 ? 'This tab has 20 queued messages. Remove or deliver some before adding more.'
-      : queueMessage(threadSession, id, text, mode, uploads, handoff) ? '' : 'The message could not be saved on this device. It stays here.',
+    queue: (id, text, mode, uploads, handoff) => queueMessage(threadSession, id, text, mode, uploads, handoff) ? '' : 'The message could not be saved on this device. It stays here.',
     redirect: (id, text) => {
       if (queueDispatching.current) return false;
       controlBoundary.current = id;
@@ -2287,7 +2309,7 @@ function SessionWorkspace() {
         archiveEntry(t),
         { label: 'Move under', icon: 'move' as const, furtherInput: true, disabled: stale, run: () => setMoveUnder(t) },
         ...(families.parentOf(t) ? [{ label: 'Detach from parent', icon: 'detach' as const, disabled: stale, run: () => moveThreadTo(t.id, null) }] : []),
-        ...(!primary ? [{ label: 'Open as main session', icon: 'open' as const, run: () => stripActions.openAsMain(t) }] : []),
+        ...(!primary ? [{ label: 'Open as main session', icon: 'open' as const, run: () => familyActions.openAsMain(t) }] : []),
       ] },
       { label: 'Copy', entries: [
         { label: 'Copy link', icon: 'copy-link' as const, run: copy('Link', window.location.origin + sessionPath(machine, t.id)) },
@@ -2317,7 +2339,7 @@ function SessionWorkspace() {
       tools: <>
         <HarnessPicker source={t} target={launchTarget(t.machine)} sessions={data.sessions} modelLists={data.modelLists} api={api} pinnedModels={data.pinnedModels} onPinnedChange={changePinnedModels} disabled={!!outboxBinding.switching && outboxBinding.switching.phase !== 'complete' || stale || sending || startingSwitch || uploadBusy || !!handoff || !!pendingNavigation || !!pendingLaunch} seamless={!!data.harnessSwitches && !!t.advancedControls && !!t.lifecycle?.end} choose={(kind, opener, hold, model) => void chooseHarness(kind, opener, t, hold, model)} />
         <SessionTools key={t.id} session={t} online={!stale && t.status === 'online'} now={now} goalReady={tAvailable && !!t.advancedControls && !sending && t.summary.state === 'idle' && !t.summary.pending && !t.question} run={outboxBinding.slash}
-          openWork={{ canSend: deliver.ready, queue: text => { if (outbox.length >= 20) setNotice('This tab has 20 queued messages. Remove or deliver some before adding more.'); else queueMessage(t, crypto.randomUUID(), text, deliver.sendMode, [], () => undefined); },
+          openWork={{ canSend: deliver.ready, queue: text => { queueMessage(t, crypto.randomUUID(), text, deliver.sendMode, [], () => undefined); },
             reply: focus, done: () => focusDone(t) }} />
       </>,
     };
@@ -2349,7 +2371,7 @@ function SessionWorkspace() {
     if (handoff && (handoff.phase !== 'complete' || handoff.hold) && handoff.phase !== 'stopped') bound.switching = handoff;
     const { id, thread, placement, close } = config;
     const title = sessionName(row);
-    const rename = row.thread?.parent || row.thread?.title ? stripActions.rename : (target: Session, name: string) => sendControl(target, { kind: 'rename', name });
+    const rename = row.thread?.parent || row.thread?.title ? familyActions.rename : (target: Session, name: string) => sendControl(target, { kind: 'rename', name });
     const focus = () => document.getElementById(tabPanelId(id, row.id))?.querySelector('textarea')?.focus({ preventScroll: true });
     const tools = paneTools(row, bound, thread ? () => threadInput.current?.focus({ preventScroll: true }) : focus);
     const pending = settings.find(item => sameConversation(item, row));
@@ -2365,11 +2387,10 @@ function SessionWorkspace() {
         details={<SessionPanel key={row.id} info={<SessionFacts session={row} machineName={machineLabel(row.machine)} />} records={<ConversationCards session={row.id} load={requestConversationRecords} />}
           manage={organizeSession(row, sessionAvailable(row))} activity={<SessionActivity session={row} commands={data.commands} available={sessionAvailable(row)} clockOffset={clockOffset} />} maintenance={maintenanceFor(row, false)} />} />,
       body: <ThreadPane id={id} session={row} previous={previousFor(row, inventory.sessions, inventory.harnessSwitches ?? [], api)} title={title} sessionTab={!thread} swipe={sessionSwipe} outbox={bound} usage={tools.usage} tools={tools.tools} input={thread ? threadInput : undefined} newThreadRef={start => { if (start) paneNewThread.current.set(id, start); else paneNewThread.current.delete(id); }}
-        toolbar={mode => <ComposerSettings session={row} delivery={mode} stale={stale} closing={endRequests.current.has(row.id)} pending={pending} queueSetting={(kind, value) => queueSetting(row, kind, value)} request={api} commands={data.commands}
+        toolbar={mode => <ComposerSettings session={row} threadMenu={familyMenu(row, id)} delivery={mode} stale={stale} closing={endRequests.current.has(row.id)} pending={pending} queueSetting={(kind, value) => queueSetting(row, kind, value)} request={api} commands={data.commands}
           send={control => void sendControl(row, control)} modelLists={data.modelLists} pinnedModels={data.pinnedModels} onPinnedChange={changePinnedModels} stageAgySkip={row.agySkip ? enabled => void stageAgySkip(row, enabled) : undefined} />}
         pendingBar={pending && <PendingSettingsBar session={row} pending={pending} available={row.controllable && !stale} clear={() => clearSettings(row)} />} contentCache={contentCache} historyCache={historyCache} drafts={drafts} request={api} stale={stale} inventoryAt={lastUpdate} clockOffset={clockOffset}
-        onResume={row.resumable ? requestId => api('resume', { id: requestId, session: row.id }) : undefined} machineName={machineLabel(row.machine)}
-        strip={familyThreadBar(row, id)} />,
+        onResume={row.resumable ? requestId => api('resume', { id: requestId, session: row.id }) : undefined} machineName={machineLabel(row.machine)} />,
     };
   }
   const conversationPanes: WorkspaceView[] = [];
@@ -2457,7 +2478,7 @@ function SessionWorkspace() {
   );
   const mainThreadTitle = !!(session?.thread?.parent || session?.thread?.title);
   const mainHeader = session ? <SessionPaneHeader key={conversationKey(session)} session={session} title={sessionName(session)} kind="session" activity={activityFor(session)} badges={badgesFor(session)} label={labelProps(session)}
-      rename={name => mainThreadTitle ? stripActions.rename(session, name) : send({ kind: 'rename', name })} renameDisabled={mainThreadTitle ? stale : !canManage} busy={sending}
+      rename={name => mainThreadTitle ? familyActions.rename(session, name) : send({ kind: 'rename', name })} renameDisabled={mainThreadTitle ? stale : !canManage} busy={sending}
       groups={sessionMenu(session, true)} quick={wideActions && !compactPaneHeader} files={sharedFiles}
       details={
         <SessionPanel key={session.id} records={<ConversationCards session={session.id} load={requestConversationRecords} />} info={<>{jumpConversations(data.sessions.filter(row => row.machine === session.machine && (row.localId === session.handoffFrom || row.handoffFrom === session.localId))).map(row => <p key={row.id}><SessionLink machine={machine} session={row.id} blocked={sending} onNavigate={() => { selectInlineSession(row); return false; }}>{row.localId === session.handoffFrom ? 'Handoff from' : 'Handoff to'} {harnessLabel(nativeIdentity(row.localId)?.harness)}: {sessionName(row)}</SessionLink>{row.localId === session.handoffFrom && supportsHarnessHandoff(nativeIdentity(row.localId)?.harness ?? 'pi', native?.harness ?? 'pi') && <button type="button" disabled={handoffBlocked || !!handoff || !available} onClick={event => {
@@ -2554,7 +2575,7 @@ function SessionWorkspace() {
     <TiledFileWorkspace onEmpty={session ? () => navigate('/') : undefined} remember={!!lastUpdate} restore={restoredWorkspace} concealed={mobileSidebar} threadRevision={threadSession && projection.logicalFor(threadSession.id)} focusRequest={focusRequest} closeRequest={closeRequest} arrangement={arrangement} onVisible={(views, side, focused) => { focusedPane.current = focused; setFocusedView(focused); setVisibleWorkspaceViews(previous => previous.length === views.length && previous.every((id, i) => id === views[i]) ? previous : views); setWorkspaceMainSide(side); }} onAdd={(beside, where) => { setPaneQuery(''); setPanePick({ beside, where }); }}
       onDropSession={(id, beside, where) => { const row = !sending && data.sessions.find(row => row.id === id); if (row) openInPane(row, beside, where); }}
       navigation={!sidebarOpen && compactBar && <div className="workspace-sidebar-trigger command-bar">{jumpButton}</div>} globalTools={<PreviewTray />}
-      notices={() => <InPageAlerts target={document.body} rows={alertRows} shown={alertShown} open={previewSessions.open} extra={data.threadResumeOffers?.length || data.familyEnds?.length ? <>{!!data.threadResumeOffers?.length && <ThreadResumeOffers offers={data.threadResumeOffers} serverOffset={clockOffset} call={api} />}{!!data.familyEnds?.length && <FamilyEnds ends={data.familyEnds} call={api} />}</> : null} standing={[
+      notices={() => <InPageAlerts target={document.body} rows={alertRows} shown={alertShown} open={openAlert} extra={data.threadResumeOffers?.length || data.familyEnds?.length ? <>{!!data.threadResumeOffers?.length && <ThreadResumeOffers offers={data.threadResumeOffers} serverOffset={clockOffset} call={api} />}{!!data.familyEnds?.length && <FamilyEnds ends={data.familyEnds} call={api} />}</> : null} standing={[
         ...(notice ? [{ key: 'feedback', title: notice, dismiss: () => setNotice('') }] : []),
         ...(updateReady ? [{ key: 'update', title: 'Starchoir was updated', body: 'Reload to use the new version.', action: { label: 'Reload', run: () => window.location.reload() } }] : []),
         // The count is in the key, so a new request shows the notice again after a dismissal.
@@ -2597,7 +2618,6 @@ function SessionWorkspace() {
         {longRunningTool && <p className="queue-blocked" role="status">{harnessName} reads your newer messages only after the running {longRunningTool.tool} call finishes ({Math.floor((now - longRunningTool.since) / 60_000) < 1 ? 'under a minute' : `${Math.floor((now - longRunningTool.since) / 60_000)} min`} so far). {session?.backgroundTools && ['Bash', 'PowerShell', 'Agent', 'Task'].includes(longRunningTool.tool) ? 'Move it to the background or cancel it' : 'Cancel that tool call'} to deliver them now.</p>}
         <MessageQueue local={outbox.filter(item => sameConversation(item, session))} submitted={[...queuedHere,...mirrored.filter(item=>!queuedHere.some(local=>local.id===item.id))].filter(item => item.session === session.id && !shownInputs.has(item.id)).sort((a,b)=>a.createdAt-b.createdAt)} edit={(id, text) => { setOutbox(previous => previous.map(row => row.id === id && row.state === 'queued' ? { ...row, text } : row), true); }} recall={recallQueued} resend={resendUncertain} remove={dismissQueued} />
         </div></div>
-        {familyThreadBar(session, 'main')}
         <div className="composer-area">{switching && inSwitch && <SwitchProgress key={switching.id} handoff={switching} request={api} />}<ThreadStartupWarning model={session.thread?.startupModelError} dismiss={() => void threadMutation({ action: 'dismiss_startup', session: session.id }).catch(() => setNotice('Could not dismiss the warning.'))} />{stale && <p className="warning" role="alert">Waiting for a coordinator update. Messages stay on this device.</p>}<ProviderFailureNotice failure={answeredSince(session.summary.providerIssue, liveView?.rows) ? undefined : session.summary.providerIssue} confirmed={available && !stale} usageBelow={!native} errorText={recordedFailure(session.summary.providerIssue, liveView?.rows)} />{!session.controllable && <ResumeSession key={session.id} cwd={session.summary.cwd} localId={session.localId} sessionFile={session.summary.sessionFile} machine={machineLabel(session.machine)} unavailable={session.resumeUnavailable} onRequest={id => setPendingLaunch({ id, selected, machine, epoch: selectionEpoch })} onResume={session.resumable ? id => api('resume', { id, session: session.id }) : undefined} />}{followups?.usage().nearLimit && <p className="warning" role="status">Recovery storage is nearly full. Export input through Recovery → Saved inputs before explicitly forgetting copies. Nothing is deleted without a confirmed session receipt.</p>}{draftError && <p className="warning" role="alert">{draftError}</p>}<form className={`composer${fileDrop.dragging ? ' file-dragging' : ''}`} {...fileDrop.handlers} onSubmit={e => { e.preventDefault(); if (!buttonOnlyComposer()) submitMessage(); }}>
           <LiveComposer store={liveText.current} render={live => <ComposerInput session={session} harnessName={harnessName} native={!!native} value={{ text: live, attachments, reply }} latest={() => ({ text: textRef.current, attachments: attachmentsRef.current, reply: replyRef.current })} update={updateComposer} notify={setNotice} replyExcerpt={composerReplyExcerpt}
             input={messageInput} uploader={uploader} field={{ id: 'message', placeholder: inSwitch ? `Message ${switchTarget(switching)}…` : 'Message…', disabled: !localNextTurn && available && sending && mode !== 'steer' }} dashboard={!!data.launchSessions} slashReady={!!slashReady} previews={!foreignFiles && available && previewSupported}
@@ -2609,7 +2629,7 @@ function SessionWorkspace() {
             {pendingSettings && <PendingSettingsBar session={session} pending={pendingSettings} available={available} clear={() => clearSettings(session)} />}
           </ComposerInput>} />
           {attachmentNotice && <p className="attachment-help" role="status">{attachmentNotice}</p>}
-          {showRuntimeControls && <ComposerSettings session={session} stale={stale} closing={closing} busy={sending} navigating={!!pendingNavigation} pending={pendingSettings} queueSetting={(kind, value) => queueSetting(session, kind, value)} send={control => void send(control)} request={api} commands={data.commands}
+          {showRuntimeControls && <ComposerSettings session={session} threadMenu={familyMenu(session, 'main')} stale={stale} closing={closing} busy={sending} navigating={!!pendingNavigation} pending={pendingSettings} queueSetting={(kind, value) => queueSetting(session, kind, value)} send={control => void send(control)} request={api} commands={data.commands}
             claudeTarget={claudeTarget} claudeAvailable={!!claudeTarget && !stale && !!claudeTarget.controllable && !!claudeTarget.advancedControls && !endRequests.current.has(claudeTarget.id) && !(closing && claudeTarget.id === session.id)}
             modelLists={data.modelLists} pinnedModels={data.pinnedModels} onPinnedChange={changePinnedModels} stageAgySkip={session.agySkip ? enabled => void stageAgySkip(session, enabled) : undefined}
             delivery={!inSwitch && native?.harness !== 'agy' && <DeliveryMode native={native?.harness} promptOnly={!!native && !nativeQueue} value={mode} disabled={!nativeQueue && available && sending} onChange={setMode} />} />}

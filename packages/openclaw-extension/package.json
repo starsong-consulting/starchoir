@@ -1,6 +1,6 @@
 {
   "name": "@starsong/starchoir-openclaw",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Starchoir channel plugin for OpenClaw: an authenticated coordinator channel and agent messaging tools.",
   "license": "AGPL-3.0-or-later",
   "type": "module",

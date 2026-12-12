@@ -15,12 +15,13 @@ const antigravityMarkup = '<g transform="translate(12 10)"><path d="M89.6992 93.
 export function HarnessMark({ harness }: { harness?: NativeHarness }) {
   const label = harnessLabel(harness), kind = harness ?? 'pi';
   const id = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (kind === 'vibe') return <svg className="harness-mark" data-harness="vibe" viewBox="0 0 24 24" role="img" aria-label={label}><title>{label}</title><path d="M2 3h5l5 13 5-13h5l-8 18h-4z" fill="#ff7000" /></svg>;
   if (kind === 'agy') return <svg className="harness-mark" data-harness="agy" viewBox="23 26 90 82" fill="none" role="img" aria-label={label}><title>{label}</title><g dangerouslySetInnerHTML={{ __html: antigravityMarkup.replaceAll('ag_fav_', `ag${id}_`) }} /></svg>;
   const mark = marks[kind];
   return <svg className="harness-mark" data-harness={kind} viewBox={mark.viewBox} role="img" aria-label={label}><title>{label}</title><path d={mark.d} fill={mark.fill} /></svg>;
 }
 // The mark shows the harness, so a "[claude] " tag or a bridge default such as "agy: folder" is redundant in a title.
-const harnessPrefix = /^(?:\[(?:pi|claude|codex|agy|gemini)\]\s*|(?:claude|codex|agy|gemini):\s+)/i;
+const harnessPrefix = /^(?:\[(?:pi|claude|codex|agy|gemini|vibe)\]\s*|(?:claude|codex|agy|gemini|vibe):\s+)/i;
 export function displayTitle(name: string | undefined) {
   const stripped = name?.replace(harnessPrefix, '').trim();
   return stripped || name;

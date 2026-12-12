@@ -23,7 +23,6 @@ export const threadShortcuts: Array<{ keys: string; description: string }> = [
   { keys: 'Alt+B', description: 'Open or close the thread lane' },
   { keys: 'Alt+L', description: 'Open the Layout menu to rearrange panes' },
   { keys: 'Cmd/Ctrl+Enter in a question', description: 'Send the answers' },
-  { keys: 'F2 on a thread tab', description: 'Rename the thread' },
 ];
 
 const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), summary, [contenteditable=true], [tabindex]:not([tabindex="-1"])';

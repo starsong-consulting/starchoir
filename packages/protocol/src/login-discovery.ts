@@ -5,10 +5,10 @@ import { homedir } from 'node:os';
 // Finds harness CLIs for logins and launches: the STARCHOIR_<NAME>_BIN override, else
 // PATH, the directory of this Node.js and ~/.local/bin. Never resolve relative PATH
 // entries against a session's project directory.
-export function loginBinary(name: 'claude'|'codex'|'agy'|'gemini'|'pi') {
+export function loginBinary(name: 'claude'|'codex'|'agy'|'gemini'|'vibe'|'pi') {
   const override = name === 'pi' ? undefined : process.env[`STARCHOIR_${name.toUpperCase()}_BIN`];
   const dirs = [...(process.env.PATH ?? '').split(delimiter), dirname(process.execPath), join(homedir(), '.local', 'bin')];
-  for (const file of override !== undefined ? [override] : dirs.filter(isAbsolute).map(dir => join(dir, name))) {
+  for (const file of override !== undefined ? [override] : dirs.filter(isAbsolute).map(dir => join(dir, name === 'vibe' ? 'vibe-acp' : name))) {
     try { if (isAbsolute(file) && statSync(file).isFile()) { accessSync(file, constants.X_OK); return file; } } catch { /* Not installed here. */ }
   }
 }

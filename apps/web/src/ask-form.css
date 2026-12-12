@@ -39,7 +39,7 @@
 .ask-form-bulk-controls { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-1); }
 .ask-form-rows { display:flex; flex-direction:column; gap:var(--s-1); margin:0; padding:0; list-style:none; }
 .ask-form-row { display:flex; flex-direction:column; gap:var(--s-2); padding:var(--s-2) var(--s-3); border:1px solid var(--line); border-radius:var(--r-2); background:var(--bg); }
-.ask-form-row[data-decided] { border-left:3px solid var(--accent-border); }
+.ask-form-row[data-decided] { border-color:var(--accent-border); }
 .ask-form-row[data-selected] { background:var(--selected); }
 .ask-form-row[data-invalid] { border-color:var(--danger); }
 .ask-form-row-main { display:grid; grid-template-columns:auto minmax(0,1fr); gap:var(--s-2) var(--s-3); align-items:start; }

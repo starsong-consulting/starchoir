@@ -5,6 +5,7 @@ import { agy } from './agy.ts';
 import { claude } from './claude.ts';
 import { codex } from './codex.ts';
 import { gemini } from './gemini.ts';
+import { vibe } from './vibe.ts';
 import { nativeHarness, nativeSessionId } from '../protocol/src/native-harness.ts';
 import { resolveHostEnvironment } from '@starsong/agentic-toolkit/host-env';
 // Launched from a service with a minimal PATH. The harness CLIs and the commands they run
@@ -27,7 +28,7 @@ const replace = execve && ((machine: string, id: string, title?: string, navigat
   if (navigation) { env.STARCHOIR_NATIVE_NAVIGATION = JSON.stringify(navigation); delete env.STARCHOIR_LAUNCH_ID; } else delete env.STARCHOIR_NATIVE_NAVIGATION;
   return execve(process.execPath, [process.execPath, process.argv[1], kind, executable, title ?? '', id, machine], env);
 });
-await host(kind, { claude, codex, agy, gemini }[kind], executable, process.cwd(), name || undefined, resume ? nativeSessionId.parse(resume) : undefined, { replace, expectedMachine }).catch(() => {
+await host(kind, { claude, codex, agy, gemini, vibe }[kind], executable, process.cwd(), name || undefined, resume ? nativeSessionId.parse(resume) : undefined, { replace, expectedMachine }).catch(() => {
   if (kind === 'claude') console.error('Check Claude Code auth status and stream-json CLI compatibility on the launch host.');
   console.error('Native harness could not start. Check installation, session identity and host enrollment.'); process.exitCode = 1;
 });

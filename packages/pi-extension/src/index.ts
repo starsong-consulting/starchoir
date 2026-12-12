@@ -52,7 +52,7 @@ import { initialHistory, findToolRows, LiveCapture } from './live-content.ts';
 import { historyTasks, tasksFromDetails } from './todos.ts';
 import { ProviderMonitor } from './provider-usage.ts';
 import { managedControlAllowed, managedInput, remoteModeAllowed, type ManagedRpcHost } from './managed-rpc.ts';
-import { indexedArchive, archivePointer } from './source-archive.ts';
+import { indexedArchive, archivePointer, vibeHandoff } from './source-archive.ts';
 import { attentionTool } from './attention.ts';
 import { focusTool } from './focus.ts';
 
@@ -224,9 +224,13 @@ export default function remoteAgent(pi: ExtensionAPI) {
             let control: Control = frame.control;
             if (control.kind === 'source_archive') {
               if (!current!.isIdle() || current!.hasPendingMessages() || waiting || pendingQuestion || compaction.active) return 'rejected_busy';
-              const result = indexedArchive(control.source);
-              if ('error' in result) return frame.archiveLookup ? result.error : 'rejected_archive';
-              control = { kind: 'prompt', text: archivePointer(control.source, result.archive, control.instruction, false, undefined, control.recent) };
+              const tail = vibeHandoff(control.source, control.instruction, control.recent);
+              if (tail) control = { kind: 'prompt', text: tail };
+              else {
+                const result = indexedArchive(control.source);
+                if ('error' in result) return frame.archiveLookup ? result.error : 'rejected_archive';
+                control = { kind: 'prompt', text: archivePointer(control.source, result.archive, control.instruction, false, undefined, control.recent) };
+              }
             }
             if (control.kind === 'slash') {
               if (!current!.isIdle() || current!.hasPendingMessages() || waiting || pendingQuestion || reloadPending || pendingNavigation) return 'rejected_busy';

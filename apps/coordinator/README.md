@@ -1,7 +1,7 @@
 # @starsong/starchoir
 
 The Starchoir coordinator: a web dashboard and control plane for coding agent sessions
-(Pi, Claude Code, Codex, Gemini CLI, Antigravity and OpenClaw) across your machines.
+(Pi, Claude Code, Codex, Gemini CLI, Mistral Vibe, Antigravity and OpenClaw) across your machines.
 
 ```sh
 npm install -g @starsong/starchoir

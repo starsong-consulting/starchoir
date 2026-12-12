@@ -6,6 +6,24 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
+### Added
+
+- Run [Mistral Vibe](docs/harnesses.md#mistral-vibe) with `vibe-acp`. Sign in through the browser, choose a model and thinking level, queue messages and start threads. Vibe can resume a saved session after its first turn. Switching away from Vibe shares recent messages only.
+- The OpenClaw plugin (`@starsong/starchoir-openclaw` 0.1.5) recognizes Vibe as a target for threads and harness switches.
+
+### Changed
+
+- Each pane has a thread picker in place of the row of buttons at the bottom.
+- Notification clicks focus an existing pane for the conversation, including in another dashboard window.
+
+### Fixed
+
+- Sending a message while its files are uploading keeps the active transfers running.
+- A harness switch retries an expired model selection in the destination it already started.
+- Retired sessions no longer replay their queues. The dashboard checks delivery receipts in batches.
+
 ## [0.3.0] - 2026-12-12
 
 ### Added

@@ -16,7 +16,7 @@ Supported agents:
 
 - [Pi](https://github.com/earendil-works/pi) sessions started normally in a
   terminal, through the `@starsong/starchoir-agent` Pi extension.
-- Claude Code, Codex, Gemini CLI and Antigravity sessions, launched from the
+- Claude Code, Codex, Gemini CLI, Mistral Vibe and Antigravity sessions, launched from the
   dashboard and bridged by the native host that ships with Starchoir.
 - OpenClaw assistants, through the
   `@starsong/starchoir-openclaw` channel plugin.
@@ -141,8 +141,8 @@ service files and other proxies.
 
 6. Optional: to launch sessions from the dashboard, set
    `STARCHOIR_LAUNCH_SESSIONS=on` on the coordinator. Claude Code, Codex, Gemini
-   CLI and Antigravity are offered on every machine whose launcher finds `claude`,
-   `codex`, `gemini` or `agy` on its `PATH`, next to its Node.js or in
+   CLI, Mistral Vibe and Antigravity are offered on every machine whose launcher finds
+   `claude`, `codex`, `gemini`, `vibe-acp` or `agy` on its `PATH`, next to its Node.js or in
    `~/.local/bin`. See [harnesses](docs/harnesses.md).
 
 7. Optional: connect OpenClaw with the `@starsong/starchoir-openclaw` plugin; see

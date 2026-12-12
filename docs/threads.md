@@ -30,16 +30,20 @@ guidance tells them to work inline unless you ask for a thread.
 
 ### Where threads appear
 
-Threads open in a lane beside their parent, with a tab per thread. In the
-sidebar they nest under their root session, and the root's row shows the state of
-its threads as dots. The message a thread was forked from carries a marker that
-opens it. **Threads** in the lane lists all of a conversation's threads.
+Threads open as tabs that you can split into separate panes. In the sidebar
+they nest under their root session, and the root's row shows the state of its
+threads as dots. The message a thread was forked from carries a marker that opens it.
 
-Alt+B opens and closes the thread lane, Alt+Shift+Up and Down switch between
-thread tabs, and F2 on a tab renames the thread.
+Select **Threads** at the right of the composer toolbar to see the whole family.
+The menu marks the current conversation and shows each thread's harness and
+status. Larger families have a search field. Use Up and Down to move through
+the list, Enter to open a conversation, or Escape to close the menu.
+
+Alt+B opens and closes the thread lane. Alt+Shift+Up and Down switch between
+threads. Select the title in the pane header to rename a thread.
 
 ![A thread open in a tab beside its parent session, nested in the sidebar](assets/screens/threads.webp)
-The Gemini CLI thread "v3 fixtures" open beside its parent "Firmware log parser". The sidebar nests both threads under the parent, and the strip above the composer switches between them.
+The Gemini CLI thread "v3 fixtures" open beside its parent "Firmware log parser". The sidebar nests both threads under the parent.
 
 ### Reports and messages
 
@@ -75,9 +79,9 @@ workspace.
 
 The harness picker next to the model picker continues a conversation in another
 harness, on the same machine and in the same directory. Pi, Claude Code, Codex,
-Gemini CLI and Antigravity conversations can switch to each other. Choose the
-model for the new session or keep the harness default. If you choose a model,
-Starchoir waits for the switch to that model before sending context.
+Gemini CLI, Mistral Vibe and Antigravity conversations can switch to each other.
+Choose the model for the new session or keep the harness default. If you choose
+a model, Starchoir waits for the switch to that model before sending context.
 
 When the source can end gracefully, the switch happens in place. The conversation
 keeps its place in the dashboard and its composer, the new session starts, and
@@ -90,8 +94,10 @@ to start the session without starting a turn. Otherwise Starchoir sends the
 context as soon as the session is ready. If the source cannot end gracefully,
 the picker starts a linked conversation and leaves the source running.
 
-The new session receives a pointer to the source transcript and, when available,
-the most recent messages. It can look up earlier details in the original transcript.
+When switching out of Mistral Vibe, the new session receives recent shared
+messages only. The full history stays in Vibe. For other harnesses the new
+session receives a pointer to the source transcript and, when available, the
+most recent messages. It can look up earlier details in the original transcript.
 Native harnesses get tools to search and read the source; Pi reads it directly.
 
 Pi sources need nothing extra. Some sources from other harnesses need

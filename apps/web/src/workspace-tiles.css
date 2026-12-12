@@ -48,10 +48,10 @@
 .workspace-view[data-tabbed] > .workspace-pane-header {
   border-bottom:0; background:linear-gradient(to top,var(--line) 1px,var(--pane-heading-bg) 1px);
 }
-/* Pane tabs: the shared Tabs component as classic tabs standing on the pane body, mirroring the thread strip that hangs from it. */
+/* Pane tabs sit on the pane body. */
 .workspace-tabs { display:flex; flex:1 1 0; align-self:stretch; min-width:3rem; padding-block-start:var(--s-2); overflow:auto hidden; scrollbar-width:thin; }
 .workspace-tabs > .command-tabs { flex:none; align-items:stretch; gap:var(--s-1); border-bottom:0; }
-.workspace-tabs .command-tab { display:flex; flex:none; align-items:center; min-width:2.5rem; max-width:12rem; border:1px solid transparent; border-bottom:0; border-radius:var(--r-1) var(--r-1) 0 0; color:var(--muted); }
+.workspace-tabs .command-tab { display:flex; flex:none; align-items:center; min-width:2.5rem; max-width:12rem; border:1px solid var(--line); border-bottom:0; border-radius:var(--r-1) var(--r-1) 0 0; color:var(--muted); }
 .workspace-tabs .command-tab:hover:not([data-selected]) { background:var(--hover); color:var(--text); }
 .workspace-tabs .command-tab[data-selected] { border-color:var(--line); background:var(--bg); color:var(--text); }
 .workspace-tabs .command-tabs[data-orientation] .command-tab > [role=tab] { flex:0 1 auto; min-width:0; min-height:0; height:100%; margin:0; padding:0 var(--s-3); border:0; border-radius:0; background:transparent; color:inherit; font-weight:400; }
@@ -175,46 +175,26 @@
 .sidebar-rail > .account-footer .command-label { display:none; }
 .sidebar-rail > .account-footer :is(.command-button,.command-icon-button) { width:var(--h-sm); min-width:var(--h-sm); height:var(--h-sm); min-height:var(--h-sm); padding:0; justify-content:center; }
 .sidebar-rail-tools { padding-bottom:var(--s-1); }
-.workspace-tabs .command-tab[data-labelled] { background:color-mix(in srgb,var(--label-color) 14%,transparent); box-shadow:inset 0 2px 0 var(--label-color); }
-.workspace-tabs .command-tab[data-labelled][data-selected] { background:color-mix(in srgb,var(--label-color) 22%,var(--bg)); }
-/* The active tab reads clearly even when tabs carry label colors: a strong top edge, the page background and a heavier title. */
-.workspace-tabs .command-tab[data-selected] { background:var(--bg); border-color:var(--line-strong); box-shadow:inset 0 3px 0 var(--accent); color:var(--text); }
-.workspace-tabs .command-tab[data-selected][data-labelled] { background:color-mix(in srgb,var(--label-color) 10%,var(--bg)); box-shadow:inset 0 3px 0 var(--label-color); }
 .workspace-tabs .command-tab[data-selected] .workspace-tab-title { font-weight:600; }
-.workspace-tabs .command-tab:not([data-selected]) { opacity:.82; }
-.workspace-tabs .command-tab:not([data-selected]):hover { opacity:1; }
+.workspace-tabs .command-tab[data-labelled]:not([data-selected]):not(:hover) { background:color-mix(in srgb,var(--label-color) 9%,transparent); }
+.workspace-view[data-focused] .workspace-tabs .command-tab[data-selected]:not([data-labelled]) { background:color-mix(in srgb,var(--accent) 10%,var(--bg)); color:var(--accent-ink); }
+.workspace-tabs .command-tab[data-selected][data-labelled] { background:color-mix(in srgb,var(--label-color) 18%,var(--bg)); color:var(--text); }
 /* Where a dragged tab will land. */
 .workspace-tabs .command-tab[data-drop=before] { box-shadow:inset 3px 0 0 var(--accent); }
 .workspace-tabs .command-tab[data-drop=after] { box-shadow:inset -3px 0 0 var(--accent); }
 /* Alerts belong to the browser tab, not to a pane: they float at the top right of the window, below the pane header row. */
 .in-page-alerts.window-alerts { position:fixed; z-index:1050; top:calc(var(--bar-h) * 2 + var(--s-1)); right:0; width:min(26rem + 2rem, 100vw); max-height:min(24rem,50dvh); padding:var(--s-1) var(--s-3) 1.5rem; pointer-events:none; }
 .in-page-alerts.window-alerts > * { pointer-events:auto; }
-/* Calmer tab rows: no fills on inactive tabs, label colors as a thin top line, close buttons only on hover or the active tab,
-   and the focus accent on the active tab of the focused pane instead of across the whole header. */
 .workspace-view[data-tabbed][data-focused] > .workspace-pane-header { box-shadow:none; }
-.workspace-tabs > .command-tabs { gap:0; }
-.workspace-tabs .command-tab { border:0; border-radius:var(--r-1) var(--r-1) 0 0; }
-.workspace-tabs .command-tab:not([data-selected]) + .command-tab:not([data-selected])::before { content:""; align-self:center; width:1px; height:55%; margin-inline-end:-1px; background:var(--line); }
-.workspace-tabs .command-tab[data-labelled]:not([data-selected]) { background:transparent; box-shadow:inset 0 2px 0 color-mix(in srgb,var(--label-color) 70%,transparent); }
-.workspace-tabs .command-tab[data-selected] { background:var(--bg); box-shadow:inset 0 2px 0 var(--line-strong), inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); }
-.workspace-tabs .command-tab[data-selected][data-labelled] { background:var(--bg); box-shadow:inset 0 2px 0 var(--label-color), inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); }
-.workspace-view[data-focused] .workspace-tabs .command-tab[data-selected]:not([data-labelled]) { box-shadow:inset 0 3px 0 var(--accent), inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); }
-.workspace-view[data-focused] .workspace-tabs .command-tab[data-selected][data-labelled] { box-shadow:inset 0 3px 0 var(--label-color), inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); }
-.workspace-tabs .command-tab:not([data-selected]) { opacity:1; color:var(--muted); }
 @media (hover:hover) and (pointer:fine) {
   .workspace-tabs .command-tab:not([data-selected]):not(:hover):not(:focus-within) > :not([role=tab]) { visibility:hidden; }
 }
-/* With tabs the label colors live on the tabs' top lines; the row itself stays neutral: white for the active tab, light grey around it. */
 .workspace-view[data-tabbed] > .workspace-pane-header { --pane-heading-bg:var(--bg-subtle); }
 /* Tighter tabs: the close button sits right after the title, and the status dot is small. */
 .workspace-tabs .command-tabs[data-orientation] .command-tab > [role=tab] { padding-inline-end:var(--s-1); }
 .workspace-tabs .command-tab > .command-icon-button { margin-inline-start:calc(-1 * var(--s-1)); margin-inline-end:var(--s-1); }
 .workspace-tabs [role=tab] .status-dot { width:6px; height:6px; flex:none; }
-/* Every tab has a light outline; labelled ones carry their color on the top edge. */
 .workspace-tabs > .command-tabs { gap:2px; }
-.workspace-tabs .command-tab:not([data-selected]) + .command-tab:not([data-selected])::before { content:none; }
-.workspace-tabs .command-tab:not([data-selected]) { box-shadow:inset 0 1px 0 var(--line), inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); }
-.workspace-tabs .command-tab[data-labelled]:not([data-selected]) { box-shadow:inset 0 2px 0 color-mix(in srgb,var(--label-color) 70%,transparent), inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); }
 .in-page-alerts.window-alerts { padding:var(--s-2) var(--s-4) var(--s-4); }
 .sidebar-rail-top { display:flex; flex:none; justify-content:center; padding:var(--s-2) 0 var(--s-1); }
 .sidebar-rail-top .command-icon-button { --icon-box:var(--h-sm); }
@@ -233,7 +213,7 @@
 .conversation-actions .pane-heading-actions { flex-wrap:nowrap; }
 /* A tab whose session waits for input pulses in the attention color until it is opened. */
 @keyframes tab-attention { 0%, 100% { background:color-mix(in srgb, var(--attention) 10%, transparent); } 50% { background:color-mix(in srgb, var(--attention) 32%, transparent); } }
-.workspace-tabs .command-tab[data-attention] { animation:tab-attention 1.6s ease-in-out infinite; box-shadow:inset 0 2px 0 var(--attention), inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); color:var(--text); }
+.workspace-tabs .command-tab[data-attention] { animation:tab-attention 1.6s ease-in-out infinite; color:var(--text); }
 .workspace-tabs .command-tab[data-attention] .workspace-tab-title { font-weight:600; }
 @media (prefers-reduced-motion:reduce) { .workspace-tabs .command-tab[data-attention] { animation:none; background:color-mix(in srgb, var(--attention) 22%, transparent); } }
 .workspace-session-row > .thread-group-toggle { position:absolute; inset-block:0; inset-inline-end:calc(var(--s-1) + var(--h-sm)); display:grid; place-items:center; width:var(--h-sm); padding:0; border:0; background:transparent; color:var(--muted); }

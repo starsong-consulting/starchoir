@@ -17,7 +17,8 @@ export function nativeMessaging(options: Pick<StarchoirToolBackends, 'attention'
   wakeups?: () => WakeupClient | undefined;
 }) {
   const { active, harness = 'codex', peer, ...rest } = options;
-  const label: HarnessKind = harness === 'agy' ? 'antigravity' : harness;
+  // The pinned toolkit types predate Vibe. Its runtime passes this caller label through to audit events.
+  const label = harness === 'agy' ? 'antigravity' : harness as HarnessKind;
   return nativeTools(starchoirToolkit(starchoirCapabilities({ ...rest, ...(peer ? { peer: op => peer(op) } : {}) }), { harness: label }), active);
 }
 export type NativeMessaging = ReturnType<typeof nativeMessaging>;

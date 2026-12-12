@@ -12,7 +12,7 @@ Object.assign(globalThis, { window: dom.window, document: dom.window.document, H
 const React = await import('react');
 const { render, fireEvent, waitFor, cleanup, act } = await import('@testing-library/react');
 const { ThreadPane, threadHasDraft } = await import('../apps/web/src/ThreadPane.tsx');
-const { ThreadStrip, markThreadSeen } = await import('../apps/web/src/ThreadStrip.tsx');
+const { ThreadMenu, markThreadSeen } = await import('../apps/web/src/ThreadStrip.tsx');
 const { ContentCache } = await import('../apps/web/src/content-cache.ts');
 const { DraftStore } = await import('../apps/web/src/drafts.ts');
 const { DeliveryModes } = await import('../apps/web/src/delivery-mode.ts');
@@ -42,8 +42,8 @@ test('the child lane has its own transcript pane and its composer sends to the t
     React.createElement('main', { id: 'workspace', className: 'workspace' }, React.createElement('div', { className: 'session-scroll', id: 'main-scroll' })),
     React.createElement(ThreadPane, { ...props, outbox: lane }));
   const ui = render(page(outbox(queued)));
-  const lane = ui.getByRole('tabpanel');
-  assert.equal(lane.tagName, 'SECTION'); assert.equal(lane.id, 'threads-t1-panel'); assert.equal(lane.getAttribute('aria-labelledby'), 'threads-t1-tab');
+  const lane = ui.getByRole('region', { name: 'Thread pane: Flaky upload test' });
+  assert.equal(lane.tagName, 'SECTION'); assert.equal(lane.id, 'threads-t1-panel'); assert.equal(lane.hasAttribute('aria-labelledby'), false);
   assert.equal(ui.container.querySelectorAll('main').length, 1);
   const row = await waitFor(() => ui.getByText('Transcript of t1'));
   const scroll = lane.querySelector(':scope > .session-scroll')!;
@@ -97,7 +97,7 @@ test('a file attached in the thread composer goes to the thread with the message
     const handed: (Map<string, { file: File }> | undefined)[] = [];
     const lane = outbox(queued, { queue: (...args) => { queued.push(args); handed.push(args[4](args[3].map(item => item.id))); return ''; } });
     const ui = render(React.createElement(ThreadPane, { id: 'threads', session: thread('t1', 'Flaky upload test', { files: true }), contentCache: new ContentCache(), request: async () => ({ status: 'accepted' }), loadContent, inventoryAt: Date.now(), outbox: lane, machineName: 'build box' }));
-    const panel = ui.getByRole('tabpanel');
+    const panel = ui.getByRole('region', { name: 'Thread pane: Flaky upload test' });
     const picker = panel.querySelector<HTMLInputElement>('input[type=file]')!;
     const file = new dom.window.File(['log line'], 'ci.log', { type: 'text/plain' });
     fireEvent.change(picker, { target: { files: [file] } });
@@ -114,35 +114,28 @@ test('a file attached in the thread composer goes to the thread with the message
   } finally { globalThis.fetch = fetch; }
 });
 
-test('the strip is a tab list named Threads whose tab names carry state, report, unread and draft', () => {
+test('the thread menu carries state, report, unread and draft indicators', () => {
   const report = { id: 'r', at: 9, excerpt: 'Found it', seen: false };
   const one = thread('t1', 'Flaky upload test', { thread: { parent: { machine: 'm', localId: 'local-root' }, title: 'Flaky upload test', creator: 'agent', createdBy: { machine: 'm', localId: 'local-root' }, archived: false, createdAt: 5, report } });
   const two = thread('t2', 'Retry logic', { orderAt: 20 }), three = thread('t3', 'Parser split');
   const selections: string[] = [];
   const props = { id: 'threads', main, threads: [one, two, three], activity: (row: ThreadPaneSession) => ({ kind: row.id === 't1' ? 'waiting' : 'idle' }), hasDraft: (row: ThreadPaneSession) => row.id === 't3', onSelect: (row: ThreadPaneSession) => { selections.push(row.id); } };
-  const ui = render(React.createElement(ThreadStrip<ThreadPaneSession>, { ...props, placement: 'lane', selected: 't1' }));
-  const list = ui.getByRole('tablist', { name: 'Threads' });
-  assert.equal(list.getAttribute('aria-orientation'), 'horizontal');
-  const first = ui.getByRole('tab', { name: 'Flaky upload test, waiting for input, report pending' });
-  assert.equal(first.getAttribute('aria-selected'), 'true'); assert.equal(first.getAttribute('aria-controls'), 'threads-t1-panel'); assert.equal(first.id, 'threads-t1-tab');
+  const ui = render(React.createElement(ThreadMenu<ThreadPaneSession>, { ...props, selected: 't1' }));
+  const trigger = ui.getByRole('button', { name: 'Threads' });
+  assert.ok(trigger.hasAttribute('data-unread')); fireEvent.click(trigger);
+  const first = ui.getByRole('button', { name: 'Flaky upload test, waiting for input, report pending' });
+  assert.equal(first.getAttribute('aria-current'), 'page');
   assert.equal(first.title, 'Started by Upload pipeline rework');
   assert.equal(first.querySelector('.status-dot.waiting')!.getAttribute('aria-hidden'), 'true');
-  assert.equal(first.querySelectorAll('.thread-tab-badge, .thread-tab-unread, .thread-tab-draft').length, 1);
-  const second = ui.getByRole('tab', { name: 'Retry logic, unread' });
-  assert.equal(second.getAttribute('aria-selected'), 'false');
-  assert.ok(ui.getByRole('tab', { name: 'Parser split, draft' }));
-  assert.equal(ui.getAllByRole('tab')[0].getAttribute('aria-label'), 'Upload pipeline rework');
+  assert.match(first.textContent!, /Report/);
+  const second = ui.getByRole('button', { name: 'Retry logic, unread' });
+  assert.equal(second.hasAttribute('aria-current'), false);
+  assert.ok(ui.getByRole('button', { name: 'Parser split, draft' }));
+  assert.ok(ui.getByRole('button', { name: 'Upload pipeline rework' }));
   assert.equal(first.querySelector('button, [role=button]'), null);
   act(() => markThreadSeen(two));
-  assert.ok(ui.getByRole('tab', { name: 'Retry logic' }));
+  assert.ok(ui.getByRole('button', { name: 'Retry logic' }));
+  assert.equal(trigger.hasAttribute('data-unread'), false);
   fireEvent.click(second); assert.deepEqual(selections, ['t2']);
-
-  // The parent leads in the dock as well. Arrow keys move focus without opening another conversation.
-  ui.rerender(React.createElement(ThreadStrip<ThreadPaneSession>, { ...props, placement: 'dock', selectedPanel: 'workspace' }));
-  const tabs = ui.getAllByRole('tab');
-  assert.equal(tabs[0].getAttribute('aria-label'), 'Upload pipeline rework'); assert.equal(tabs[0].getAttribute('aria-selected'), 'true'); assert.equal(tabs[0].getAttribute('aria-controls'), 'workspace');
-  assert.ok(tabs.slice(1).every(tab => tab.getAttribute('aria-selected') === 'false' && !tab.hasAttribute('aria-controls')));
-  assert.deepEqual(tabs.map(tab => tab.tabIndex), [0, -1, -1, -1]);
-  fireEvent.keyDown(tabs[0], { key: 'ArrowRight' });
-  assert.equal(document.activeElement, tabs[1]); assert.deepEqual(selections, ['t2']);
+  assert.equal(ui.queryByRole('dialog'), null);
 });
