@@ -209,6 +209,11 @@ const Message = React.memo(function Message({ entry, compact, sessionId, online,
   if (entry.row.kind !== 'message') return null;
   const row = entry.row.body ? { ...entry.row, text, truncated: false } : entry.row;
   const provenance = row.provenance;
+  if (row.role === 'user' && !provenance && row.text.startsWith('This conversation continues the ') && row.text.includes(' conversation from another harness. This message is only for orientation:')) {
+    const instruction = row.text.split('\n\nInstruction: ')[1]?.split('\n\nThe most recent messages of that conversation, oldest first:')[0];
+    return <><details className="injected-body"><summary>Harness handoff · <Time at={entry.at} /></summary><pre>{row.text}</pre></details>
+      {instruction && <article className="message-row user plain"><SafeMarkdown text={instruction} /></article>}</>;
+  }
   const replyAction = reply && !notice && row.state === 'complete' && !row.failure ? <button className="message-icon" type="button" aria-label="Reply" title="Reference this message in a reply" onClick={() => reply(entry)}><ActionIcon name="reply" /></button> : undefined;
   // Rows the harness added itself: a report or message from another agent, or its own notices.
   const injected = provenance?.source === 'harness' ? provenance.kind : undefined;
@@ -226,18 +231,21 @@ const Message = React.memo(function Message({ entry, compact, sessionId, online,
     {row.failure && !row.text.startsWith(failureLabel(row.failure)) && <p className="provider-failure-label">{failureLabel(row.failure)}</p>}{row.failure ? <pre className="provider-error-text">{row.text.replace(/\n{2,}/g, '\n').trim()}</pre> : <>{reference && <div className="message-reply-reference" title={reference.timestamp}>{original ? <button className="internal-ref" type="button" onClick={() => reveal(original)}>In reply to {reference.sender}</button> : <strong>In reply to {reference.sender}</strong>}{reference.excerpt && <p>{reference.excerpt}</p>}</div>}{tasks ? <><TaskList tasks={tasks.notifications} />{tasks.rest && <SafeMarkdown text={tasks.rest} />}</> : json ? <JsonMessage value={json.value} /> : fromAgent && row.text.length > 400 ? <details className="injected-body"><summary>{messageSummary(row.text)}</summary><SafeMarkdown text={row.text} /></details> : <SafeMarkdown text={sessionNotice?.text ?? reference?.body ?? row.text} />}</>}{notice && <p role="status">{notice}</p>}{row.truncated && <p className="preview-warning">{name === 'Pi' ? 'Shortened here — the terminal has the full text.' : 'Only part of this message was shared.'}</p>}<footer ref={meta} className="message-meta">{compact ? <MessageMenu row={row} article={article} disabled={!!notice} reply={reply && !notice && row.state === 'complete' && !row.failure ? () => reply(entry) : undefined} /> : <span className="message-actions">{replyAction}<MessageCopy text={row.text} article={article} disabled={!!notice} /><MessageHistory row={row} /></span>}<Time at={entry.at} /></footer></article><ThreadMarkers row={row} /></>;
 });
 /** The conversation this session was handed off from; its saved rows show above this session's own history. */
-export interface PreviousConversation { label: string; load(before: number | undefined, signal: AbortSignal): Promise<{ rows: ContentEntry[]; cursor?: number }> }
+interface PreviousCursor { index: number; before?: number }
+export interface PreviousConversation { label: string; seamless: boolean; load(cursor: PreviousCursor | undefined, signal: AbortSignal): Promise<{ rows: ContentEntry[]; cursor?: PreviousCursor }> }
 function usePreviousConversation(previous?: PreviousConversation) {
-  const [state, setState] = React.useState<{ rows: ContentEntry[]; loaded: boolean; busy: boolean; error: string; cursor?: number }>({ rows: [], loaded: false, busy: false, error: '' });
+  const [state, setState] = React.useState<{ rows: ContentEntry[]; loaded: boolean; busy: boolean; error: string; cursor?: PreviousCursor }>({ rows: [], loaded: false, busy: false, error: '' });
   const controller = React.useRef<AbortController | undefined>(undefined);
   React.useEffect(() => () => controller.current?.abort(), []);
   const load = () => {
     if (!previous || state.busy || state.loaded && state.cursor === undefined) return;
     const signal = (controller.current = new AbortController()).signal; setState(current => ({ ...current, busy: true, error: '' }));
     // Rows belong to another session: prefix ids so they never collide, and drop lazy bodies that would be fetched from this one.
-    previous.load(state.loaded ? state.cursor : undefined, signal).then(({ rows, cursor }) => setState(current => ({ loaded: true, busy: false, error: '', cursor, rows: [...rows.map(entry => ({ ...entry, history: true, group: entry.group && `previous:${entry.group}`, row: { ...entry.row, id: `previous:${entry.row.id}`, ...(entry.row.kind === 'message' && entry.row.body ? { body: undefined, truncated: true } : {}) } as ContentEntry['row'] })), ...current.rows] })),
+    const prefix = `previous:${state.cursor?.index ?? 0}:`;
+    previous.load(state.loaded ? state.cursor : undefined, signal).then(({ rows, cursor }) => !signal.aborted && setState(current => ({ loaded: true, busy: false, error: '', cursor, rows: [...rows.map(entry => ({ ...entry, history: true, group: entry.group && prefix + entry.group, row: { ...entry.row, id: prefix + entry.row.id, ...(entry.row.kind === 'message' && entry.row.body ? { body: undefined, truncated: true } : {}) } as ContentEntry['row'] })), ...current.rows] })),
       () => { if (!signal.aborted) setState(current => ({ ...current, busy: false, error: 'Could not load the previous conversation.' })); });
   };
+  React.useEffect(() => { if (previous?.seamless) load(); }, [previous?.seamless]);
   return { ...state, more: state.cursor !== undefined, load };
 }
 // Like a messenger, consecutive messages from one sender show the name once. Tool calls between
@@ -451,9 +459,9 @@ export function Conversation({ positions, content, confirmed, sessionId, loadHis
   return <ApprovalReceipts.Provider value={receipts}><ToolClock active={confirmed && content.connected && rows.some(entry => entry.row.kind === 'tool' && entry.row.state === 'running' && !entry.history)} offset={clockOffset}><div className="conversation" ref={container}>
     {!!audit.length && <details className="permission-audit"><summary>Permission audit · {audit.length}</summary><ul>{audit.map((text, index) => <li key={index}>{text}</li>)}</ul></details>}
     {controlsTarget ? createPortal(controls, controlsTarget) : controls}
-    {previous && !earlier.loaded && !(content.historyAvailable && loadHistory && older.more) && <div className="older-messages"><button type="button" disabled={earlier.busy} onClick={() => { following.current = false; earlier.load(); }}>{earlier.busy ? 'Loading the previous conversation…' : `Show the previous ${previous.label} conversation`}</button>{earlier.error && <p role="status">{earlier.error}</p>}</div>}
-    {earlier.loaded && earlier.more && <div className="older-messages"><button type="button" disabled={earlier.busy} onClick={() => { following.current = false; earlier.load(); }}>{earlier.busy ? 'Loading…' : `Load earlier ${previous!.label} messages`}</button>{earlier.error && <p role="status">{earlier.error}</p>}</div>}
-    {earlier.loaded && <p className="history-boundary previous-boundary" role="separator"><span>{earlier.rows.length ? `Previous ${previous!.label} conversation` : `The previous ${previous!.label} conversation has no saved messages`}</span></p>}
+    {previous && !earlier.loaded && (earlier.error || !previous.seamless) && !(content.historyAvailable && loadHistory && older.more) && <div className="older-messages"><button type="button" disabled={earlier.busy} onClick={() => { following.current = false; earlier.load(); }}>{earlier.busy ? 'Loading the previous conversation…' : `Show the previous ${previous.label} conversation`}</button>{earlier.error && <p role="status">{earlier.error}</p>}</div>}
+    {earlier.loaded && earlier.more && <div className="older-messages"><button type="button" disabled={earlier.busy} onClick={() => { following.current = false; earlier.load(); }}>{earlier.busy ? 'Loading…' : previous?.seamless ? 'Load earlier messages' : `Load earlier ${previous?.label} messages`}</button>{earlier.error && <p role="status">{earlier.error}</p>}</div>}
+    {earlier.loaded && previous && !previous.seamless && <p className="history-boundary previous-boundary" role="separator"><span>{earlier.rows.length ? `Previous ${previous!.label} conversation` : `The previous ${previous!.label} conversation has no saved messages`}</span></p>}
     {content.historyAvailable && loadHistory && <div className="older-messages"><button type="button" disabled={older.busy || !older.more || !content.connected} onClick={() => { following.current = false; void older.fetchPage(); }}>{older.busy ? 'Loading older messages…' : older.more ? 'Load older messages' : 'No more older messages'}</button>{older.notice && <p role="status">{older.notice}</p>}</div>}
     {(channel !== 'All' || thread) && <p className="channel-notice">Filtering loaded entries only.{channel === 'Reply requests' && ' Requests may already be answered; this is not a live pending queue.'}{thread && <> Thread view. <button type="button" onClick={() => setThread(undefined)}>Show all messages</button></>}</p>}
     {!!content.gaps && <p className="preview-warning" role="status">{content.gaps} updates were dropped, so some entries may be incomplete.</p>}

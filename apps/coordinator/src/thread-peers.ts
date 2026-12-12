@@ -36,6 +36,8 @@ export interface ThreadPeerDeps {
   isDispatcher(source: ThreadCaller): boolean;
   /** Any known conversation by localId (and machine when the localId exists on two machines). */
   lookup(localId: string, machine?: string): Conversation | 'not_found' | 'invalid';
+  /** The system tags of a conversation: read-only for sessions. */
+  tags(row: Conversation): Record<string, string>;
   /** Thread metadata of this conversation changed: publish the inventory. */
   changed(row: Conversation): void;
 }
@@ -74,8 +76,9 @@ export async function threadPeer(deps: ThreadPeerDeps, source: ThreadCaller, ope
   if (operation.method === 'thread_family') {
     const entry = (row: Conversation): FamilyEntry | undefined => {
       const member = deps.member(row); if (!member) return undefined;
-      const record = threads.get(row); const info = record && threads.info(record);
+      const record = threads.get(row); const info = record && threads.info(record); const tags = deps.tags(row);
       return {
+        ...(Object.keys(tags).length ? { tags } : {}),
         session: member.session, machine: member.machine, machineName: member.machineName.slice(0, 80), name: member.name.slice(0, 120), localId: member.localId, runtime: member.runtime,
         state: member.online ? member.state : 'ended', pending: member.online && member.pending, ...(info?.title ? { title: info.title } : {}), harness: nativeIdentity(member.localId)?.harness ?? 'pi',
         ...(operation.lifecycle ? { ephemeral: !!info?.ephemeral, done: !!info?.done } : {}),

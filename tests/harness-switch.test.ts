@@ -5,6 +5,7 @@ import { FakeAgent, harness, sleep, until as wait } from '../packages/test-fixtu
 import { attach, detached, recordRequest, sampleCard } from './fixtures/conversation-records.ts';
 import { hash } from '../packages/protocol/src/local.ts';
 import { createCoordinator } from '../apps/coordinator/src/server.ts';
+import { AgentClient } from '../packages/pi-extension/src/client.ts';
 
 const until = (predicate: () => boolean) => wait(predicate, 12_000);
 async function fixture(sourceId = 'codex:source', brokerOptions: ConstructorParameters<typeof FakeAgent>[2] = {}) {
@@ -111,7 +112,7 @@ for (const inputStatus of ['invoked', 'sending']) test(`recover a persisted empt
     const pointer = randomUUID(), prompt = randomUUID(), end = randomUUID(), text = 'synthetic next turn';
     // Seed the pre-upgrade snapshot, including the crash window before the FIFO mirrors its command receipt.
     const db = h.app.store.db;
-    db.prepare("INSERT INTO harness_switches VALUES(?,?,?,?,?,?,'draining','',?,?,1)").run(body.id,session.id,session.id,destination.id,body.cwd,session.workspaceId,pointer,end);
+    db.prepare("INSERT INTO harness_switches VALUES(?,?,?,?,?,?,'draining','',?,?,1,0,NULL,NULL)").run(body.id,session.id,session.id,destination.id,body.cwd,session.workspaceId,pointer,end);
     const receipt = db.prepare("INSERT INTO commands VALUES (?,?,?,?,?,?,?,0,0,'invoked','','fixture')");
     receipt.run(pointer,destination.id,dest.runtime,1,'source_archive',hash(''),0);
     receipt.run(prompt,destination.id,dest.runtime,2,'prompt',hash(text),text.length);
@@ -180,7 +181,7 @@ test('a switch held on an uncertain receipt continues once that receipt resolves
   const switches = new HarnessSwitches(store, session => endpoint(session), (commandId) => { sent.push(commandId); });
   const phase = () => switches.get(id)!.phase;
   try {
-    store.db.prepare(`INSERT INTO harness_switches VALUES(?,?,?,?,?,?,'held','Archive: uncertain',?,?,0)`).run(id, 'source', 'source', 'dest', '/work', 'default', pointer, ending);
+    store.db.prepare(`INSERT INTO harness_switches VALUES(?,?,?,?,?,?,'held','Archive: uncertain',?,?,0,0,NULL,NULL)`).run(id, 'source', 'source', 'dest', '/work', 'default', pointer, ending);
     store.db.prepare(`INSERT INTO commands VALUES(?,?,?,1,'source_archive','h',0,0,0,'uncertain','r','o')`).run(pointer, 'dest', 'runtime');
     switches.resume(new Set([randomUUID()])); assert.equal(phase(), 'held');
     store.db.prepare("UPDATE commands SET status='invoked' WHERE id=?").run(pointer); switches.resume(new Set([pointer]));
@@ -220,7 +221,106 @@ test('a thread switched to another harness keeps its place under the parent', as
     assert.equal((await f.launch()).status,202);
     await until(()=>broker.commands.length===1); broker.result(broker.commands[0]);
     const dest = f.connect('fresh',body.id,{sourceArchive:true}); await until(()=>dest.registered);
-    await until(()=>!!f.state()?.destination);
+    await until(()=>dest.commands.length===1); dest.result(dest.commands[0]);
+    await until(()=>!!f.state()?.switched);
     assert.deepEqual({...db.prepare('SELECT parentLocalId FROM threads WHERE machine=? AND localId=?').get(host.machine,'fresh')},{parentLocalId:'claude:parent'});
   } finally {await f.close();}
+});
+
+test('Send history now releases deferred context only once after the switch completes', async () => {
+  const f = await fixture();
+  try {
+    const { body, broker } = f;
+    assert.equal((await f.post('/api/launch', { ...body, hold: true, model: 'vendor/new' })).status, 202);
+    await until(() => broker.commands.length === 1); broker.result(broker.commands[0]);
+    const dest = f.connect('fresh', body.id, { sourceArchive: true });
+    await until(() => dest.commands.length === 1);
+    assert.partialDeepStrictEqual(f.state(), { hold: 1, harness: 'pi', model: 'vendor/new' });
+    const finish = () => f.post('/api/switch-finish', { id: body.id });
+    assert.equal(f.source.commands.length, 0);
+    dest.result(dest.commands[0]); await until(() => f.source.commands.length === 1);
+    assert.equal(f.source.commands[0].control.kind, 'end');
+    f.source.result(f.source.commands[0]); f.source.close(); await until(() => f.state().phase === 'complete');
+    assert.deepEqual(dest.commands.map(c => c.control.kind), ['model']);
+    assert.equal((await finish()).status, 200); assert.equal((await finish()).status, 409);
+    await until(() => dest.commands.length === 2);
+    assert.deepEqual(dest.commands[1].control, { kind: 'source_archive', source: 'codex:source', instruction: '' });
+    dest.result(dest.commands[1]); await until(() => f.state().phase === 'complete');
+    assert.equal(f.state().hold, 0);
+  } finally { await f.close(); }
+});
+
+test('waiting for the first message defers only context, not model, ownership, or retirement', async () => {
+  const f = await fixture(); const {h,host,body,source,broker} = f;
+  try {
+    const db = h.app.store.db;
+    db.prepare("INSERT INTO role_assignments VALUES (?,?,'reviewer')").run(host.machine,'codex:source');
+    db.prepare("INSERT INTO threads(machine,localId,parentMachine,parentLocalId,archived,created) VALUES (?,?,?,?,0,1)").run(host.machine,'child',host.machine,'codex:source');
+    assert.equal((await f.post('/api/launch',{...body,hold:true,model:'openai-codex/gpt-6.3-astra'})).status,202);
+    await until(()=>broker.commands.length===1); broker.result(broker.commands[0]);
+    const dest = f.connect('fresh',body.id,{sourceArchive:true}); await until(()=>dest.registered);
+    await until(()=>dest.commands.length===1);
+    assert.deepEqual(dest.commands[0].control,{kind:'model',provider:'openai-codex',modelId:'gpt-6.3-astra'});
+    dest.result(dest.commands[0]);
+    await until(()=>source.commands.length===1); assert.equal(source.commands[0].control.kind,'end');
+    source.result(source.commands[0]); source.close(); await until(()=>f.state().phase==='complete');
+    assert.equal(f.state().switched,1); assert.equal(f.state().hold,1);
+    assert.equal(db.prepare("SELECT parentLocalId FROM threads WHERE localId='child'").get()?.parentLocalId,'fresh');
+    await sleep(300); assert.equal(dest.commands.length,1);
+    assert.equal((await f.enqueue('Please continue with the parser')).status,200);
+    assert.equal(f.state().phase, 'archive'); // input submission itself advances the switch
+    await until(()=>dest.commands.length===2);
+    assert.deepEqual(dest.commands[1].control,{kind:'source_archive',source:'codex:source',instruction:'Please continue with the parser'});
+    dest.result(dest.commands[1]);
+    await until(()=>f.state().pending===0);
+    await sleep(300); assert.equal(dest.commands.length,2);
+    assert.equal(db.prepare('SELECT 1 FROM role_assignments WHERE machine=? AND localId=?').get(host.machine,'codex:source'),undefined);
+    assert.ok(db.prepare("SELECT 1 FROM role_assignments WHERE machine=? AND localId=? AND role='reviewer'").get(host.machine,'fresh'));
+    assert.equal(db.prepare("SELECT parentLocalId FROM threads WHERE localId='child'").get()?.parentLocalId,'fresh');
+    await until(()=>f.state().phase==='complete'); assert.equal(f.state().hold,0);
+    assert.equal(source.commands.length,1);
+  } finally {await f.close();}
+});
+
+for (const outcome of ['invoked', 'rejected_model']) test(`peer switch scopes model changes and gates the handoff on the model receipt: ${outcome}`, async () => {
+  const f = await fixture(); const { h, host, source, broker } = f;
+  const peer = new AgentClient({ config: host, runtime: randomUUID(), peers: true,
+    summary: () => ({ localId: 'caller', cwd: '/work', state: 'idle', pending: false }), execute: () => 'invoked', status() {} });
+  peer.start();
+  try {
+    await until(() => peer.isConnected);
+    assert.equal((await h.request('/api/peer-machines', { machine: host.machine, enabled: true })).status, 200);
+    const db = h.app.store.db, localId = source.summary.localId;
+    const change = { method: 'session_switch', localId, model: 'codex/fast' } as const;
+    assert.deepEqual(await peer.peer({ ...change, localId: 'caller' }), { kind: 'error', error: 'invalid' });
+    db.prepare("INSERT INTO workspace_memberships VALUES (?,?,'remote')").run(host.machine, localId);
+    assert.deepEqual(await peer.peer(change), { kind: 'error', error: 'denied' });
+    db.prepare("INSERT INTO workspace_memberships VALUES (?,'caller','remote')").run(host.machine);
+    source.summary.models = ['codex/fast']; source.beat();
+    await until(() => !!h.app.inventory().modelLists[`${host.machine}/codex`]);
+    assert.deepEqual(await peer.peer({ ...change, model: 'codex/typo' }), { kind: 'error', error: 'invalid', models: ['codex/fast'] });
+    assert.partialDeepStrictEqual(await peer.peer(change), { kind: 'session_switch', status: 'model_requested' });
+    await until(() => source.commands.length === 1);
+    assert.deepEqual(source.commands[0].control, { kind: 'model', provider: 'codex', modelId: 'fast' }); source.result(source.commands[0]);
+    db.prepare("DELETE FROM workspace_memberships WHERE localId='caller'").run();
+    if (outcome === 'invoked') {
+      for (const id of ['caller', localId]) db.prepare("INSERT INTO project_assignments VALUES (?,?,'shared','manual',1)").run(host.machine, id);
+    } else {
+      for (const [id, parent] of [[localId, 'child'], ['child', 'caller']]) db.prepare('INSERT INTO threads(machine,localId,parentMachine,parentLocalId,created) VALUES (?,?,?,?,1)').run(host.machine, id, host.machine, parent);
+    }
+    const reply = await peer.peer({ ...change, harness: 'pi', model: 'vendor/new' });
+    assert.ok(reply.kind === 'session_switch' && reply.status === 'switching' && reply.id, JSON.stringify(reply));
+    await until(() => broker.commands.length === 1); broker.result(broker.commands[0]);
+    const dest = f.connect('fresh', reply.id, { sourceArchive: true }); dest.summary.models = ['provider/new'];
+    await until(() => dest.commands.length === 1);
+    assert.deepEqual(dest.commands[0].control, { kind: 'model', provider: 'provider', modelId: 'new' });
+    dest.result(dest.commands[0], outcome);
+    if (outcome === 'invoked') {
+      await until(() => dest.commands.length === 2); assert.equal(dest.commands[1].control.kind, 'source_archive');
+    } else {
+      await until(() => f.state().phase === 'held'); assert.match(String(f.state().reason), /rejected_model/);
+      assert.equal(dest.commands.length, 1); assert.equal(source.commands.length, 1);
+      assert.equal(db.prepare('SELECT parentLocalId FROM threads WHERE localId=?').get(localId)?.parentLocalId, 'child');
+    }
+  } finally { peer.stop(); await f.close(); }
 });

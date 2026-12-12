@@ -58,6 +58,7 @@ export function deleteConversation(store: Store, id: string, isLive: (id: string
     store.db.prepare('DELETE FROM session_suggestions WHERE machine=? AND localId=?').run(...parameters);
     store.db.prepare('DELETE FROM focus_dismissals WHERE machine=? AND localId=?').run(...parameters);
     store.db.prepare('DELETE FROM resume_tmux_names WHERE machine=? AND localId=?').run(...parameters);
+    store.db.prepare('DELETE FROM conversation_tags WHERE machine=? AND localId=?').run(...parameters);
     const labels = store.db.prepare('DELETE FROM conversation_labels WHERE machine=? AND localId=?').run(...parameters);
     if (labels.changes) store.db.exec('UPDATE labels_clock SET version=version+1 WHERE id=1');
     store.db.prepare('DELETE FROM sessions WHERE machine=? AND localId=?').run(...parameters);

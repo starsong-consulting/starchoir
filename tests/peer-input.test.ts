@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parsePeerInput, peerInput, type MessageProvenance } from '../packages/protocol/src/messages.ts';
 
-const machine = '52aafc15-0586-4104-8afd-d0967a72314f', runtime = 'c9847f59-8b8b-4e10-8cf8-40149f320ae9', id = '1606e829-dd6f-42ec-b0bc-a324ab24e2bb';
+const machine = '2f1b15d4-1e82-42e6-ae41-41eacc644500', runtime = 'c51ad623-498a-4d8b-9941-e5ac9483e2dc', id = 'cbb7ec18-eca6-4f45-af2b-84886ef3132c';
 const coordinator = (extra: Partial<MessageProvenance> = {}): MessageProvenance => ({ source: 'coordinator', origin: 'agent', trust: 'authenticated', id, threadId: id,
   sender: { id: `${machine}/${runtime}/claude:abc`, name: 'docs writer' }, ...extra });
 

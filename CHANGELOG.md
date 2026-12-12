@@ -6,6 +6,27 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
+### Added
+
+- Each dashboard window can focus on a project or a group of threads. Thread groups in the sidebar can collapse and expand.
+- When switching harnesses, you can choose the destination model and wait until your first message to start the new turn. The new session receives recent context, and roles and threads follow the conversation.
+- `end_session` without a `localId` ends the calling session once its current turn is over (status `ends_after_turn`). Call `archive_session` first to also hide it.
+- `thread_create` checks the requested model against the target harness and suggests the closest names when there's no match.
+- System tags: coordinator-owned key/value tags per conversation that sessions can read in `thread_family` but not change. Threads inherit the inheritable ones, and a conversation continued under another id keeps all of them. The Dispatcher is now the conversation tagged `role=dispatcher` (assigned once to the first local Claude session named Dispatcher), so a name alone no longer makes a session the Dispatcher.
+
+### Changed
+
+- The optional [mail broker](packages/mail-broker/README.md) now uses Starchoir Agent Mail. Install the service and configure a token for each granted machine before updating the broker.
+- Model pickers remember the last catalog from each machine.
+
+### Fixed
+
+- Retrying a queued message no longer submits it twice.
+- Resuming the original conversation after switching harnesses now opens that conversation.
+- The expand button stays inside the message box and appears from the third line.
+
 ## [0.2.0] - 2026-12-11
 
 ### Added

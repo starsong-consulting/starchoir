@@ -10,7 +10,7 @@ import type { Command, MachineConfig } from '../../protocol/src/index.ts';
 import { MAIL_REQUEST, MAIL_RESPONSE, MAIL_LIMIT, mailPacket, mailRequest, type MailOperation, type MailResponse } from '../../protocol/src/mail-rpc.ts';
 interface Grant { accounts: string[]; drafts: boolean; }
 interface RecordRow { owner: string; id: string; hash: string; created: number; status: string; result: string | null; }
-interface Options { config: MachineConfig; stateDir: string; grants: Record<string, Grant>; accounts: Record<string, { email: string; backend: string; fromAliases?: string[] }>; execute: (operation: MailOperation) => Promise<unknown>; socket?: (url: URL) => WebSocket; status?: (value: string) => void; }
+interface Options { config: MachineConfig; stateDir: string; grants: Record<string, Grant>; execute: (operation: MailOperation, machine: string) => Promise<unknown>; socket?: (url: URL) => WebSocket; status?: (value: string) => void; }
 const write = (operation: MailOperation) => operation.action === 'draft_create' || operation.action === 'draft_edit';
 export class MailBroker {
   readonly runtime = randomUUID(); readonly localId: string; readonly client: AgentClient;
@@ -50,7 +50,6 @@ export class MailBroker {
     try { request = mailRequest.parse(JSON.parse(command.control.text.slice(MAIL_REQUEST.length))); } catch { return; }
     const { id, operation } = request; const sender = command.peer!.sender; const owner = JSON.stringify([sender.machine, sender.localId]); const grant = this.options.grants[sender.machine];
     if (!grant || operation.account && !grant.accounts.includes(operation.account) || write(operation) && !grant.drafts) return this.reply(command, { id, status: 'denied' });
-    if (operation.action === 'accounts') return this.reply(command, this.page(id, id, JSON.stringify({ accounts: grant.accounts.flatMap(alias => this.options.accounts[alias] ? [{ alias, email: this.options.accounts[alias].email, backend: this.options.accounts[alias].backend, fromAliases: this.options.accounts[alias].fromAliases ?? [] }] : []) }), operation));
     if (operation.action === 'status') {
       const row = this.db.prepare('SELECT * FROM operations WHERE owner=? AND id=?').get(owner, operation.operationId!) as RecordRow | undefined;
       return this.reply(command, row?.result ? this.page(id, row.id, row.result, operation) : { id, operationId: operation.operationId, status: !row ? 'unavailable' : row.status === 'failed' ? 'failed' : 'uncertain' });
@@ -66,7 +65,8 @@ export class MailBroker {
     if ((this.db.prepare('SELECT COUNT(*) n FROM operations').get() as { n: number }).n >= 10000) return this.reply(command, { id, status: 'busy' });
     this.db.prepare('INSERT INTO operations VALUES(?,?,?,?,?,NULL)').run(owner, id, hash, Date.now(), 'running'); this.active++; this.client.refresh();
     try {
-      const data = JSON.stringify(await this.options.execute(operation)); if (Buffer.byteLength(data) > (write(operation) ? 65536 : 4 * 1024 * 1024)) throw new Error('Mail result exceeds bounds'); if (!write(operation)) this.cache(owner, hash, data); const response = this.page(id, id, data, operation);
+      const value = await this.options.execute(operation, sender.machine);
+      const data = JSON.stringify(operation.action === 'accounts' ? { accounts: (value as { accounts: { alias: string }[] }).accounts.filter(account => grant.accounts.includes(account.alias)) } : value); if (Buffer.byteLength(data) > (write(operation) ? 65536 : 4 * 1024 * 1024)) throw new Error('Mail result exceeds bounds'); if (!write(operation)) this.cache(owner, hash, data); const response = this.page(id, id, data, operation);
       this.db.prepare('UPDATE operations SET status=?,result=? WHERE owner=? AND id=?').run('done', write(operation) ? data : null, owner, id); await this.reply(command, response);
     } catch {
       const status = write(operation) ? 'uncertain' : 'failed'; this.db.prepare('UPDATE operations SET status=? WHERE owner=? AND id=?').run(status, owner, id); await this.reply(command, { id, operationId: id, status });

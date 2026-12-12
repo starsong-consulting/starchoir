@@ -1,4 +1,5 @@
 import type { Store } from './store.ts';
+import { copyInheritableTags } from './tags.ts';
 import type { ThinkingLevel } from '../../../packages/protocol/src/thinking.ts';
 import type { ThreadInfo } from '../../../packages/protocol/src/threads.ts';
 
@@ -80,16 +81,20 @@ export class Threads {
   }
   /**
    * `target` takes the place of the thread `source` after a new session or harness switch: it gets the parent, title, fork point,
-   * creator and child threads, and `source` is archived. A conversation that is not a thread keeps its family as it is.
+   * creator and child threads, and `source` is archived. Only a harness switch continues an entire root family.
    */
-  replace(source: Conversation, target: Conversation) {
+  replace(source: Conversation, target: Conversation, switching = false) {
     const row = this.get(source);
-    if (!row?.parentMachine || !row.parentLocalId || same(source, target)) return false;
+    if (same(source, target) || !switching && !row?.parentMachine) return false;
     this.store.transaction(() => {
+      // A root has no record of its own, but its threads still move to the conversation that continues it.
+      this.store.db.prepare('UPDATE threads SET parentMachine=?,parentLocalId=? WHERE parentMachine=? AND parentLocalId=?').run(target.machine, target.localId, source.machine, source.localId);
+      if (!row) return;
       this.ensure(target);
       this.store.db.prepare('UPDATE threads SET parentMachine=?,parentLocalId=?,title=?,forkPoint=?,creator=?,creatorMachine=?,creatorLocalId=?,ephemeral=?,done=0,endArchive=NULL,archived=0 WHERE machine=? AND localId=?')
         .run(row.parentMachine, row.parentLocalId, row.title, row.forkPoint, row.creator, row.creatorMachine, row.creatorLocalId, row.ephemeral, target.machine, target.localId);
-      this.store.db.prepare('UPDATE threads SET parentMachine=?,parentLocalId=? WHERE parentMachine=? AND parentLocalId=?').run(target.machine, target.localId, source.machine, source.localId);
+      if (switching) this.store.db.prepare('UPDATE threads SET reportId=?,reportAt=?,reportExcerpt=?,reportSeen=? WHERE machine=? AND localId=?')
+        .run(row.reportId, row.reportAt, row.reportExcerpt, row.reportSeen, target.machine, target.localId);
       this.store.db.prepare('UPDATE threads SET archived=1 WHERE machine=? AND localId=?').run(source.machine, source.localId);
     });
     return true;
@@ -129,6 +134,7 @@ export class Threads {
       if (!launch.applied) {
         this.store.db.prepare('INSERT INTO threads(machine,localId,parentMachine,parentLocalId,title,forkPoint,creator,creatorMachine,creatorLocalId,ephemeral,created) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
           .run(row.machine, row.localId, parent.machine, parent.localId, launch.title, launch.forkPoint, launch.creator, launch.creatorMachine, launch.creatorLocalId, launch.ephemeral, launch.created);
+        copyInheritableTags(this.store, parent, row);
         this.store.db.prepare(`INSERT OR IGNORE INTO project_assignments(machine,localId,projectId,source,updated)
           SELECT ?,?,projectId,source,updated FROM project_assignments WHERE machine=? AND localId=? AND EXISTS (SELECT 1 FROM projects WHERE id=project_assignments.projectId)`).run(row.machine, row.localId, parent.machine, parent.localId).changes
           && this.store.db.prepare("INSERT INTO project_meta(key,value) VALUES('revision','1') ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1").run();

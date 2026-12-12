@@ -62,15 +62,20 @@ export const threadNeedsAttention = (row: ThreadSession, kind: string) => kind =
  * What a root shows of its threads. All listed threads appear under it while the family holds the open conversation
  * or filters narrowed it, otherwise only the ones that need attention; the other threads become dots on the root line.
  */
-export function familyDisplay<T extends ThreadSession>(row: FamilyRow<T>, open: boolean, attention: (thread: T) => boolean) {
-  const shown = open ? row.children : row.children.filter(child => attention(child.session));
+/** The operator's choice for one thread group; without one, the group follows the open conversation and attention. */
+export type FamilyMode = 'expanded' | 'collapsed';
+const MODES_KEY = 'starchoir-family-modes';
+export function readFamilyModes() { try { const stored = JSON.parse(localStorage.getItem(MODES_KEY) ?? '{}') as Record<string, unknown>; return new Map(Object.entries(stored).filter((entry): entry is [string, FamilyMode] => entry[1] === 'expanded' || entry[1] === 'collapsed')); } catch { return new Map<string, FamilyMode>(); } }
+export function writeFamilyModes(modes: Map<string, FamilyMode>) { try { localStorage.setItem(MODES_KEY, JSON.stringify(Object.fromEntries([...modes].slice(-500)))); } catch { /* the choice then lasts until the page reloads */ } }
+export function familyDisplay<T extends ThreadSession>(row: FamilyRow<T>, open: boolean, attention: (thread: T) => boolean, mode?: FamilyMode) {
+  const shown = mode === 'collapsed' ? [] : open || mode === 'expanded' ? row.children : row.children.filter(child => attention(child.session));
   const listed = new Set(shown.map(child => conversationKey(child.session)));
   return { shown, dots: row.threads.filter(thread => !thread.thread?.archived && !listed.has(conversationKey(thread))) };
 }
 
 /** Pins show the thread tree, with enough parent rows to locate an attention item even while the family is closed. */
-export function pinnedFamilyDisplay<T extends ThreadSession>(row: FamilyRow<T>, open: boolean, attention: (thread: T) => boolean, families: ThreadFamilies<T>) {
-  const { shown, dots } = familyDisplay(row, open, attention);
+export function pinnedFamilyDisplay<T extends ThreadSession>(row: FamilyRow<T>, open: boolean, attention: (thread: T) => boolean, families: ThreadFamilies<T>, mode?: FamilyMode) {
+  const { shown, dots } = familyDisplay(row, open, attention, mode);
   const listed = new Set(row.children.map(child => conversationKey(child.session)));
   const active = new Set(shown.map(child => conversationKey(child.session)));
   const visible = new Set(active);

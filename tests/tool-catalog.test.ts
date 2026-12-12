@@ -44,7 +44,7 @@ test('one Starchoir tool definition drives Pi, Codex, Antigravity and Claude pro
     assert.deepEqual(source.pi.map(tool => tool.name), definitions.map(def => def.name));
     for (const tool of source.pi) assert.deepEqual([tool.description, tool.parameters], [byName.get(tool.name)!.description, byName.get(tool.name)!.inputSchema]);
     // Native harnesses get the same definitions for the tools they host.
-    assert.deepEqual(source.native.specs.map(spec => spec.name), ['remote_sessions', 'remote_message', 'remote_reply', 'open_session', 'resume_session', 'notify_user', 'search_sessions', 'end_session', 'remote_message_status', 'thread_create', 'thread_family', 'thread_message', 'thread_report', 'archive_session', 'thread_move', 'thread_rename']);
+    assert.deepEqual(source.native.specs.map(spec => spec.name), ['remote_sessions', 'remote_message', 'remote_reply', 'open_session', 'resume_session', 'notify_user', 'search_sessions', 'end_session', 'remote_message_status', 'thread_create', 'thread_family', 'thread_message', 'thread_report', 'switch_session', 'archive_session', 'thread_move', 'thread_rename']);
     for (const spec of source.native.specs) assert.deepEqual([spec.description, spec.inputSchema], [byName.get(spec.name)!.description, byName.get(spec.name)!.inputSchema]);
 
     const mcp = await acpMcp(source.native); closers.push(mcp.close);

@@ -14,6 +14,8 @@ export interface QueuedSteering {
   expectedTurnId?: string;
   batchBoundary?: string;
   afterInventory?: number;
+  retryAt?: number;
+  retryOf?: string;
   created?: number;
   uploads?: UploadAttachment[];
   uploadStatus?: 'uploading' | 'attention';
@@ -31,7 +33,7 @@ export function steeringTarget<T extends SteeringTarget>(item: Pick<QueuedSteeri
 export function nextSteering<T extends SteeringTarget>(queue: QueuedSteering[], sessions: T[], inventoryAt: number) {
   for (let index = 0; index < queue.length; index++) {
     const item = queue[index];
-    if (item.state !== 'queued' || item.uploads?.length || !item.text.trim() || (item.afterInventory !== undefined && inventoryAt <= item.afterInventory)) continue;
+    if (item.state !== 'queued' || item.uploads?.length || !item.text.trim() || (item.afterInventory !== undefined && inventoryAt <= item.afterInventory) || (item.retryAt !== undefined && Date.now() < item.retryAt)) continue;
     // A redirect is a one-shot button action, never a replayable outbox command.
     if (queue.some(row => sameConversation(row, item) && row.mode === 'prompt' && row.expectedTurnId)) continue;
     const native = nativeIdentity(item.localId);
@@ -58,8 +60,16 @@ export function nextHumanBatch(queue: QueuedSteering[], first: QueuedSteering, i
   for (const row of queue.slice(queue.findIndex(row => row.id === first.id) + 1)) {
     if (row.session !== first.session || !sameConversation(row, first) || row.batchBoundary !== first.batchBoundary ||
         row.state !== 'queued' || row.uploads?.length || !row.text.trim() || row.expectedTurnId || row.mode !== 'prompt' && row.mode !== 'follow_up' ||
-        row.afterInventory !== undefined && inventoryAt <= row.afterInventory || !fitsHumanBatch([...batch, row].map(i => i.text), frame ?? MAX_FRAME)) break;
+        row.afterInventory !== undefined && inventoryAt <= row.afterInventory || row.retryAt !== undefined && Date.now() < row.retryAt || !fitsHumanBatch([...batch, row].map(i => i.text), frame ?? MAX_FRAME)) break;
     batch.push(row);
   }
   return batch;
+}
+
+/** A definite refusal gets one delayed retry. Redirects belong to one turn and cannot be replayed. */
+export function retryRefused(item: QueuedSteering, afterInventory: number): QueuedSteering {
+  if (item.retryOf || item.mode === 'prompt' && item.expectedTurnId) return { ...item, state: 'uncertain' };
+  // Racing tabs must present the same idempotency key even if both write localStorage at once.
+  const id = item.id.slice(0, -1) + (parseInt(item.id.slice(-1), 16) ^ 1).toString(16);
+  return { ...item, id, retryOf: item.id, state: 'queued', retryAt: Date.now() + 2000, afterInventory };
 }

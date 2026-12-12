@@ -126,3 +126,21 @@ test('end_session reports which threads ended and which are pending', async () =
     assert.deepEqual([ends(a.lead).length, ends(a.runner).length], [0, 0]);
   } finally { caller.stop(); for (const agent of Object.values(a)) agent.close(); await h.close(); }
 });
+
+test('a session ends itself once its turn is over, and only if it can be ended', async () => {
+  const h = await harness(300); const config = await h.enroll(); await h.login();
+  await h.request('/api/peer-machines', { machine: config.machine, enabled: true });
+  let state: 'working' | 'idle' = 'working'; let connected = false; const executed: string[] = [];
+  const self = new AgentClient({ config, runtime: randomUUID(), peers: true, lifecycle: { detach: true, end: true }, summary: () => ({ localId: 'self', cwd: '/work', state, pending: false }), execute: command => { executed.push(command.control.kind); return 'invoked'; }, status: s => { connected = s.startsWith('connected'); } });
+  const plain = new AgentClient({ config, runtime: randomUUID(), peers: true, summary: () => ({ localId: 'plain', cwd: '/work', state: 'idle', pending: false }), execute: () => 'invoked', status: () => {} });
+  try {
+    self.start(); plain.start(); await until(() => connected);
+    await until(() => h.app.inventory().sessions.filter((row: { status: string }) => row.status === 'online').length === 2);
+    assert.deepEqual(await plain.peer({ method: 'end', abort: false }), { kind: 'error', error: 'unavailable' });
+    assert.equal(((await self.peer({ method: 'end', abort: false })) as { status: string }).status, 'ends_after_turn');
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    assert.deepEqual(executed, []);
+    state = 'idle';
+    await until(() => (executed as string[]).includes('end'), 20_000);
+  } finally { self.stop(); plain.stop(); await h.close(); }
+});

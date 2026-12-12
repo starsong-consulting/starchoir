@@ -75,7 +75,9 @@ workspace.
 
 The harness picker next to the model picker continues a conversation in another
 harness, on the same machine and in the same directory. Pi, Claude Code, Codex,
-Gemini CLI and Antigravity conversations can switch to each other.
+Gemini CLI and Antigravity conversations can switch to each other. Choose the
+model for the new session or keep the harness default. If you choose a model,
+Starchoir waits for the switch to that model before sending context.
 
 When the source can end gracefully, the switch happens in place. The conversation
 keeps its place in the dashboard and its composer, the new session starts, and
@@ -83,11 +85,14 @@ the old one ends once it is idle. Messages you send during the switch wait until
 the new session is ready. **Inspect switch inputs** shows what is held, and
 **Stop switch** stops it without undoing what already happened.
 
-Otherwise the picker starts a linked conversation and leaves the source running.
-Either way, the new session receives a pointer to the source transcript; the
-transcript is not copied. It continues from the instruction you give and looks things up
-in the source only when it needs a detail. Native harnesses get tools to search
-and read the source; Pi reads it directly.
+For an in-place switch, select **Wait for my first message before sending context**
+to start the session without starting a turn. Otherwise Starchoir sends the
+context as soon as the session is ready. If the source cannot end gracefully,
+the picker starts a linked conversation and leaves the source running.
+
+The new session receives a pointer to the source transcript and, when available,
+the most recent messages. It can look up earlier details in the original transcript.
+Native harnesses get tools to search and read the source; Pi reads it directly.
 
 Pi sources need nothing extra. Some sources from other harnesses need
 [ccrider](https://github.com/neilberkman/ccrider) on the machine, with the

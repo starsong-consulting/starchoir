@@ -178,7 +178,12 @@ provider endpoints from the agent host. Alert webhooks (Alertmanager or generic)
 are accepted only with a per-source token and without a browser Origin; their
 labels and annotations become channel events visible to subscribed sessions.
 OpenClaw and the mail broker connect as enrolled machines with the same
-authentication and scope checks as other agents. Optional board sync sends
+authentication and scope checks as other agents. The mail broker holds no mailbox
+credentials: it forwards granted operations to Starchoir Agent Mail on its host,
+with a separate Agent Mail token for each granted machine, and Agent Mail applies
+its own rules on top of the broker's grants. Agent Mail keeps the credentials
+encrypted in its store and receives its key, like the broker its tokens, as a
+systemd encrypted credential. Optional board sync sends
 project and session titles to the configured board service.
 
 **Document previews run LibreOffice on the coordinator host.** When LibreOffice

@@ -12,6 +12,7 @@ import { createPublicKey } from 'node:crypto';
 import { machineConfig, sessionName } from './index.ts';
 import { readPrivate, writePrivate, hash, agentStateDir } from './local.ts';
 import { workspaceId } from './workspaces.ts';
+import { threadModel } from './threads.ts';
 import { loginBinary } from './login-discovery.ts';
 
 const exec = promisify(execFile);
@@ -20,6 +21,9 @@ export const launchRequest = z.object({
   machine: z.string().uuid().optional(),
   harness: nativeHarness.optional(),
   seamless: z.literal(true).optional(),
+  model: threadModel.optional(),
+  /** A seamless switch that starts the new session but sends nothing until the first message. */
+  hold: z.literal(true).optional(),
   handoffFrom: z.string().min(1).max(400).optional(),
   name: sessionName.optional(),
   labelId: z.string().uuid().optional(),

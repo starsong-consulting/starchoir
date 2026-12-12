@@ -1,0 +1,39 @@
+[Unit]
+Description=Starchoir Agent Mail for the mail broker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mailstore
+Group=mailstore
+Environment=AGENT_MAIL_HOME=/var/lib/agent-mail
+Environment=AGENT_MAIL_KEY_FILE=%d/vault-key
+ExecStart=/opt/agent-mail/bin/agent-mail serve --port 8025
+LoadCredentialEncrypted=vault-key:/etc/credstore.encrypted/agent-mail/vault-key.cred
+StateDirectory=agent-mail
+StateDirectoryMode=0700
+UMask=0077
+LimitCORE=0
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

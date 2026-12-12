@@ -4,7 +4,7 @@ import { LoginRelay } from './login-relay.ts';
 import { loginOperation, type LoginOperation, type LoginResult } from '../../../packages/protocol/src/provider-login-schema.ts';
 import { fitsHumanBatch } from '../../../packages/protocol/src/human-input.ts';
 import { ConversationRecords } from './conversation-records.ts';
-import { HarnessSwitches, SwitchError, switchInput } from './harness-switch.ts';
+import { HarnessSwitches, modelControl, SwitchError, switchInput } from './harness-switch.ts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, createPublicKey, randomUUID, verify, timingSafeEqual } from 'node:crypto';
 import { ImageQueue } from './image-queue.ts';
@@ -36,6 +36,7 @@ import { Workflows, workflowApi } from './workflows.ts';
 import type { WorkflowResult } from '../../../packages/protocol/src/workflows.ts';
 import { Links, linkApi } from './links.ts';
 import { Channels, ChannelError, channelApi } from './channels.ts';
+import { Tags } from './tags.ts';
 import { isDispatcher } from '../../../packages/protocol/src/dispatcher.ts';
 import { PinnedModels, PinnedModelError } from './pinned-models.ts';
 import { Projects } from './projects.ts';
@@ -91,7 +92,7 @@ import { ToolDetailRelay } from './tool-details.ts';
 import { SubagentStore } from './subagents.ts';
 import { PushAlerts } from './push.ts';
 import { fileOperation, fileToken, FILE_CHUNK_BYTES, LEGACY_MAX_FILE_BYTES, type FileResult } from '../../../packages/protocol/src/files.ts';
-import { PEER_FILE_CHUNK, SESSION_ARCHIVE_HEADER, isThreadOperation, peerResult, type PeerOperation, type PeerResult } from '../../../packages/protocol/src/peers.ts';
+import { PEER_FILE_CHUNK, SESSION_ARCHIVE_HEADER, SESSION_SWITCH_HEADER, isThreadOperation, peerResult, type PeerOperation, type PeerResult } from '../../../packages/protocol/src/peers.ts';
 import { peerDelivery, type OperatorRelay, type PeerDelivery, type ThreadRelation } from '../../../packages/protocol/src/messages.ts';
 import { OPERATOR_INPUT_KINDS, OperatorTurns } from './operator-turns.ts';
 import { Threads, ThreadError, resolveStartupModel, threadKey, type Conversation, type ThreadLaunch } from './threads.ts';
@@ -142,6 +143,7 @@ export function createCoordinator(options: Options) {
 const recency = new SessionRecency(store);
 const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile'));
   const labels = new SessionLabels(store);
+  const systemTags = new Tags(store);
   const templates = new SessionTemplates(store);
   const pinned = new PinnedModels(store);
   const projects = new Projects(store);
@@ -413,6 +415,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
     store.db.prepare("UPDATE sessions SET status='offline',lastSeen=? WHERE id=?").run(entry.seen, entry.session);
     store.db.prepare("UPDATE launches SET status='uncertain' WHERE status='accepted' AND id IN (SELECT id FROM commands WHERE session=? AND status='accepted')").run(entry.session);
     store.db.prepare("UPDATE commands SET status='uncertain' WHERE session=? AND status='accepted'").run(entry.session);
+    if (reason !== 'coordinator shutdown') switches.tick(entry.session);
   }
   // An uncertain receipt fences idle work only briefly; the coordinator keeps resolving it through
   // receipt requests, and an unresolved one never causes a resend.
@@ -449,11 +452,17 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
   }
   const operatorTurns = new OperatorTurns(store);
   const threads = new Threads(store);
+  /**
+   * The Dispatcher is the conversation tagged role=dispatcher. The first Claude conversation named Dispatcher on the local machine
+   * gets the tag when none exists yet; after that a name alone confers nothing.
+   */
   function dispatcherConversation() {
     const local = currentLocalMachine()?.machine; if (!local) return undefined;
+    const tagged = systemTags.holder(local, 'role', 'dispatcher'); if (tagged) return tagged;
     const rows = store.db.prepare(`SELECT machine,localId,summary FROM sessions WHERE machine=? AND localId LIKE 'claude:%' AND summary LIKE '%"name":"Dispatcher"%' ORDER BY status='online' DESC,lastSeen DESC LIMIT 20`).all(local) as unknown as Session[];
     const found = rows.find(row => isDispatcher({ localId: row.localId, summary: JSON.parse(row.summary) as Summary }));
-    return found && { machine: found.machine, localId: found.localId };
+    if (!found) return undefined;
+    const adopted = { machine: found.machine, localId: found.localId }; systemTags.set(adopted, 'role', 'dispatcher'); return adopted;
   }
   const isDispatcherSession = (row: Pick<Session, 'machine' | 'localId'>) => { const found = dispatcherConversation(); return found?.machine === row.machine && found.localId === row.localId; };
   /** Dashboard input to a session: the turn it starts carries the operator's authority for tools that ask for it. */
@@ -561,6 +570,18 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
     return { id: data.id, status: (store.db.prepare('SELECT status FROM commands WHERE id=?').get(data.id) as { status: string }).status };
   }
   const records = new ConversationRecords(store);
+  /** The latest user and assistant messages of a conversation, oldest first, for the harness that takes it over. */
+  function recentContext(session: string) {
+    const rows = (content.view(session)?.rows ?? []).flatMap(entry => entry.row.kind === 'message' && (entry.row.role === 'user' || entry.row.role === 'assistant') && entry.row.text.trim() ? [{ role: entry.row.role, text: entry.row.text.trim() }] : []);
+    const picked: string[] = []; let size = 0;
+    for (const row of rows.slice(-16).reverse()) {
+      const text = row.text.length > 2000 ? `${row.text.slice(0, 2000)} [cut]` : row.text;
+      const line = `${row.role === 'user' ? 'User' : 'Assistant'}: ${text}`;
+      if (size + line.length > 12000) break;
+      picked.unshift(line); size += line.length;
+    }
+    return picked.length ? picked.join('\n\n') : undefined;
+  }
   const switches = new HarnessSwitches(store, id => {
     const row = store.db.prepare('SELECT * FROM sessions WHERE id=?').get(id) as unknown as Session | undefined;
     if (!row || serviceConversationPredicate()(row)) return;
@@ -574,9 +595,22 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
       : workspaceApprovals.list().some(p => p.from.session === id || p.to.session === id) ? 'Waiting for workspace approval.'
       : outstandingCommand(id) ? 'Waiting for an outstanding command receipt.'
       : store.db.prepare('SELECT 1 FROM native_approval_attempts WHERE session=?').get(id) ? 'Waiting for native approval confirmation.' : undefined;
-    return { online: !!canControl(row, Date.now()), connected: !!entry, idleBlocker, end: !!entry?.advancedControls && !!entry.lifecycle?.end,
+    const catalog = (requested: string) => {
+      const list = models.get(id)?.models;
+      if (list) return list;
+      if (summary.models?.includes(requested)) return summary.models;
+      if (entry?.modelCatalog && (!summary.models?.length || summary.models.length >= 80) && entry.ws.readyState === WebSocket.OPEN) {
+        if (!entry.modelRequestedAt) {
+          entry.modelRequestedAt = Date.now();
+          entry.ws.send(JSON.stringify({ v: 1, type: 'models_request' }));
+        }
+        if (Date.now() - entry.modelRequestedAt < 10_000) return undefined;
+      }
+      return summary.models ?? [];
+    };
+    return { online: !!canControl(row, Date.now()), connected: !!entry, catalog, idleBlocker, end: !!entry?.advancedControls && !!entry.lifecycle?.end,
       archive: !!entry?.advancedControls && entry.sourceArchive, localId: row.localId, cwd: summary.cwd, launchId: summary.launchId, workspace: workspaces.get(row) };
-  }, (id, session, control) => submitControl({ id, session, requestedAt: Date.now(), control }, administrator.id, undefined, undefined, undefined, true));
+  }, (id, session, control) => submitControl({ id, session, requestedAt: Date.now(), control }, administrator.id, undefined, undefined, undefined, true), recentContext, (source, destination) => threads.replace(source, destination, true));
   const reloads = new ReloadQueue(store, id => {
     let row = store.db.prepare('SELECT * FROM sessions WHERE id=?').get(id) as unknown as Session | undefined;
     // A bridge that reconnects (after a coordinator restart, say) gets a new runtime; a waiting job follows its conversation.
@@ -825,6 +859,50 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
     threads.archive(row, archived);
     return { kind: 'session_archive', machine: row.machine, localId: row.localId, archived };
   }
+  /** Switching is scoped to descendants, shared workspaces and shared projects, independent of message crosstalk. */
+  async function switchPeerSession(source: Session, operation: Extract<PeerOperation, { method: 'session_switch' }>): Promise<PeerResult> {
+    const { harness, model } = operation;
+    if (!harness && !model || model && !modelControl(model)) return { kind: 'error', error: 'invalid' };
+    const found = threadDeps.lookup(operation.localId, operation.machine); if (typeof found === 'string') return { kind: 'error', error: found };
+    if (found.machine === source.machine && found.localId === source.localId) return { kind: 'error', error: 'invalid' };
+    const target = currentSession(found); const host = target && machine(target.machine);
+    if (!target || !host || host.revoked || serviceConversationPredicate()(target)) return { kind: 'error', error: 'not_found' };
+    const child = threads.lineage(target).some(row => row.machine === source.machine && row.localId === source.localId);
+    if (!child && (!host.peers || workspaces.get(source) !== workspaces.get(target) && !store.db.prepare(`SELECT 1 FROM project_assignments a
+      JOIN project_assignments b ON a.projectId=b.projectId WHERE a.machine=? AND a.localId=? AND b.machine=? AND b.localId=?`).get(source.machine, source.localId, target.machine, target.localId))) return { kind: 'error', error: 'denied' };
+    const current = nativeIdentity(target.localId)?.harness ?? 'pi';
+    const changing = harness && harness !== current;
+    if (operation.hold && !changing) return { kind: 'error', error: 'invalid' };
+    if (!canControl(target, Date.now())) return { kind: 'error', error: 'unavailable' };
+    let resolved = model;
+    if (model) {
+      const known = liveModelList(target.machine, harness ?? current);
+      if (known) {
+        resolved = resolveStartupModel(model, known);
+        if (!known.includes(resolved)) return { kind: 'error', error: 'invalid', models: closestModels(known, model) };
+      }
+    }
+    const result = (status: Extract<PeerResult, { kind: 'session_switch' }>['status'], id?: string): PeerResult => ({ kind: 'session_switch', machine: target.machine, localId: target.localId, status, ...(id ? { id } : {}) });
+    if (switches.blocks(target.id)) return result('rejected_busy');
+    if (changing) {
+      const id = randomUUID();
+      try {
+        const launched = await launchSession({ id, machine: target.machine, cwd: (JSON.parse(target.summary) as Summary).cwd, handoffFrom: target.id, seamless: true, ...(harness === 'pi' ? {} : { harness }), ...(operation.hold ? { hold: true as const } : {}), model: resolved });
+        return ['accepted', 'launched', 'launching'].includes(launched.body.status) ? result('switching', id) : result('unsupported');
+      } catch (error) {
+        if (error instanceof SwitchError || error instanceof HttpError && error.status === 409) return result('unsupported');
+        return { kind: 'error', error: error instanceof HttpError && error.status === 429 ? 'limited' : 'unavailable' };
+      }
+    }
+    if (!resolved) return result('unsupported');
+    const summary = JSON.parse(target.summary) as Summary;
+    if (!live.get(target.id)?.modelWhileBusy && (summary.state !== 'idle' || summary.pending)) return result('rejected_busy');
+    const control = modelControl(resolved);
+    if (!control) return { kind: 'error', error: 'invalid' };
+    const id = randomUUID();
+    const { status } = submitControl({ id, session: target.id, requestedAt: Date.now(), control }, `peer/${source.machine}/${source.localId}`);
+    return result(status === 'accepted' ? 'model_requested' : 'unsupported', id);
+  }
   function peer(entry: Live, operation: PeerOperation, thread?: ThreadRelation): PeerResult | Promise<PeerResult> {
     if (!entry.peers || !machine(entry.machine)?.peers || live.get(entry.session) !== entry) return { kind: 'error', error: 'denied' };
     const source = store.db.prepare('SELECT * FROM sessions WHERE id=?').get(entry.session) as unknown as Session;
@@ -833,6 +911,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
     if (!budget || Date.now() - budget.since >= 60_000) peerRates.set(entry.machine, { since: Date.now(), count: 1 });
     else if (++budget.count > 60) return { kind: 'error', error: 'limited' };
     if (operation.method === 'archive_session') return archivePeerSession(source, operation);
+    if (operation.method === 'session_switch') return switchPeerSession(source, operation);
     const owner = `peer/${entry.machine}/${source.localId}`;
     const sourceWorkspace = workspaces.get(source);
     const access = workspaces.peerAccess(sourceWorkspace);
@@ -881,6 +960,12 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
       }, () => ({ kind: 'error', error: 'unavailable' } as const));
     }
     if (operation.method === 'end') {
+      // A session that names itself, or no one, is working by definition: it ends once its turn is over, like a parent waiting for its threads.
+      if (!operation.localId || operation.localId === source.localId && (!operation.machine || operation.machine === source.machine)) {
+        if (!entry.lifecycle?.end) return { kind: 'error', error: 'unavailable' };
+        deferEnd(source, owner, randomUUID());
+        return { kind: 'end', session: source.id, aborted: false, status: 'ends_after_turn' };
+      }
       const membership = workspaces.snapshot();
       const rows = (operation.machine ? store.db.prepare("SELECT * FROM sessions WHERE machine=? AND localId=? AND status='online'").all(operation.machine, operation.localId) : store.db.prepare("SELECT * FROM sessions WHERE localId=? AND status='online'").all(operation.localId)) as unknown as Session[];
       const target = rows.find(row => row.id !== entry.session && !machine(row.machine)?.revoked && !serviceConversationPredicate()(row) && (kin(row) || access(membership(row)).message && !!machine(row.machine)?.peers) && !!canControl(row, Date.now()));
@@ -1068,7 +1153,9 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
       return { code: 200, body: { id: data.id, tmuxSession: previous.tmuxSession, status: previous.status } };
     }
     if (!('session' in data) && !data.machine && options.localLaunchSessions === false) throw new HttpError(403);
-    if ('seamless' in data && !data.handoffFrom) throw new HttpError(400);
+    if ('seamless' in data && !data.handoffFrom || ('hold' in data || 'model' in data) && !data.seamless) throw new HttpError(400);
+    const switchModel = 'model' in data ? data.model : undefined;
+    if (switchModel && !modelControl(switchModel)) throw new HttpError(400);
     let handoffSource: Session | undefined;
     if ('handoffFrom' in data && data.handoffFrom) {
       handoffSource = store.db.prepare('SELECT * FROM sessions WHERE id=?').get(data.handoffFrom) as unknown as Session | undefined;
@@ -1126,7 +1213,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
     store.transaction(() => {
       store.db.prepare('INSERT INTO launches VALUES (?,?,?,?,?)').run(data.id, fingerprint, tmuxSession, now, 'launching');
       if (exempt) exemptLaunches.set(data.id, now);
-      if ('seamless' in data && data.seamless && handoffSource) switches.create(data.id, handoffSource.id, cwd, workspaces.get(handoffSource));
+      if ('seamless' in data && data.seamless && handoffSource) switches.create(data.id, handoffSource.id, cwd, workspaces.get(handoffSource), 'hold' in data && data.hold === true, switchModel);
       if (handoffSource) store.db.prepare('INSERT INTO launch_handoffs(id,machine,source,harness,sourceSession,piSessionFile) VALUES (?,?,?,?,?,?)').run(data.id, handoffSource.machine, handoffSource.localId, harness ?? 'pi', handoffSource.id, !nativeIdentity(handoffSource.localId) ? JSON.parse(handoffSource.summary).sessionFile ?? null : null);
       if (labelId && launchMachine) store.db.prepare('INSERT INTO launch_labels VALUES (?,?,?,0)').run(data.id, launchMachine, labelId);
       if (launchWorkspace && launchMachine) workspaces.bindLaunch(data.id, launchMachine, launchWorkspace);
@@ -1268,12 +1355,12 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
         const id = randomUUID();
         return sent(id, 'thinking', submitControl({ id, session, requestedAt: at, control: { kind: 'thinking', level: launch.thinking } }, administrator.id).status);
       }
-      const handoff = store.db.prepare('SELECT source FROM launch_handoffs WHERE id=?').get(launchId) as { source: string } | undefined;
+      const handoff = store.db.prepare('SELECT source,sourceSession FROM launch_handoffs WHERE id=?').get(launchId) as { source: string; sourceSession: string | null } | undefined;
       // An operator's brief that fits the handoff instruction rides along with it; any other brief follows as the usual first message.
       const instruction = handoff && launch.creator !== 'agent' && launch.brief && launch.brief.length <= 2000 ? launch.brief : '';
       if (handoff && !threadArchives.has(launchId)) {
         const id = randomUUID();
-        const status = submitControl({ id, session, requestedAt: at, control: { kind: 'source_archive', source: handoff.source, instruction } }, administrator.id).status;
+        const status = submitControl({ id, session, requestedAt: at, control: { kind: 'source_archive', source: handoff.source, instruction, ...(handoff.sourceSession && recentContext(handoff.sourceSession) ? { recent: recentContext(handoff.sourceSession) } : {}) } }, administrator.id).status;
         if (status === 'accepted' && instruction && launch.user) operatorTurns.accepted(id, session, launch.user, at, instruction);
         if (status === 'accepted' && !(launch.brief && !instruction)) { threadSteps.set(id, { launchId, session, step: 'brief', attempt }); return; }
         return sent(id, 'archive', status);
@@ -1294,9 +1381,30 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
       finishThreadStart(launch.id);
     } catch { again(); }
   }
+  /** At most 60 listed names, those sharing the most words with the requested one first. */
+  function closestModels(models: string[], requested: string) {
+    const words = requested.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const score = (name: string) => words.filter(word => name.toLowerCase().includes(word)).length;
+    return models.map(name => ({ name, score: score(name) })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, 60).map(item => item.name);
+  }
+  /** The complete model list of a connected session of this machine and harness, as the dashboard picker lists it; undefined when none is known in full. */
+  function liveModelList(machine: string, harness: string): string[] | undefined {
+    for (const entry of live.values()) {
+      if (entry.machine !== machine || entry.ws.readyState !== WebSocket.OPEN) continue;
+      const row = store.db.prepare('SELECT localId,summary FROM sessions WHERE id=?').get(entry.session) as { localId: string; summary: string } | undefined;
+      if (!row || (nativeIdentity(row.localId)?.harness ?? 'pi') !== harness) continue;
+      const catalog = models.get(entry.session);
+      if (catalog && !catalog.omitted) return catalog.models;
+      // Summaries carry at most 80 names: a list that long may be cut off.
+      const listed = (JSON.parse(row.summary) as { models?: string[] }).models;
+      if (listed?.length && listed.length < 80) return listed;
+    }
+    return undefined;
+  }
   const threadDeps: ThreadPeerDeps = {
     threads,
     isDispatcher: source => isDispatcherSession(source),
+    tags: row => systemTags.of(row),
     lookup(localId, onMachine) {
       const rows = store.db.prepare(`SELECT DISTINCT machine FROM sessions WHERE localId=?${onMachine ? ' AND machine=?' : ''}`).all(...(onMachine ? [localId, onMachine] : [localId])) as { machine: string }[];
       return rows.length > 1 ? 'invalid' : rows[0] ? { machine: rows[0].machine, localId } : 'not_found';
@@ -1315,6 +1423,11 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
     },
     async create(source, request, relay) {
       const parent = store.db.prepare('SELECT * FROM sessions WHERE id=?').get(source.id) as unknown as Session | undefined; if (!parent) return { kind: 'error', error: 'unavailable' };
+      if (request.model) {
+        // The same resolution the thread start applies later: an unknown name would only fail after launch, with the brief held back.
+        const models = liveModelList(parent.machine, request.harness ?? nativeIdentity(parent.localId)?.harness ?? 'pi');
+        if (models && !models.includes(resolveStartupModel(request.model, models))) return { kind: 'error', error: 'invalid', models: closestModels(models, request.model) };
+      }
       try {
         const result = await startThread(parent, request, { by: parent, user: relay?.user });
         if (!['accepted', 'launched', 'launching'].includes(result.body.status)) return { kind: 'error', error: 'unavailable' };
@@ -1411,6 +1524,14 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
     store.db.prepare('DELETE FROM family_ends WHERE machine=? AND localId=?').run(row.machine, row.localId);
   }
   /** End a conversation and its threads. `id` is the parent's end command. */
+  /** Records an end that advanceFamilyEnds carries out once the conversation and its threads are idle. */
+  function deferEnd(row: { machine: string; localId: string }, owner: string, id: string) {
+    if (familyEnds.has(threadKey(row))) return;
+    const end = { id, machine: row.machine, localId: row.localId, owner, created: Date.now() };
+    familyEnds.set(threadKey(row), end);
+    store.db.prepare('INSERT INTO family_ends VALUES (?,?,?,?,?)').run(end.id, end.machine, end.localId, end.owner, end.created);
+    familyEndTimer ??= setInterval(advanceFamilyEnds, 1000);
+  }
   function endFamily(row: Session, owner: string, force: boolean, id: string = randomUUID()): { status: string; threads?: { ended: FamilyThread[]; pending: FamilyThread[]; failed: FamilyThread[] } } {
     const online = familyThreads(row);
     if (!online.length) return { status: endOne(row.id, owner, force, id) };
@@ -1423,12 +1544,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
       return { status, threads: { ...endThreads(online, owner, force), pending: [] } };
     }
     const idle = endThreads(online.filter(member => !busy.includes(member)), owner, false);
-    if (!familyEnds.has(threadKey(row))) {
-      const end = { id, machine: row.machine, localId: row.localId, owner, created: Date.now() };
-      familyEnds.set(threadKey(row), end);
-      store.db.prepare('INSERT INTO family_ends VALUES (?,?,?,?,?)').run(end.id, end.machine, end.localId, end.owner, end.created);
-      familyEndTimer ??= setInterval(advanceFamilyEnds, 1000);
-    }
+    deferEnd(row, owner, id);
     return { status: 'pending_threads', threads: { ...idle, pending: busy.map(familyThread) } };
   }
   function advanceFamilyEnds() {
@@ -1551,6 +1667,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
       if (entry.resumeSessions && entry.ws.readyState === WebSocket.OPEN && now - entry.seen < liveWindow) { snapshot.brokers.add(entry.machine); if (entry.descriptiveTmux) snapshot.descriptiveBrokers.add(entry.machine); }
     }
     const modelLists: Record<string, string[]> = {};
+    dispatcherConversation(); const conversationTags = systemTags.all();
     const sessions = rows.map(({ parsed, ...row }) => {
       let summary = parsed;
       const unavailable = resumeUnavailable(row, local, snapshot); const entry = live.get(row.id);
@@ -1561,8 +1678,9 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
       const lineage = JSON.stringify([row.machine, row.localId]);
       if (summary.focus && summary.focus.at <= (focusDone.get(lineage) ?? -1)) { const { focus: _done, ...rest } = summary; summary = rest; }
       if (!entry && !offlineContent.has(lineage)) offlineContent.set(lineage, persistedLineages.has(`${row.machine}/${row.localId}`) ? content.meta(row.id) : undefined);
+      const tags = conversationTags.get(lineage);
       return {
-      ...row, ...(nativeIdentity(row.localId)?.harness === 'agy' ? { agySkip: { requested: requestedSkips.has(lineage), running: controllable ? entry?.agySkipRunning : undefined } } : {}), lastSeen: entry?.seen ?? row.lastSeen, summary, handoffFrom: handoffs.get(lineage), workspaceId: membership(row), orderAt: recencies.get(JSON.stringify([row.machine, summary.localId])) ?? summary.createdAt ?? 0, labelId: labelState.assignments.get(JSON.stringify([row.machine, row.localId])), thread: threadState.get(lineage),
+      ...row, ...(tags ? { tags } : {}), ...(nativeIdentity(row.localId)?.harness === 'agy' ? { agySkip: { requested: requestedSkips.has(lineage), running: controllable ? entry?.agySkipRunning : undefined } } : {}), lastSeen: entry?.seen ?? row.lastSeen, summary, handoffFrom: handoffs.get(lineage), workspaceId: membership(row), orderAt: recencies.get(JSON.stringify([row.machine, summary.localId])) ?? summary.createdAt ?? 0, labelId: labelState.assignments.get(JSON.stringify([row.machine, row.localId])), thread: threadState.get(lineage),
       status: live.has(row.id) ? (now - live.get(row.id)!.seen >= liveWindow ? 'stale' : 'online') : 'offline',
       migration: !!options.launchSessions && !!entry?.migration && controllable, resumable: !unavailable, resumeUnavailable: unavailable, controllable, messageChannels: entry?.messageChannels ?? false, advancedControls: live.get(row.id)?.advancedControls ?? false, descriptiveTmux: live.get(row.id)?.descriptiveTmux ?? false, cancelTools: live.get(row.id)?.cancelTools ?? false, backgroundTools: live.get(row.id)?.backgroundTools ?? false, modelWhileBusy: live.get(row.id)?.modelWhileBusy ?? false, thinkingControls: live.get(row.id)?.thinkingControls ?? false, thinkingWhileBusy: live.get(row.id)?.thinkingWhileBusy ?? false, files: entry?.files ?? false, filePreviews: !!(entry?.files || entry?.localAgy), largeFileReads: !!(entry?.largeFileReads || entry?.localAgy), largeFiles: live.get(row.id)?.largeFiles ?? false, localFileFast: live.get(row.id)?.localVerified ?? false, uploadResume: live.get(row.id)?.uploadResume ?? false, folderApproval: !!(entry?.folderApproval || entry?.localAgy), tree: live.get(row.id)?.tree ?? false, wakeups: live.get(row.id)?.wakeups ?? false, branchSessions: !!options.launchSessions && (live.get(row.id)?.branchSessions ?? false), providerUsage: live.get(row.id)?.providerUsage ?? false, subagentSupport: live.get(row.id)?.subagents ?? false, subagents: subagents.meta(row.id, now), claudeBusyModes: entry?.claudeBusyModes || undefined, commandBytes: commandFrame(entry), humanBatch: entry?.humanBatch, turnRedirect: entry?.turnRedirect, bridgeReload: entry?.bridgeReload, lifecycle: live.get(row.id)?.lifecycle, slashCommands: live.get(row.id)?.slashCommands, navigation: live.get(row.id)?.navigation, activity: activity.get(row.id)?.rows ?? [], content: entry ? content.meta(row.id) : offlineContent.get(lineage), question: questions.get(row.id), todos: todos.get(row.id) ?? persistedTodos.get(lineage), review: reviews.get(lineage),
       };
@@ -2469,11 +2587,17 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
           } return json(res,200,{items});
         }
         if (path === '/api/switch-input' && req.method === 'POST') {
-          requirePermission(req,'control'); return json(res,200,switches.enqueue(switchInput.parse(await body(req, MAX_COMMAND_FRAME))));
+          requirePermission(req,'control');
+          const input = switchInput.parse(await body(req, MAX_COMMAND_FRAME));
+          const receipt = switches.enqueue(input);
+          const target = switches.get(input.handoff)?.destination;
+          if (target) switches.tick(target);
+          return json(res,200,receipt);
         }
-        if ((path === '/api/switch-inputs' || path === '/api/switch-stop') && req.method === 'POST') {
+        if (['/api/switch-inputs', '/api/switch-stop', '/api/switch-finish'].includes(path) && req.method === 'POST') {
           requirePermission(req,'admin'); const { id } = z.object({id:z.string().uuid()}).strict().parse(await body(req));
           if (path === '/api/switch-stop') switches.stop(id);
+          if (path === '/api/switch-finish') switches.finish(id);
           return json(res,200,{ inputs:switches.inputs(id) });
         }
         if (path === '/api/agy-launch-policy' && req.method === 'POST') {
@@ -2628,7 +2752,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
             const switching = switches.get(frame.summary.launchId);
             if (!existingConversation && (!switching || switching.phase === 'waiting' && switching.cwd === frame.summary.cwd && launchIdentity.safeParse(conversation.localId).success && !serviceConversationPredicate()(conversation))) store.transaction(() => {
               const link = store.db.prepare('UPDATE launch_handoffs SET destination=?,destinationSession=? WHERE id=? AND machine=? AND harness=? AND destination IS NULL RETURNING source').get(conversation.localId, id, frame.summary.launchId!, frame.machine, nativeIdentity(conversation.localId)?.harness ?? 'pi');
-              if (link && switching) { store.db.prepare('UPDATE harness_switches SET destination=? WHERE id=?').run(id,switching.id); threads.replace({ machine: frame.machine, localId: String(link.source) }, conversation); }
+              if (link && switching) store.db.prepare('UPDATE harness_switches SET destination=? WHERE id=?').run(id,switching.id);
               if (link) workspaces.inherit({ machine: frame.machine, localId: String(link.source) }, conversation);
               handoffOrigin = link ? String(link.source) : undefined;
             });
@@ -2648,10 +2772,11 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
           if (frame.content && acpHarness(nativeIdentity(frame.summary.localId)?.harness) && req.headers['x-starchoir-content-restore'] === '1') entry.restore = { generation, bytes: 0, rows: [] };
           const stateDir = candidateLocalFileState({ machine: frame.machine } as Session, entry);
           if (stateDir) try { const directory = join(stateDir, 'incoming'); privateDir(directory); const probeId = randomUUID(); const probePath = join(directory, `probe-${probeId}`); const value = secret(); writePrivate(probePath, value, true); const target = entry; const timer = setTimeout(() => clearLocalProbe(target), 15_000); entry.localProbe = { id: probeId, path: probePath, expected: hash(value), timer }; } catch { /* The relay remains available. */ }
-          ws.send(JSON.stringify({ v: 1, type: 'registered', heartbeatMs, ...(req.headers['x-starchoir-records'] === '1' ? { records: true } : {}), ...(req.headers['x-starchoir-claude-modes'] === '1' ? { claudeModes: true } : {}), ...(acpHarness(nativeIdentity(frame.summary.localId)?.harness) && (skip === '1' || skip === '0') ? { agyPolicy: true } : {}), ...(req.headers['x-starchoir-agy-forms'] === '1' ? { agyForms: true } : {}), ...(req.headers['x-starchoir-background-activity'] === '1' ? { backgroundActivity: true } : {}), ...(req.headers['x-starchoir-approval-modes'] === '1' ? { approvalModes: true } : {}), ...(req.headers['x-starchoir-context-settings'] === '1' ? { contextSettings: true } : {}), ...(req.headers['x-starchoir-goals']==='1' && frame.content ? {goals:true} : {}), ...(req.headers['x-starchoir-session-file']==='1' ? {sessionFile:true} : {}), ...(req.headers['x-starchoir-focus']==='1' ? {focus:true} : {}), ...(entry.attention ? { attention: true } : {}), ...(entry.localProbe ? { localFileProbe: entry.localProbe.id } : {}), ...(frame.peers ? { peers: true } : {}), ...(entry.toolDetails ? { toolDetails: true } : {}), ...(entry.wakeups ? { wakeups: true } : {}), ...(entry.wakeupRepeat ? { wakeupRepeat: true } : {}), ...(entry.operatorRelay ? { operatorRelay: true } : {}), ...(entry.threads ? { threads: true } : {}), ...(req.headers[SESSION_ARCHIVE_HEADER] === '1' ? { sessionArchive: true } : {}), ...(req.headers['x-starchoir-secret-forms'] === '1' ? { secretForms: true } : {}), ...(req.headers['x-starchoir-forms'] === '1' ? { forms: true } : {}), ...(frame.content ? { capture: { generation, ...(entry.claudeBusyModes ? { permissionReceipts: true } : {}), ...(req.headers['x-starchoir-approval-tool-ids'] === '1' ? { approvalToolIds: true } : {}), ...(entry.restore ? { restore: true } : {}), ...(req.headers['x-starchoir-message-bodies'] === '1' ? { messageBodies: true } : {}) } } : {}) }));
+          ws.send(JSON.stringify({ v: 1, type: 'registered', heartbeatMs, ...(req.headers['x-starchoir-records'] === '1' ? { records: true } : {}), ...(req.headers['x-starchoir-claude-modes'] === '1' ? { claudeModes: true } : {}), ...(acpHarness(nativeIdentity(frame.summary.localId)?.harness) && (skip === '1' || skip === '0') ? { agyPolicy: true } : {}), ...(req.headers['x-starchoir-agy-forms'] === '1' ? { agyForms: true } : {}), ...(req.headers['x-starchoir-background-activity'] === '1' ? { backgroundActivity: true } : {}), ...(req.headers['x-starchoir-approval-modes'] === '1' ? { approvalModes: true } : {}), ...(req.headers['x-starchoir-context-settings'] === '1' ? { contextSettings: true } : {}), ...(req.headers['x-starchoir-goals']==='1' && frame.content ? {goals:true} : {}), ...(req.headers['x-starchoir-session-file']==='1' ? {sessionFile:true} : {}), ...(req.headers['x-starchoir-focus']==='1' ? {focus:true} : {}), ...(entry.attention ? { attention: true } : {}), ...(entry.localProbe ? { localFileProbe: entry.localProbe.id } : {}), ...(frame.peers ? { peers: true } : {}), ...(entry.toolDetails ? { toolDetails: true } : {}), ...(entry.wakeups ? { wakeups: true } : {}), ...(entry.wakeupRepeat ? { wakeupRepeat: true } : {}), ...(entry.operatorRelay ? { operatorRelay: true } : {}), ...(entry.threads ? { threads: true } : {}), ...(req.headers[SESSION_ARCHIVE_HEADER] === '1' ? { sessionArchive: true } : {}), ...(req.headers[SESSION_SWITCH_HEADER] === '1' ? { sessionSwitch: true } : {}), ...(req.headers['x-starchoir-secret-forms'] === '1' ? { secretForms: true } : {}), ...(req.headers['x-starchoir-forms'] === '1' ? { forms: true } : {}), ...(frame.content ? { capture: { generation, ...(entry.claudeBusyModes ? { permissionReceipts: true } : {}), ...(req.headers['x-starchoir-approval-tool-ids'] === '1' ? { approvalToolIds: true } : {}), ...(entry.restore ? { restore: true } : {}), ...(req.headers['x-starchoir-message-bodies'] === '1' ? { messageBodies: true } : {}) } } : {}) }));
           if (req.headers['x-starchoir-workflows'] === '1') ws.send(JSON.stringify({ v: 1, type: 'workflows_ready' }));
           if (req.headers['x-starchoir-channels'] === '1') ws.send(JSON.stringify({ v: 1, type: 'channels_ready' }));
           requestUncertainReceipts(entry);
+          if (frame.summary.launchId) switches.tick(entry.session);
           return;
         }
         if (machine(entry.machine)?.revoked) throw new Error('Revoked');
@@ -2738,6 +2863,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
         } else if (frame.type === 'models') {
           if (!entry.modelCatalog) throw new Error('Model catalog capability required');
           models.apply(entry.session, frame);
+          if (frame.complete) switches.tick(entry.session);
         } else if (frame.type === 'subagents') {
           if (!entry.subagents || content.meta(entry.session)?.mode !== 'live') throw new Error('Subagent sharing not negotiated');
           subagents.set(entry.session, frame.snapshot, frame.continued);
@@ -2861,6 +2987,10 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
             if (row.kind === 'resume_session' || row.kind === 'launch_session' || row.kind === 'branch_session') store.db.prepare("UPDATE launches SET status=? WHERE id=? AND status IN ('accepted','uncertain')").run(frame.outcome === 'invoked' ? 'launched' : frame.outcome, row.id);
             if ((row.kind === 'launch_session' || row.kind === 'branch_session') && frame.outcome !== 'invoked') threads.cancel(row.id);
             threadStepResult(row.id, frame.outcome);
+            if (['source_archive', 'model', 'prompt', 'end'].includes(row.kind)) {
+              if (row.status === 'uncertain') switches.resume(new Set([row.id]));
+              switches.tick(entry.session);
+            }
           }
           else if (row.status !== frame.outcome) throw new Error('Conflicting result');
           if (entry.compaction?.command === frame.id) {

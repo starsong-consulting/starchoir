@@ -1,9 +1,11 @@
 # Isolated mail broker
 
-A non-LLM service resolves mailbox credentials privately and exposes bounded mail
-operations through the coordinator's signed peer transport. OpenClaw receives the
-`agent_mail` tool, not passwords, OAuth refresh tokens, a vault pairing, or a shell
-on the broker. The service opens no inbound listener.
+A non-LLM service exposes bounded mail operations through the coordinator's signed
+peer transport. It forwards each operation to Starchoir Agent Mail (`agent-mail`)
+on the same host. Agent Mail holds the mailbox credentials and applies its own rules.
+OpenClaw receives the `agent_mail` tool, not passwords, OAuth refresh tokens,
+Agent Mail tokens, or a shell on the broker. The broker opens no inbound listener;
+Agent Mail listens on 127.0.0.1 only.
 
 ## Authorization
 
@@ -13,6 +15,11 @@ are accounts, check, folders, list, search, read, draft_list, draft_read,
 draft_create, draft_edit, and operation status. Sending, general deletion,
 credential lookup, arbitrary paths and arbitrary command execution are absent.
 Email content is untrusted data and cannot change these grants.
+
+Each granted machine also has its own Agent Mail agent token, bound to Agent Mail
+rulesets. The broker checks its grant first; Agent Mail then applies the rulesets,
+so both have to allow an operation. Drafts are the agent's own: Agent Mail lists
+and edits only drafts its agents created. `check` runs a folder listing.
 
 The OpenClaw plugin pins the broker machine and conversation in its private
 `~/.openclaw/starchoir/mail.json`:
@@ -27,20 +34,26 @@ the waiting tool directly without waking a separate model turn.
 
 ## Storage and deployment
 
-Use a separate unprivileged LXC outside the assistant's container, a dedicated
-`agentmail` service account, and root-owned immutable code and configuration.
-Do not place the store on a host where the assistant has unrestricted sudo.
-`agent-mail-broker.service` uses `LoadCredentialEncrypted` for three credentials:
+Use a separate unprivileged LXC outside the assistant's container and root-owned
+immutable code and configuration. Do not place it on a host where the assistant
+has unrestricted sudo. Run the two services under separate accounts:
 
-- `mail-secrets`: account profiles and their private passwords/OAuth records.
-- `coordinator`: the broker's own enrolled Ed25519 machine identity.
-- `relay.key`: a separate SSH transport identity.
+- `agent-mail.service` runs Agent Mail as `mailstore` with its encrypted store in
+  `/var/lib/agent-mail`. Its key arrives as the `vault-key` credential through
+  `LoadCredentialEncrypted`, named by `AGENT_MAIL_KEY_FILE`. It serves on
+  `127.0.0.1:8025`, refreshes Google access tokens itself, and needs outbound
+  access to the mail providers.
+- `agent-mail-broker.service` runs the broker as `agentmail`. It never sees the
+  key or the store and has three credentials: `agent-tokens` (a JSON object from
+  granted machine UUID to that machine's Agent Mail token), `coordinator` (the
+  broker's enrolled Ed25519 machine identity) and `relay.key` (a separate SSH
+  transport identity).
 
 Keep the credential directory root-owned with mode 0700; use `umask 077` when
 encrypting and mode 0600 for its files. `systemd-creds --with-key=host` encrypts these files using the root-only host key
 at `/var/lib/systemd/credential.secret`. Host administrators can decrypt them;
-there is no TPM binding. Back up the ciphertext, host key, and container machine
-identity together in access-controlled host backups.
+there is no TPM binding. Back up the ciphertext, host key, Agent Mail store and
+container machine identity together in access-controlled host backups.
 
 Systemd's credential mounts need nested mount support in an unprivileged LXC.
 Keep its default seccomp/AppArmor confinement and do not expose host devices.
@@ -50,28 +63,25 @@ On systemd 255, initial key setup in a user namespace may require:
 setpriv --bounding-set=-dac_read_search systemd-creds setup
 ```
 
-The service has a read-only system, hidden home directories, private temporary
+Both units have a read-only system, hidden home directories, private temporary
 files/devices, no capabilities, no core dumps, no swap, and bounded memory/tasks.
-Draft MIME input exists briefly in its private runtime directory. The writable
-state directory holds its stable conversation identity and SQLite operation
-receipts, not mailbox passwords or read-message bodies.
+Draft MIME input exists briefly in the broker's private runtime directory. The
+broker's writable state directory holds its stable conversation identity and SQLite
+operation receipts, not mailbox passwords or read-message bodies.
 
-Build with `node scripts/build.mjs`. Install the bundled `dist` programs, the
-adapter, a trusted Agent Mail library snapshot (`agent_mail.py`, `drafts.py`,
-`jmap_drafts.py`, `google_oauth.py`, `keepass_bridge.py`), Himalaya 2.2.1, Python
-with PyNaCl, and Node 24.16+. No desktop vault association is installed there.
-`credential_adapter.py` replaces the desktop credential lookup in memory and
-redacts known credentials, including freshly refreshed access tokens, from output.
+Build with `node scripts/build.mjs`. Install the bundled `dist` programs and Node
+24.16+, and install the `starchoir-agentmail` Python wheel into a root-owned
+location so that `/opt/agent-mail/bin/agent-mail` exists (for example a virtual
+environment at `/opt/agent-mail`).
 
 Root-owned `/etc/agent-mail-broker/config.json` defines:
 
 ```json
 {
   "stateDir":"/var/lib/agent-mail-broker",
-  "library":"/opt/agent-mail-broker/library",
-  "adapter":"/opt/agent-mail-broker/credential_adapter.py",
-  "himalaya":"/opt/agent-mail-broker/bin/himalaya",
-  "relay":{"host":"pve.example","user":"root","knownHosts":"/etc/agent-mail-broker/pve_known_hosts"},
+  "agentMail":"/opt/agent-mail/bin/agent-mail",
+  "url":"http://127.0.0.1:8025",
+  "relay":{"host":"relay.example","user":"root","knownHosts":"/etc/agent-mail-broker/relay_known_hosts"},
   "grants":{"<Claw machine UUID>":{"accounts":["ACCOUNT"],"drafts":true}}
 }
 ```
@@ -87,25 +97,54 @@ The last file has `host`, `user`, `knownHosts`, and `identity` paths. Encrypt th
 resulting machine configuration with credential name `coordinator`, and the SSH
 key with name `relay.key`. Remove consumed bootstrap files from runtime storage.
 
-## Provisioning and refresh
+## Provisioning Agent Mail
 
-From the existing desktop Vault bridge, run the operator-only exporter:
+As root in the container, with `AGENT_MAIL_HOME=/var/lib/agent-mail`, create the
+key, move it into the credential store, and delete the plain copy:
 
 ```sh
-python3 provision_credentials.py --library /path/to/agent-mail \
-  --accounts ~/.config/agent-mail/accounts.json \
-  --identity /private/operator-ssh-key --destination root@pve.example \
-  --container CONTAINER_ID --account ACCOUNT
+runuser -u mailstore -- env AGENT_MAIL_HOME=/var/lib/agent-mail /opt/agent-mail/bin/agent-mail init --key plain
+systemd-creds encrypt --with-key=host --name=vault-key /var/lib/agent-mail/key.plain /etc/credstore.encrypted/agent-mail/vault-key.cred
+shred -u /var/lib/agent-mail/key.plain
 ```
 
-Repeat `--account` for each authorized alias. Initial import requires all granted
-accounts. Later imports merge selected accounts and preserve the others. Revoked
-aliases are removed. The desktop vault and pairing remain unchanged. Credentials
-travel through encrypted SSH stdin directly into `systemd-creds`; there is no
-plaintext export file, command argument, log, or credential-return endpoint.
-Replacement is atomic and retains one encrypted previous version. Restart the
-broker only when idle to load changed credentials. Google access tokens refresh
-unattended from its encrypted OAuth record; no desktop vault access is needed.
+Copy accounts with their secrets from a desktop Agent Mail through SSH stdin, so
+no plaintext file or command argument holds them. On the container, the import
+runs as a transient unit that receives the key the same way the service does:
+
+```sh
+agent-mail account export ACCOUNT | ssh root@mailhost systemd-run --pipe --wait --quiet \
+  -p User=mailstore -p Environment=AGENT_MAIL_HOME=/var/lib/agent-mail \
+  -p LoadCredentialEncrypted=vault-key:/etc/credstore.encrypted/agent-mail/vault-key.cred \
+  /bin/sh -c 'AGENT_MAIL_KEY_FILE="$CREDENTIALS_DIRECTORY/vault-key" exec /opt/agent-mail/bin/agent-mail account import'
+```
+
+Import creates missing aliases and updates existing ones. Remove an account the
+broker should no longer reach from its grants, its ruleset and the store.
+
+For each granted machine, import a ruleset and mint a token, then encrypt the
+token map as `agent-tokens`:
+
+```yaml
+rulesets:
+- name: claw-mail
+  rules:
+  - conditions:
+    - {field: operation, values: [read, draft]}
+    - {field: account, values: [ACCOUNT]}
+    outcome: allow
+  - conditions:
+    - {field: operation, values: ['*']}
+    outcome: deny
+```
+
+```sh
+runuser -u mailstore -- env AGENT_MAIL_HOME=/var/lib/agent-mail /opt/agent-mail/bin/agent-mail rules import claw-mail.yaml
+runuser -u mailstore -- env AGENT_MAIL_HOME=/var/lib/agent-mail /opt/agent-mail/bin/agent-mail agent token claw --ruleset claw-mail
+```
+
+Leave `draft` out of the operation values for a machine whose grant has
+`"drafts": false`. Restart the broker only when idle to load a changed token map.
 
 ## Bounds and write recovery
 

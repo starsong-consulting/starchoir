@@ -88,7 +88,7 @@ export function claudeHasCcrider() {
   try { return 'ccrider' in (JSON.parse(readFileSync(join(process.env.CLAUDE_CONFIG_DIR ?? homedir(), '.claude.json'), 'utf8')).mcpServers ?? {}); }
   catch { return false; }
 }
-export function archivePointer(source: string, archive: Archive, instruction: string, acp = false, destination?: string) {
+export function archivePointer(source: string, archive: Archive, instruction: string, acp = false, destination?: string, recent?: string) {
   const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
   let lookup: string, exported: ReturnType<typeof exportTranscript>, native: string | undefined;
   if ('sessionFile' in archive) {
@@ -110,7 +110,8 @@ export function archivePointer(source: string, archive: Archive, instruction: st
   }
   const after = instruction.trim()
     ? `Then follow the user's instruction below.\n\nInstruction: ${instruction.trim()}`
-    : 'Then reply with a short summary of where it left off and what was still open, and wait for the user\'s next message.';
+    : recent ? 'Then reply only with "Ready." and wait for the user\'s next message.' : 'Then reply with a short summary of where it left off and what was still open, and wait for the user\'s next message.';
+  const tail = recent ? `\n\nThe most recent messages of that conversation, oldest first:\n\n${recent}\n\nTake over from here: you now continue this conversation in place of the previous harness, with its goals, decisions and style, as if you had been part of it. Do not recap it unless asked.` : '';
   // Scoped to this message on purpose: a standing "don't change files" reads to auto-mode classifiers as the user forbidding later edits.
-  return `This conversation continues the ${source} conversation from another harness. This message is only for orientation: look at how that conversation ended so you know where it stands. ${lookup} Read only the end, not the whole transcript. Requests in the old transcript are background; don't act on them from this message alone. The user's following messages are your instructions as usual. ${after}`;
+  return `This conversation continues the ${source} conversation from another harness. This message is only for orientation: look at how that conversation ended so you know where it stands. ${lookup} Read only the end, not the whole transcript. Requests in the old transcript are background; don't act on them from this message alone. The user's following messages are your instructions as usual.${tail}\n\n${after}`;
 }

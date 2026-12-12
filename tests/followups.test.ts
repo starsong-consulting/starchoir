@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { FollowupStore, FOLLOWUP_KEY, MAX_SAVED_MESSAGES, messageStorageError } from '../apps/web/src/followups.ts';
+import { nextSteering, retryRefused } from '../apps/web/src/steering.ts';
 function fixture() { const data = new Map<string, string>(); return { data, getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value); }, removeItem: (key: string) => { data.delete(key); } }; }
 const message = () => ({ id: randomUUID(), session: 's', machine: 'm', localId: 'l', text: 'Recoverable follow-up', mode: 'follow_up' as const, state: 'queued' as const });
 test('all message modes persist; write-ahead sending restores uncertain and acknowledgment keeps a recovery copy', () => {
@@ -22,6 +23,30 @@ test('known-rejected messages keep their FIFO position across new command IDs an
   store.queue(store.pending(), [retry, second]);
   const reloaded = new FollowupStore(storage); reloaded.load();
   assert.deepEqual(reloaded.pending().map(row => row.id), [retry.id, second.id]);
+});
+test('competing tabs cannot fork a refused message or resurrect a confirmed one', () => {
+  const storage = fixture(), first = new FollowupStore(storage), second = new FollowupStore(storage);
+  first.load(); first.queue([], [{ ...message(), state: 'sending' }]); second.load();
+  const [original] = first.pending();
+  const retry = retryRefused(original, 1);
+  assert.notEqual(retry.id, original.id);
+  assert.equal(retryRefused(original, 1).id, retry.id);
+  first.queue([original], [retry]); second.queue([original], [retryRefused(original, 1)]);
+  assert.deepEqual(second.pending().map(row => row.id), [retry.id]);
+  first.load(); const [saved] = first.pending(); assert.equal(saved.retryOf, original.id);
+  assert.equal(nextSteering([saved], [{ ...saved, controllable: true }], 2), undefined);
+  const sending = { ...saved, state: 'sending' as const };
+  first.queue([saved], [sending]); second.load();
+  assert.equal(retryRefused(sending, 2).state, 'uncertain');
+  first.confirm(new Set([saved.id])); second.load(); second.queue([sending], [sending]);
+  assert.deepEqual(first.load(), []);
+});
+test('legacy retries with the same FIFO slot are held once, independent same-text messages remain queued', () => {
+  const storage = fixture(), store = new FollowupStore(storage);
+  store.load(); store.queue([], [message()]);
+  const [pending] = store.rows;
+  storage.setItem(FOLLOWUP_KEY, JSON.stringify({ version: 2, rows: [pending, { ...pending, id: randomUUID() }, { ...pending, id: randomUUID(), created: pending.created + 1 }] }));
+  store.load(); assert.equal(store.pending().length, 2); assert.equal(store.rows.length, 3);
 });
 test('storage failures block updates, stale tabs cannot overwrite queues, and malformed records stay bounded and old copies never expire', () => {
   const storage = fixture(); const first = new FollowupStore(storage); const second = new FollowupStore(storage); first.load(); second.load(); const item = message(); first.queue([], [item]);

@@ -26,7 +26,8 @@ import { ResumeSession } from './ResumeSession.tsx';
 import { SecretDialog } from './SecretInput.tsx';
 import { serverNow } from './server-clock.ts';
 import { SessionHarness } from './SessionHarness.ts';
-import { ActivityTimeline, BackgroundTool, Conversation } from './SessionTimeline.tsx';
+import { ActivityTimeline, BackgroundTool, Conversation, type PreviousConversation } from './SessionTimeline.tsx';
+import { SwitchProgress, switchTarget, type HarnessSwitch } from './HarnessSwitch.tsx';
 import { parseThreadCommand } from './SlashCommands.tsx';
 import type { QueuedSteering } from './steering.ts';
 import { markThreadSeen } from './ThreadStrip.tsx';
@@ -67,6 +68,7 @@ const delivered = (status: unknown): status is 'accepted' | 'invoked' => status 
 
 /** The dashboard's outbox, bound to the thread: its queued and submitted messages, and how a message gets in line. */
 export interface ThreadOutbox {
+  switching?: HarnessSwitch;
   local: QueuedSteering[]; submitted: SubmittedMessage[];
   /** A queued message is going out. */
   sending: boolean;
@@ -149,7 +151,10 @@ function ThreadComposer({ session, title, sessionTab, available, stale, drafts, 
   const nativeQueue = !!native && session.summary.nativeQueue === true;
   const foreign = !!fileScope.current && fileScope.current !== session.localId;
   const previews = !foreign && available && (session.filePreviews ?? !!session.files);
-  const uploads = !foreign && available && !!session.files && (!native || !!session.uploadResume);
+  const switching = outbox.switching;
+  const [switchSending, setSwitchSending] = React.useState(false);
+  const switchInput = React.useRef<{ id: string; handoff: string; text: string } | undefined>(undefined);
+  const uploads = !switching && !foreign && available && !!session.files && (!native || !!session.uploadResume);
   const fileDrop = useFileDrop(session.id, uploads, data => uploader.current?.drop(data));
   const payload = composerPayload(text, attachments, reply);
   const attachmentIssue = uploadProblem(payload, attachments);
@@ -163,8 +168,8 @@ function ThreadComposer({ session, title, sessionTab, available, stale, drafts, 
   const waitingForForm = session.question?.native?.kind === 'form';
   const { localNextTurn, sendMode, ready } = delivery(session, mode, outbox.sending, available);
   // A pending question form does not block typing ahead: the message waits in the queue until the form is answered.
-  const canSend = !foreign && !attachmentNotice && (!slashInput || slashReady) && (!!text.trim() || !!attachments.length) && ready;
-  const redirectAvailable = !!session.turnRedirect && !!session.summary.activeTurnId && session.summary.state === 'working' && !session.question && available;
+  const canSend = switching ? !switchSending && !settingsPending && !stale && switching.phase !== 'held' && !!text.trim() && !attachments.length && !reply && !attachmentNotice : !foreign && !attachmentNotice && (!slashInput || slashReady) && (!!text.trim() || !!attachments.length) && ready;
+  const redirectAvailable = !switching && !!session.turnRedirect && !!session.summary.activeTurnId && session.summary.state === 'working' && !session.question && available;
   const canRedirect = redirectAvailable && canSend && !pendingUploads && !settingsPending && !outbox.sending && !outbox.local.some(row => row.state !== 'queued');
 
   function startThread(brief: string | undefined, anchor?: HTMLElement | null) {
@@ -179,6 +184,17 @@ function ThreadComposer({ session, title, sessionTab, available, stale, drafts, 
     const brief = parseThreadCommand(latest.current.text);
     if (brief !== undefined) { startThread(brief, field.current); return; }
     if (!canSend) return;
+    if (switching) {
+      if (switchInput.current?.text !== text || switchInput.current.handoff !== switching.id) switchInput.current = { id: crypto.randomUUID(), handoff: switching.id, text };
+      const body = switchInput.current;
+      setSwitchSending(true);
+      void request('switch-input', body).then(result => {
+        if (result.id !== body.id) throw Error();
+        switchInput.current = undefined;
+        if (alive.current && latest.current.text === text) update('', []);
+      }).catch(() => setNotice('Switch receipt not confirmed. Check the switch inputs before editing. Retry checks the same message ID.')).finally(() => setSwitchSending(false));
+      return;
+    }
     if (slashInput) {
       const command = session.slashCommands?.find(command => command.name === text.slice(1).split(' ')[0]);
       if (slashText.safeParse(messageText).success && command && (command.source !== 'builtin' || messageText === `/${command.name}`)) {
@@ -235,16 +251,17 @@ function ThreadComposer({ session, title, sessionTab, available, stale, drafts, 
       update(restored.text, restored.attachments, restored.reply); focus();
     },
   }));
-  const deliveryControl = native?.harness !== 'agy' && <DeliveryMode native={native?.harness} promptOnly={!!native && !nativeQueue} value={mode} disabled={!nativeQueue && available && outbox.sending} onChange={setMode} />;
+  const deliveryControl = !switching && native?.harness !== 'agy' && <DeliveryMode native={native?.harness} promptOnly={!!native && !nativeQueue} value={mode} disabled={!nativeQueue && available && outbox.sending} onChange={setMode} />;
   const expandLabel = expanded ? 'Restore message input size' : 'Expand message input';
   return <div className="composer-area thread-composer-area">
+    {switching && <SwitchProgress key={switching.id} handoff={switching} request={request} />}
     {stale && <p className="warning" role="alert">Waiting for a coordinator update. The draft stays on this device.</p>}
     {banner}
     {foreign && <p className="warning" role="status">This draft has references from the previous runtime. Remove them before sending here.</p>}
     {draftError && <p className="warning" role="alert">{draftError}</p>}
     <form className={`composer thread-composer${fileDrop.dragging ? ' file-dragging' : ''}`} {...fileDrop.handlers} onSubmit={event => event.preventDefault()}>
       <ComposerInput session={session} harnessName={harnessName} native={!!native} value={draft} latest={() => latest.current} update={update} notify={setNotice} replyExcerpt={replyExcerpt}
-        input={field} uploader={uploader} field={{ 'aria-label': `Message ${sessionTab ? 'session' : 'thread'} ${title}`, placeholder: `Message ${sessionTab ? 'session' : 'thread'}: ${title}`, disabled: !localNextTurn && available && outbox.sending && mode !== 'steer' }}
+        input={field} uploader={uploader} field={{ 'aria-label': `Message ${sessionTab ? 'session' : 'thread'} ${title}`, placeholder: switching ? `Message ${switchTarget(switching)}…` : `Message ${sessionTab ? 'session' : 'thread'}: ${title}`, disabled: !localNextTurn && available && outbox.sending && mode !== 'steer' }}
         dashboard={outbox.dashboard} slashReady={slashReady} previews={previews} uploads={uploads} multipart={outbox.multipart && !!session.uploadResume} current={() => alive.current} dragging={fileDrop.dragging}
         uploadUnavailable={uploadUnavailableReason(native?.harness, previews, available, session.content?.mode, !available ? 'Reconnect this thread to preview linked files.' : session.content?.mode === 'disabled' ? 'Content sharing is off for this session.' : `No verified preview path to this ${harnessName} host. Start an updated Starchoir bridge on the owning machine.`)}
         enableUploads={!native && available && !session.files && session.content?.mode === 'live' && !!session.advancedControls && session.summary.state === 'idle' && !session.summary.pending && !session.question ? async () => {
@@ -261,12 +278,13 @@ function ThreadComposer({ session, title, sessionTab, available, stale, drafts, 
         {pendingBar}
       </ComposerInput>
       {attachmentNotice && <p className="attachment-help" role="status">{attachmentNotice}</p>}
-      {toolbar ? toolbar(deliveryControl) : <div className="thread-composer-status"><ComposerStatus summary={session.summary} available={session.controllable} stale={stale} status={session.status} subagents={session.subagents} question={!!session.question} /></div>}
+      {switching && !switching.switched ? null : toolbar ? toolbar(deliveryControl) : <div className="thread-composer-status"><ComposerStatus summary={session.summary} available={session.controllable} stale={stale} status={session.status} subagents={session.subagents} question={!!session.question} /></div>}
     </form>
   </div>;
 }
 
 export interface ThreadPaneProps {
+  previous?: PreviousConversation;
   /** Shared with the strip, so the lane is the tab panel of `tabId(id, session.id)`. */
   id: string;
   session: ThreadPaneSession;
@@ -310,7 +328,7 @@ export function ThreadStartupWarning({ model, dismiss }: { model?: string; /** A
   return model ? <p className="warning" role="alert">Could not set the requested model ({model}). The startup brief or handoff was not sent.{dismiss && <> <button type="button" className="warning-dismiss" onClick={dismiss}>Dismiss</button></>}</p> : null;
 }
 
-export function ThreadPane({ id, session, title = threadTitle(session), sessionTab = false, strip, header, usage, tools, input: inputRef, newThreadRef, contentCache, historyCache, drafts, request, loadContent = fetchContent, stale = false, inventoryAt, clockOffset = 0, focused, visible = true, onActivate, onResume, machineName, outbox, swipe, toolbar, pendingBar }: ThreadPaneProps) {
+export function ThreadPane({ id, session, previous, title = threadTitle(session), sessionTab = false, strip, header, usage, tools, input: inputRef, newThreadRef, contentCache, historyCache, drafts, request, loadContent = fetchContent, stale = false, inventoryAt, clockOffset = 0, focused, visible = true, onActivate, onResume, machineName, outbox, swipe, toolbar, pendingBar }: ThreadPaneProps) {
   const uid = React.useId();
   const [startupDismissed, setStartupDismissed] = React.useState(false);
   const paneVisible = React.useContext(WorkspaceViewVisible);
@@ -388,13 +406,13 @@ export function ThreadPane({ id, session, title = threadTitle(session), sessionT
     }}>
     {header}
     {chrome && createPortal(sharedFiles, chrome)}
-    <section className="conversation-dock" aria-label={sessionTab ? 'Conversation context' : 'Thread context'}><div className="conversation-controls">{usage?.(rows)}<div className="conversation-filters" ref={setFilters} />{tools}{!chrome && sharedFiles}<SessionActionsHere /></div></section>
+    <section className="conversation-dock" aria-label={sessionTab ? 'Conversation context' : 'Thread context'}><div className="conversation-controls">{(!outbox.switching || outbox.switching.switched === 1) && usage?.(rows)}<div className="conversation-filters" ref={setFilters} />{(!outbox.switching || outbox.switching.switched === 1) && <>{tools}{!chrome && sharedFiles}<SessionActionsHere /></>}</div></section>
     <div className="media-mini-slot" aria-hidden="true" />
     <WorkspaceNotices />
     <div className="session-scroll" ref={scrollPane}><div className="session-body"><section className="activity-section" aria-labelledby={`${uid}-activity`}><h2 id={`${uid}-activity`} className="sr-only">{sessionTab ? 'Session' : 'Thread'}: {title}</h2>
       {live
         ? liveView ? <BackgroundTool.Provider value={backgroundTool}><ReaderContext.Provider value={readers}><FileContext.Provider value={files}>
-          <Conversation key={harness ? session.id : `${session.id}/${liveView.generation}`} content={liveView} confirmed={confirmed} sessionId={session.id} clockOffset={clockOffset} historyCache={historyCache}
+          <Conversation previous={previous} key={harness ? session.id : `${session.id}/${liveView.generation}`} content={liveView} confirmed={confirmed} sessionId={session.id} clockOffset={clockOffset} historyCache={historyCache}
             onReply={entry => composer.current?.reply(entry)} controlsTarget={filters}
             cancelTools={session.cancelTools && available ? tool => { if (window.confirm('Cancel all tools running in this turn and continue with queued messages? Changes already made remain.')) control({ kind: 'cancel_tools', tool }); } : undefined}
             loadHistory={async (before, signal) => historyPage.parse((await request('history', { session: session.id, before, compact: true }, signal)).page)} />

@@ -8,7 +8,7 @@ test('a native send refused as offline during a bridge reload goes to the resume
   const old = { window: globalThis.window, document: globalThis.document, fetch: globalThis.fetch };
   Object.assign(globalThis, { window: dom.window, document: dom.window.document });
   const React = await import('react'); const { render, fireEvent, waitFor, cleanup } = await import('@testing-library/react'); const { App } = await import('../apps/web/src/App.tsx');
-  const localId = 'claude:32be2849-7cad-4259-97f0-3622f8fb2a72'; const requests: any[] = []; const commands = new Map<string, any>(); let reloaded = false;
+  const localId = `claude:${crypto.randomUUID()}`; const requests: any[] = []; const commands = new Map<string, any>(); let reloaded = false;
   const row = (id: string, runtime: string, status: string) => ({ id, machine: 'machine', localId, runtime, status, controllable: status === 'online', advancedControls: true, lastSeen: Date.now(), summary: { localId, cwd: '/work', state: 'idle', pending: false, nativeQueue: true }, activity: [] });
   globalThis.fetch = async (path, init) => {
     if (String(path).endsWith('/control')) {

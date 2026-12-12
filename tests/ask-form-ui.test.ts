@@ -135,5 +135,16 @@ test('the Pi questionnaire hands form requests to the form and keeps ordinary qu
     ui.unmount();
     const plain = render(React.createElement(Questionnaire, { request: { id: randomUUID(), questions: [{ question: 'Which?', header: 'Q', multiSelect: false, options: [{ label: 'A', description: '' }, { label: 'B', description: '' }] }] }, session: 's', available: true, questionRef: React.createRef<HTMLElement>() }));
     assert.ok(plain.getByText('Pi is asking you'));
+    globalThis.fetch = async () => { posted.push('unconfirmed'); throw new Error('lost response'); };
+    fireEvent.click(plain.getByRole('radio', { name: 'A' }));
+    const submit = plain.getByRole('button', { name: 'Submit answers' }) as HTMLButtonElement;
+    fireEvent.click(submit);
+    await plain.findByText('Delivery unconfirmed'); assert.equal(submit.disabled, true);
+    dom.window.confirm = () => true;
+    fireEvent.click(plain.getByRole('button', { name: 'Unlock submission' }));
+    assert.equal(submit.disabled, false); assert.equal(posted.length, 2);
+    globalThis.fetch = async () => Response.json({ status: 'sent' }, { status: 202 });
+    fireEvent.click(submit); await plain.findByText('Answer sent');
+    assert.equal(plain.queryByText('Delivery unconfirmed'), null);
   } finally { cleanup(); await new Promise(resolve => setTimeout(resolve, 60)); Object.assign(globalThis, old); dom.window.close(); }
 });

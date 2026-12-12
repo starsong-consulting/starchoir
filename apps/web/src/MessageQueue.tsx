@@ -25,6 +25,12 @@ export function MessageQueue({ local, submitted, edit, recall, resend, remove }:
   const name = useHarnessName(); const [confirming, setConfirming] = React.useState<string>();
   // A long queue scrolls inside a capped box that starts at the newest message; older ones fade out at the top.
   const list = React.useRef<HTMLOListElement>(null); const [clipped, setClipped] = React.useState(false);
+  // A coordinator preview can arrive before the send response or its local receipt.
+  const seen = new Set(local.map(row => row.id));
+  submitted = submitted.filter(row => {
+    if (seen.has(row.id)) return false;
+    seen.add(row.id); return true;
+  });
   const count = local.length + submitted.length;
   React.useLayoutEffect(() => { const node = list.current; if (!node) return; node.scrollTop = node.scrollHeight; setClipped(node.scrollTop > 0); }, [count]);
   if (!count) return null;

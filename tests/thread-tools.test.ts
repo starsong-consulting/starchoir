@@ -32,6 +32,7 @@ function world() {
   const deps: ThreadPeerDeps = {
     threads, member: row => members.get(JSON.stringify([row.machine, row.localId])), operatorTurn: () => state.relay, changed: row => changed.push(row),
     isDispatcher: source => source.localId === state.dispatcher,
+    tags: (row): Record<string, string> => row.localId === 'b' ? { origin: 'operator' } : {},
     lookup: (localId, onMachine) => { const found = [...members.values()].filter(row => row.localId === localId && (!onMachine || row.machine === onMachine)); return found.length > 1 ? 'invalid' : found[0] ? { machine: found[0].machine, localId } : 'not_found'; },
     send: (source, target, message) => { sent.push({ source, target, message }); return peerResult.parse({ kind: 'message', id: message.id, status: state.status }); },
     create: (_source, request) => { created.push(request); return { kind: 'thread', id: request.id, title: request.title, status: 'starting' }; },
@@ -111,7 +112,7 @@ test('thread_family lists the caller\'s relatives with thread metadata', async (
     const seen = await threadPeer(w.deps, a, { method: 'thread_family' }); assert.equal(peerResult.safeParse(seen).success, true); if (seen.kind !== 'family') throw new Error('Expected family');
     assert.deepEqual([seen.self.localId, seen.parent?.localId, seen.root.localId, seen.children.map(e => e.localId), seen.siblings.map(e => e.localId)], [a.localId, 'root', 'root', ['a1'], ['b']]);
     assert.equal(seen.self.harness, 'claude'); assert.equal(seen.self.session, a.id);
-    assert.partialDeepStrictEqual(seen.siblings[0], { state: 'ended', pending: false, title: 'Second topic', harness: 'pi', lastActivity: 9, archived: true, report: { at: 77, excerpt: 'All done', seen: false } });
+    assert.partialDeepStrictEqual(seen.siblings[0], { tags: { origin: 'operator' }, state: 'ended', pending: false, title: 'Second topic', harness: 'pi', lastActivity: 9, archived: true, report: { at: 77, excerpt: 'All done', seen: false } });
     const deep = await threadPeer(w.deps, a1, { method: 'thread_family' }); assert.equal(deep.kind === 'family' && deep.root.localId, 'root'); assert.equal(deep.kind === 'family' && deep.parent?.localId, a.localId);
     const alone = await threadPeer(w.deps, stranger, { method: 'thread_family' }); assert.partialDeepStrictEqual(alone, { kind: 'family', children: [], siblings: [] }); assert.equal(alone.kind === 'family' && alone.parent, undefined);
     w.members.delete(JSON.stringify([machine, 'root']));

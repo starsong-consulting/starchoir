@@ -33,9 +33,9 @@ export function projectMove(projects: Project[], id: string, drop: Drop, revisio
   return { action: 'move', id, parentId, beforeId, revision };
 }
 
-export function ProjectGroups<T>({ groups, projects, revision, renderSession, needsAttention, move, onError, collapsed, setCollapsed }: {
+export function ProjectGroups<T>({ groups, projects, revision, renderSession, needsAttention, move, onError, collapsed, setCollapsed, focus }: {
   groups: ProjectGroup<T>[]; projects: Project[]; revision: number; renderSession: (session: T) => React.ReactNode; needsAttention?: (session: T) => boolean;
-  move: (mutation: ProjectMutation) => Promise<void>; onError: (message: string) => void; collapsed: Set<string>; setCollapsed: React.Dispatch<React.SetStateAction<Set<string>>>;
+  move: (mutation: ProjectMutation) => Promise<void>; onError: (message: string) => void; collapsed: Set<string>; setCollapsed: React.Dispatch<React.SetStateAction<Set<string>>>; focus?: (id: string) => void;
 }) {
   const [dragging, setDragging] = React.useState<string | null>(null);
   const [drop, setDrop] = React.useState<Drop | null>(null);
@@ -80,6 +80,7 @@ export function ProjectGroups<T>({ groups, projects, revision, renderSession, ne
         if (event.key === 'ArrowLeft' && group.project!.parentId) target = { id: group.project!.parentId, zone: 'after' };
         if (target) { event.preventDefault(); finish(group.id, target); }
       }} onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', group.id); setDragging(group.id); }} onDragEnd={() => { setDragging(null); setDrop(null); }}><ActionIcon name="drag" /></span>}
+      {group.project && focus && <button type="button" className="project-focus icon-button" aria-label={`Focus this window on ${group.project.name}`} title="Focus this window on this project" onClick={() => focus(group.id)}><ActionIcon name="open" /></button>}
     </SidebarGroupHeader>
     {!collapsed.has(group.id) && group.sessions.map(renderSession)}
   </section>)}</>;

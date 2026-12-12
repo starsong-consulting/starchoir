@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS service_conversations(machine TEXT NOT NULL,localId T
       CREATE TABLE IF NOT EXISTS switch_inputs(id TEXT PRIMARY KEY,handoff TEXT NOT NULL,digest TEXT NOT NULL,text TEXT NOT NULL,command TEXT NOT NULL,status TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS switch_fifo ON switch_inputs(handoff);
       CREATE TABLE IF NOT EXISTS launch_handoffs(id TEXT PRIMARY KEY,machine TEXT NOT NULL,source TEXT NOT NULL,harness TEXT NOT NULL,destination TEXT,sourceSession TEXT,destinationSession TEXT,piSessionFile TEXT);
+      CREATE TABLE IF NOT EXISTS conversation_tags(machine TEXT NOT NULL,localId TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,inherit INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(machine,localId,key));
+      CREATE INDEX IF NOT EXISTS conversation_tags_by_value ON conversation_tags(machine,key,value);
       CREATE TABLE IF NOT EXISTS launch_labels(id TEXT PRIMARY KEY,machine TEXT NOT NULL,label TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS pinned_sessions(machine TEXT NOT NULL,localId TEXT NOT NULL,position INTEGER NOT NULL,PRIMARY KEY(machine,localId));
       CREATE TABLE IF NOT EXISTS focus_dismissals(machine TEXT NOT NULL,localId TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(machine,localId));
@@ -89,6 +91,12 @@ CREATE TABLE IF NOT EXISTS service_conversations(machine TEXT NOT NULL,localId T
     for (const name of ['sourceSession', 'destinationSession', 'piSessionFile']) {
       if (!columns.some(row => row.name === name)) this.db.exec(`ALTER TABLE launch_handoffs ADD COLUMN ${name} TEXT`);
     }
+    const switchColumns = this.db.prepare('PRAGMA table_info(harness_switches)').all();
+    for (const [name, type] of [['hold', 'INTEGER NOT NULL DEFAULT 0'], ['model', 'TEXT'], ['modelCommand', 'TEXT']]) {
+      if (!switchColumns.some(row => row.name === name)) this.db.exec(`ALTER TABLE harness_switches ADD COLUMN ${name} ${type}`);
+    }
+    // Older switches kept the original hold flag even after the history was delivered.
+    this.db.exec("UPDATE harness_switches SET hold=0 WHERE hold=1 AND switched=1 AND pointer IN (SELECT id FROM commands WHERE kind='source_archive' AND status='invoked')");
     try { this.db.exec("ALTER TABLE reload_jobs ADD COLUMN kind TEXT NOT NULL DEFAULT 'reload'"); } catch { /* Older databases already have the column. */ }
     if (!(this.db.prepare('PRAGMA table_info(archive_search_rows)').all() as { name: string }[]).some(row => row.name === 'role')) this.db.exec('ALTER TABLE archive_search_rows ADD COLUMN role TEXT');
     const wakeupColumns = this.db.prepare('PRAGMA table_info(wakeups)').all();
@@ -155,7 +163,7 @@ CREATE TABLE IF NOT EXISTS service_conversations(machine TEXT NOT NULL,localId T
       this.db.exec('DELETE FROM session_suggestions WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.machine=session_suggestions.machine AND sessions.localId=session_suggestions.localId)');
       this.db.exec('DELETE FROM archive_search_rows WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.machine=archive_search_rows.machine AND sessions.localId=archive_search_rows.localId)');
       this.db.exec('DELETE FROM archive_search_state WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.machine=archive_search_state.machine AND sessions.localId=archive_search_state.localId)');
-      this.db.prepare('DELETE FROM commands WHERE created<? AND id NOT IN (SELECT pointer FROM harness_switches UNION SELECT ending FROM harness_switches UNION SELECT command FROM switch_inputs)').run(now - 90 * 86400_000);
+      this.db.prepare('DELETE FROM commands WHERE created<? AND id NOT IN (SELECT pointer FROM harness_switches UNION SELECT ending FROM harness_switches UNION SELECT modelCommand FROM harness_switches WHERE modelCommand IS NOT NULL UNION SELECT command FROM switch_inputs)').run(now - 90 * 86400_000);
       // A refused background attempt cannot run again, but the queue may still need it to settle its job.
       const cutoff = now - RELOAD_REFUSAL_RETENTION_MS;
       this.db.prepare(`DELETE FROM commands WHERE created<? AND expires<? AND owner LIKE ? AND kind IN ('reload','restart')

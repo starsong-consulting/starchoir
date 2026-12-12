@@ -7,7 +7,7 @@ import type { HarnessSwitch } from '../apps/web/src/HarnessSwitch.tsx';
 import type { ProjectState } from '../packages/protocol/src/projects.ts';
 import type { SessionLabel } from '../packages/protocol/src/labels.ts';
 
-async function mount(url: string, { pins, extra = [], desktop = false, phone = false, overrides = {}, filters, harnessSwitches, organization }: { organization?: { projectState: ProjectState; labels: SessionLabel[] }; harnessSwitches?: HarnessSwitch[]; pins?: { machine: string; localId: string }[]; extra?: [string, string, string][]; desktop?: boolean; phone?: boolean; overrides?: Record<string, { transcript?: string; orderAt?: number; state?: string; summary?: Record<string, unknown>; fields?: Record<string, unknown> }>; filters?: { connection?: string; activity?: string } } = {}) {
+async function mount(url: string, { pins, extra = [], desktop = false, phone = false, overrides = {}, filters, harnessSwitches, organization }: { organization?: { projectState: ProjectState; labels: SessionLabel[] } | { harnessHandoff: true; launchTargets: { id: string; harnesses: string[] }[]; modelLists: Record<string, string[]> }; harnessSwitches?: HarnessSwitch[]; pins?: { machine: string; localId: string }[]; extra?: [string, string, string][]; desktop?: boolean; phone?: boolean; overrides?: Record<string, { transcript?: string; orderAt?: number; state?: string; summary?: Record<string, unknown>; fields?: Record<string, unknown> }>; filters?: { connection?: string; activity?: string } } = {}) {
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url });
   if (filters) dom.window.localStorage.setItem('starchoir-session-filters-v1', JSON.stringify(filters));
   visibleWindow(dom.window as unknown as Window & typeof globalThis);
@@ -36,6 +36,8 @@ async function mount(url: string, { pins, extra = [], desktop = false, phone = f
     if (target.includes('/workflows')) return Response.json({ workflows: [] });
     if (init?.method === 'POST') {
       const body = JSON.parse(String(init.body)); requests.push({ path: target, body });
+      if (target.endsWith('/switch-input')) return Response.json({ id: body.id, status: 'queued' });
+      if (target.endsWith('/switch-inputs')) return Response.json({ inputs: [] });
       if (target.endsWith('/session-files')) return Response.json({ files: [{ path: `/work/${body.session}.txt` }], next: null });
       if (target.endsWith('/threads') && body.action === 'end_archive') return inventory();
       if (target.endsWith('/files')) return Response.json({ name: 'guide.md', total: 4, offset: 4, complete: true, data: btoa('Read'), version: 'v1', mime: 'text/plain' });
@@ -257,7 +259,7 @@ test('session mentions are atomic in the composer, send a stable address, and li
     fireEvent.copy(field, { clipboardData: { setData: (type: string, value: string) => clipboard.set(type, value) } });
     assert.equal(clipboard.get('text/plain'), mention);
     fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
-    await waitFor(() => assert.ok(requests.some(item => item.path.endsWith('/control') && item.body.control.text === `Ask ${mention} for context`)));
+    await waitFor(() => assert.deepEqual(requests.filter(item => item.path.endsWith('/control')).map(item => item.body.control.text), [`Ask ${mention} for context`]), { timeout: 3000 });
     fireEvent.click(mentionLink);
     const pane = (await ui.findByText('Transcript of other')).closest('.workspace-view')!;
     assert.ok(pane.querySelector('[aria-label="Close tab: Upload pipeline"]'));
@@ -815,6 +817,78 @@ test('a thread parameter outside the family is dropped and the strip sits above 
     const first = tabs.querySelector('[role=tab]');
     assert.equal(first?.id, 'thread-dock-root-tab');
     assert.equal(first?.getAttribute('aria-selected'), 'true');
+  } finally { await restore(); }
+});
+
+test('the switch dialog can choose a catalog model or type an unlisted one before launch', async () => {
+  const { ui, requests, fireEvent, waitFor, within, restore } = await mount('https://coordinator.example/s/root', {
+    harnessSwitches: [], overrides: { root: { fields: { advancedControls: true, lifecycle: { end: true } } } },
+    organization: { harnessHandoff: true, launchTargets: [{ id: 'm', harnesses: ['codex'] }], modelLists: { 'm/codex': ['codex/fast'] } },
+  });
+  try {
+    fireEvent.click(await ui.findByRole('button', { name: /Switch harness \(current: Pi\)/ }));
+    fireEvent.click(await ui.findByRole('menuitem', { name: 'Codex' }));
+    const dialog = within(await ui.findByRole('dialog', { name: 'Switch to Codex' }));
+    fireEvent.click(dialog.getByRole('combobox', { name: 'Model' }));
+    fireEvent.click(dialog.getByRole('option', { name: /fast/ }));
+    assert.equal((dialog.getByLabelText('Model') as HTMLInputElement).value, 'codex/fast');
+    fireEvent.click(dialog.getByText('Enter name'));
+    fireEvent.change(dialog.getByLabelText('Model'), { target: { value: 'codex/new' } });
+    fireEvent.click(dialog.getByRole('checkbox'));
+    fireEvent.click(dialog.getByText('Switch harness'));
+    await waitFor(() => assert.deepEqual(requests.filter(row => row.path.endsWith('/launch')).map(({ body }) => [body.handoffFrom, body.harness, body.model, body.hold]), [['root', 'codex', 'codex/new', true]]));
+  } finally { await restore(); }
+});
+
+test('linked handoffs accept a model without a catalog and wait for its receipt before sending context', async () => {
+  const { dom, ui, fireEvent, waitFor, render, restore } = await mount('https://coordinator.example/s/root');
+  try {
+    await ui.findByText('Transcript of root');
+    const React = await import('react');
+    const { HandoffReview } = await import('../apps/web/src/HarnessPicker.tsx');
+    const source = { machine: 'm', localId: 'codex:source', id: 'from' };
+    const target = { id: 'to', machine: 'm', localId: 'new', summary: { cwd: '/work' }, controllable: true, status: 'online', handoffFrom: source.localId };
+    const sent: any[] = [];
+    const props = { intent: { source, kind: 'pi' as const, cwd: '/work', destination: target.id }, returnFocus: { current: null }, sessions: [target],
+      available: true, disabled: false, close() {}, open() {}, request: async (path: string, body?: any) => { if (path === 'control') sent.push(body); return { status: 'accepted' }; } };
+    const review = render(React.createElement(HandoffReview, { ...props, commands: [] }));
+    const field = dom.window.document.querySelector('input[placeholder="Harness default or provider/model"]')!;
+    fireEvent.change(field, { target: { value: 'provider/new' } });
+    fireEvent.click(review.getByRole('button', { name: 'Continue in Pi' }));
+    await waitFor(() => assert.deepEqual(sent.map(row => row.control), [{ kind: 'model', provider: 'provider', modelId: 'new' }]));
+    review.rerender(React.createElement(HandoffReview, { ...props, commands: [{ id: sent[0].id, session: target.id, status: 'invoked' }] }));
+    await waitFor(() => assert.deepEqual(sent.map(row => row.control.kind), ['model', 'source_archive']));
+  } finally { await restore(); }
+});
+
+test('a completed switch shows the new harness and lets the user send deferred history separately', async () => {
+  const { ui, requests, fireEvent, waitFor, restore } = await mount('https://coordinator.example/s/root', {
+    extra: [['dest', 'new-pi', 'Switched thread']],
+    harnessSwitches: [{ id: 'waiting', logical: 'root', source: 'root', destination: 'dest', switched: 1, phase: 'complete', reason: '', pending: 0, hold: 1, harness: 'pi', model: 'vendor/new' }],
+  });
+  try {
+    const banner = await ui.findByRole('region', { name: 'Harness switch' });
+    assert.ok(banner.closest('.composer-area')); assert.match(banner.textContent!, /Pi is ready.*vendor\/new/);
+    assert.equal(ui.getByLabelText('Message').getAttribute('placeholder'), 'Message Pi…');
+    assert.equal(ui.queryByLabelText('Delivery mode'), null);
+    await ui.findByText('Transcript of dest');
+    assert.ok(ui.getByRole('button', { name: 'Switch harness (current: Pi)' }));
+    fireEvent.click(ui.getByRole('button', { name: 'Send history now' }));
+    await waitFor(() => assert.deepEqual(requests.filter(row => row.path.endsWith('/switch-finish')).map(row => row.body), [{ id: 'waiting' }]));
+  } finally { await restore(); }
+});
+
+test('the first switch message uses the latest keystroke and bypasses the regular outbox', async () => {
+  const { ui, requests, fireEvent, waitFor, restore } = await mount('https://coordinator.example/s/root', {
+    harnessSwitches: [{ id: 'held', logical: 'root', source: 'root', destination: null, switched: 0, phase: 'waiting', reason: '', pending: 0 }],
+  });
+  try {
+    const field = await ui.findByLabelText('Message') as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: 'Use' } });
+    fireEvent.change(field, { target: { value: 'Use the latest draft' } });
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => assert.equal(field.value, ''));
+    assert.deepEqual(requests.filter(row => row.path.endsWith('/switch-input') || row.path.endsWith('/control')).map(({ body }) => [body.handoff, body.text]), [['held', 'Use the latest draft']]);
   } finally { await restore(); }
 });
 

@@ -70,6 +70,11 @@ test('a replacement conversation takes the place of a thread; a root keeps its f
   assert.deepEqual(threads.children(conv('new')).map(row => row.localId), ['grandchild']); assert.equal(threads.get(conv('old'))!.archived, 1);
   assert.equal(threads.replace(conv('root'), conv('fresh-root')), false);
   assert.equal(threads.get(conv('fresh-root')), undefined); assert.deepEqual(threads.children(conv('root')).map(row => row.localId).sort(), ['new', 'old']);
+  threads.rename(conv('root'), 'Release'); threads.report(conv('root'), 'report', 11, 'ready');
+  assert.equal(threads.replace(conv('root'), conv('switched'), true), true);
+  assert.deepEqual(threads.parent(conv('new')), conv('switched'));
+  assert.equal(threads.get(conv('switched'))?.title, 'Release');
+  assert.equal(threads.get(conv('switched'))?.reportExcerpt, 'ready');
 });
 
 test('the latest report replaces the previous one and is unseen until opened', t => {

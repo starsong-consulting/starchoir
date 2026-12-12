@@ -226,7 +226,7 @@ export default function remoteAgent(pi: ExtensionAPI) {
               if (!current!.isIdle() || current!.hasPendingMessages() || waiting || pendingQuestion || compaction.active) return 'rejected_busy';
               const result = indexedArchive(control.source);
               if ('error' in result) return frame.archiveLookup ? result.error : 'rejected_archive';
-              control = { kind: 'prompt', text: archivePointer(control.source, result.archive, control.instruction) };
+              control = { kind: 'prompt', text: archivePointer(control.source, result.archive, control.instruction, false, undefined, control.recent) };
             }
             if (control.kind === 'slash') {
               if (!current!.isIdle() || current!.hasPendingMessages() || waiting || pendingQuestion || reloadPending || pendingNavigation) return 'rejected_busy';

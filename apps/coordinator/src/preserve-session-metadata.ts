@@ -1,4 +1,5 @@
 import type { Store } from './store.ts';
+import { carryTags } from './tags.ts';
 
 // A forced reload of a never-saved native conversation restarts it fresh, like a new session.
 export function isNewSessionReplacement(store: Store, machine: string, source: string, command: string, kind: 'new_session' | 'fork' = 'new_session') {
@@ -7,6 +8,7 @@ export function isNewSessionReplacement(store: Store, machine: string, source: s
 }
 
 export function preserveSessionMetadata(store: Store, machine: string, source: string, target: string) {
+  carryTags(store, machine, source, target);
   const labels = store.db.prepare(`INSERT OR IGNORE INTO conversation_labels(machine,localId,label)
     SELECT machine,?,label FROM conversation_labels WHERE machine=? AND localId=? AND EXISTS (SELECT 1 FROM labels WHERE id=conversation_labels.label)`).run(target, machine, source);
   if (labels.changes) store.db.exec('UPDATE labels_clock SET version=version+1 WHERE id=1');

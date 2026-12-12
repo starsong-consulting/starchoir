@@ -169,6 +169,12 @@ test('agent thread startup resolves a renamed Antigravity model and never sends 
     assert.equal(vendor.agy.commands[1].control.kind, 'follow_up');
     vendor.agy.result(vendor.agy.commands[1]);
 
+    // While an Antigravity session lists its models, an unknown name is refused before anything launches.
+    const refused = await parent.peer({ method: 'thread_create', id: randomUUID(), mode: 'brief', harness: 'agy', model: 'google/gemini-4-neon-high', brief: 'x' });
+    assert.equal(refused.kind === 'error' && refused.error, 'invalid');
+    // With none connected the name cannot be checked up front, and the host's rejection still holds the brief back.
+    for (const agent of agents.slice(1)) agent.close();
+    await until(() => !h.app.inventory().sessions.some(row => row.status === 'online' && row.localId.startsWith('agy:')));
     const bad = await child('agy/missing');
     bad.agy.result(bad.agy.commands[0], 'rejected_model');
     const row = () => h.app.inventory().sessions.find(session => session.runtime === bad.agy.runtime);
@@ -182,4 +188,30 @@ test('agent thread startup resolves a renamed Antigravity model and never sends 
     assert.equal(row()?.thread?.startupModelError, undefined);
     assert.equal(h.app.store.db.prepare('SELECT applied FROM thread_launches WHERE id=?').get(bad.id)?.applied, 2);
   } finally { parent.stop(); for (const agent of agents) agent.close(); await h.close(); }
+});
+
+test('thread_create refuses a Pi model the machine does not list and returns the list', async () => {
+  const h = await harness(4000, { launchSessions: true, localLaunchSessions: false });
+  const host = await h.enroll();
+  const parent = new AgentClient({ config: host, runtime: randomUUID(), peers: true,
+    summary: () => ({ localId: 'parent', cwd: '/work', state: 'idle', pending: false, model: 'anthropic/claude-opus-5-5', models: ['anthropic/claude-opus-5-5', 'anthropic/claude-sonnet-5-5'] }), execute: () => 'invoked', status() {} });
+  parent.start();
+  try {
+    await until(() => parent.isConnected); await h.login();
+    assert.equal((await h.request('/api/peer-machines', { machine: host.machine, enabled: true })).status, 200);
+    const reply = await parent.peer({ method: 'thread_create', id: randomUUID(), mode: 'brief', model: 'anthropic/claude-sonnet-5.5', brief: 'Review the schedule' });
+    assert.deepEqual(reply, { kind: 'error', error: 'invalid', models: ['anthropic/claude-sonnet-5-5', 'anthropic/claude-opus-5-5'] });
+    // A thinking level glued to the name is not a model.
+    const suffixed = await parent.peer({ method: 'thread_create', id: randomUUID(), mode: 'brief', model: 'anthropic/claude-sonnet-5-5-high', brief: 'x' });
+    assert.equal(suffixed.kind === 'error' && suffixed.error, 'invalid');
+    // A Claude caller that leaves the harness out would apply the Pi model name to Claude.
+    const claude = new AgentClient({ config: host, runtime: randomUUID(), peers: true,
+      summary: () => ({ localId: `claude:${randomUUID()}`, cwd: '/work', state: 'idle', pending: false, model: 'claude/sonnet', models: ['claude/default', 'claude/sonnet'] }), execute: () => 'invoked', status() {} });
+    claude.start();
+    try {
+      await until(() => claude.isConnected);
+      const wrong = await claude.peer({ method: 'thread_create', id: randomUUID(), mode: 'brief', model: 'anthropic/claude-sonnet-5-5', brief: 'x' });
+      assert.deepEqual(wrong, { kind: 'error', error: 'invalid', models: ['claude/sonnet', 'claude/default'] });
+    } finally { claude.stop(); }
+  } finally { parent.stop(); await h.close(); }
 });

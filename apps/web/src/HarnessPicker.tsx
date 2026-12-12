@@ -1,43 +1,85 @@
 import { CommandMenu } from './CommandMenu.tsx';
 import { ActionIcon } from './ActionIcon.tsx';
 import React, { useEffect, useRef, useState } from 'react';
-import { CommandButton, CommandDialog, CommandTextarea, DialogCopy, DialogActions } from './CommandControls.tsx';
+import { CommandButton, CommandDialog, CommandInput, CommandTextarea, DialogCopy, DialogActions } from './CommandControls.tsx';
 import { harnessLabel, supportsHarnessHandoff, nativeIdentity, type NativeHarness } from '../../../packages/protocol/src/native-harness.ts';
 import { serverNow } from './server-clock.ts';
 import { validLaunchDirectory } from './launch-defaults.ts';
+import { ModelChooser } from './ModelChooser.tsx';
+import { cachedModels, useModelCatalog, type CatalogRequest } from './model-catalog.ts';
+import { threadModel } from '../../../packages/protocol/src/threads.ts';
 
 type Harness = 'pi' | NativeHarness;
 const label = (kind: Harness) => harnessLabel(kind === 'pi' ? undefined : kind);
 interface Session { id: string; localId: string; machine: string; summary: { cwd: string; launchId?: string }; handoffFrom?: string; controllable: boolean; status: string; }
-interface PickerProps { seamless?: boolean; source: Session; target?: { harnesses?: NativeHarness[] }; disabled: boolean; choose: (kind: Harness, opener: HTMLButtonElement) => void; }
-export function HarnessPicker({ source, target, disabled, choose, seamless }: PickerProps) {
+interface PickerProps {
+  seamless?: boolean; source: Session; target?: { harnesses?: NativeHarness[] }; disabled: boolean;
+  choose: (kind: Harness, opener: HTMLButtonElement, hold?: boolean, model?: string) => void;
+  sessions: Session[]; modelLists?: Record<string, string[]>; api: CatalogRequest;
+  pinnedModels?: string[]; onPinnedChange?: (models: string[]) => Promise<void>;
+}
+type ModelOptions = Pick<PickerProps, 'modelLists' | 'pinnedModels' | 'onPinnedChange'>;
+function TargetModel({ machine, kind, sessions, modelLists, api, pinnedModels, onPinnedChange, model, setModel, disabled }: ModelOptions & {
+  machine: string; kind: Harness; sessions: Session[]; api: CatalogRequest; model: string; setModel: (value: string) => void; disabled: boolean;
+}) {
+  const [manual, setManual] = useState(false);
+  const session = sessions.find(s => s.machine === machine && s.controllable && (nativeIdentity(s.localId)?.harness ?? 'pi') === kind);
+  const { catalog, error } = useModelCatalog(session?.id, true, api);
+  const models = catalog?.available && catalog.models.length ? catalog.models : cachedModels(machine, kind) ?? modelLists?.[`${machine}/${kind}`];
+  return <div className="command-form-field thread-create-model"><span className="command-form-label">Model</span>
+    <div className="thread-create-model-row">{models?.length && !manual ? <ModelChooser models={models} model={model || undefined} placeholder="Harness default" disabled={disabled} onSelect={setModel} pinnedModels={pinnedModels} onPinnedChange={onPinnedChange} note={error || undefined} />
+      : <CommandInput aria-label="Model" disabled={disabled} placeholder="Harness default or provider/model" value={model} onChange={event => { setManual(true); setModel(event.target.value); }} />}
+    </div>
+    <div className="thread-create-model-row">
+      {!!models?.length && <CommandButton size="sm" variant="ghost" disabled={disabled} onClick={() => setManual(!manual)}>{manual ? 'Choose from list' : 'Enter name'}</CommandButton>}
+      {model && <CommandButton size="sm" variant="ghost" disabled={disabled} onClick={() => setModel('')}>Harness default</CommandButton>}
+    </div>{model && !threadModel.safeParse(model).success && <small>Use provider/model.</small>}</div>;
+}
+export function HarnessPicker({ source, target, disabled, choose, seamless, sessions, modelLists, api, pinnedModels, onPinnedChange }: PickerProps) {
+  const [kind, setKind] = useState<Harness>();
+  const [model, setModel] = useState(''), [hold, setHold] = useState(false);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  function select(kind: Harness, opener: HTMLButtonElement) {
+    if (!seamless) return choose(kind, opener);
+    trigger.current = opener; setModel(''); setHold(false); setKind(kind);
+  }
   const current = nativeIdentity(source.localId)?.harness ?? 'pi';
   const choices: Harness[] = target && validLaunchDirectory(source.summary.cwd) ? ['pi', ...(target.harnesses ?? [])] : [];
   const alternatives = choices.filter(kind => supportsHarnessHandoff(current, kind));
   const name = `Switch harness (current: ${label(current)})`;
   const hint = alternatives.length ? seamless ? 'End the exact source when safely idle' : 'Open a linked conversation; source stays running' : 'No alternative harness on this machine';
-  return <CommandMenu placement="icon" label={name} title={`${name}. ${hint}`} triggerContent={<ActionIcon name="harness" />}
+  return <><CommandMenu placement="icon" label={name} title={`${name}. ${hint}`} triggerContent={<ActionIcon name="harness" />}
     disabled={disabled || !alternatives.length} align="end" groups={[{ label: 'Switch to', entries: [
       { label: `${label(current)} (current)`, disabled: true, run: () => {} },
-      ...alternatives.map(kind => ({ label: label(kind), run: (trigger: HTMLButtonElement) => choose(kind, trigger) })),
-    ] }]} />;
+      ...alternatives.map(kind => ({ label: label(kind), run: (opener: HTMLButtonElement) => select(kind, opener) })),
+    ] }]} />
+    {kind && <CommandDialog title={`Switch to ${label(kind)}`} onClose={() => setKind(undefined)} returnFocus={trigger} size="md">
+      <div className="thread-create"><TargetModel machine={source.machine} kind={kind} sessions={sessions} modelLists={modelLists} api={api} pinnedModels={pinnedModels} onPinnedChange={onPinnedChange} model={model} setModel={setModel} disabled={disabled} />
+        <label><input type="checkbox" checked={hold} onChange={event => setHold(event.target.checked)} /> Wait for my first message before sending context</label>
+        <DialogActions><CommandButton onClick={() => setKind(undefined)}>Cancel</CommandButton>
+          <CommandButton variant="primary" disabled={disabled || !alternatives.includes(kind) || !!model && !threadModel.safeParse(model).success} onClick={() => { choose(kind, trigger.current!, hold, model || undefined); setKind(undefined); }}>Switch harness</CommandButton></DialogActions>
+      </div>
+    </CommandDialog>}
+  </>;
 }
 
 export interface HandoffIntent {
   source: Pick<Session, 'id' | 'machine' | 'localId'>; cwd: string; kind: Harness; destination?: string;
 }
 interface Receipt { id: string; session: string; created: number }
-interface ReviewProps<T extends Session> {
+interface ReviewProps<T extends Session> extends ModelOptions {
   returnFocus: React.RefObject<HTMLElement | null>; intent: HandoffIntent; sessions: T[]; commands: { id: string; session: string; status: string }[];
   available: boolean; disabled: boolean;
-  request: (path: string, body: unknown) => Promise<any>;
+  request: CatalogRequest;
   open: (session: T) => void; close: (message?: string) => void;
 }
-export function HandoffReview<T extends Session>({ intent, sessions, commands, available, disabled, request, open, close, returnFocus }: ReviewProps<T>) {
+export function HandoffReview<T extends Session>({ intent, sessions, commands, available, disabled, request, open, close, returnFocus, ...options }: ReviewProps<T>) {
   const { source, cwd, kind } = intent;
   const key = `starchoir-handoff:${JSON.stringify([source.id, source.machine, cwd, kind])}`;
   const flight = useRef(false), attempted = useRef(false);
   const [text, setText] = useState(''), [launchId, setLaunchId] = useState('');
+  const [model, setModel] = useState(''), [modelRequest, setModelRequest] = useState<{ id: string; session: string; status: string }>();
+  const settingModel = useRef(false);
   const [waiting, setWaiting] = useState(false), [started, setStarted] = useState(false);
   const [notice, setNotice] = useState(''), [receipt, setReceipt] = useState<Receipt>();
   const [result, setResult] = useState('');
@@ -60,6 +102,20 @@ export function HandoffReview<T extends Session>({ intent, sessions, commands, a
   }
   useEffect(() => {
     if (!started || !target || disabled || attempted.current) return;
+    if (model) {
+      if (!settingModel.current) {
+        settingModel.current = true;
+        const id = crypto.randomUUID(), session = target.id, cut = model.indexOf('/');
+        setNotice('Setting the destination model.');
+        void request('control', { id, session, requestedAt: serverNow(), control: { kind: 'model', provider: model.slice(0, cut), modelId: model.slice(cut + 1) } })
+          .then(({ status }) => setModelRequest({ id, session, status }), () => setModelRequest({ id, session, status: 'unconfirmed' }));
+        return;
+      }
+      if (!modelRequest || modelRequest.session !== target.id) return;
+      const status = commands.find(row => row.id === modelRequest.id && row.session === target.id)?.status ?? modelRequest.status;
+      if (status === 'accepted') return;
+      if (status !== 'invoked') { setNotice(`Could not confirm ${model}. No handoff prompt was sent.`); return; }
+    }
     attempted.current = true; open(target);
     void (async () => {
       const deliveryKey = receiptKey(target);
@@ -103,11 +159,12 @@ export function HandoffReview<T extends Session>({ intent, sessions, commands, a
   const from = label(nativeIdentity(source.localId)?.harness ?? 'pi');
   return <CommandDialog title={`Continue in ${label(kind)}`} onClose={dismiss} returnFocus={returnFocus} size="sm">
     <DialogCopy>{`Starchoir starts ${label(kind)} in the same folder and hands it this ${from} conversation's history to read, with the same title, label and project. The ${from} session keeps running.`}</DialogCopy>
+    <div className="thread-create"><TargetModel machine={source.machine} kind={kind} sessions={sessions} {...options} api={request} model={model} setModel={setModel} disabled={started || disabled} /></div>
     <label>First instruction (optional)<CommandTextarea data-initial-focus rows={2} maxLength={2000} value={text} readOnly={started} placeholder={`Without one, ${label(kind)} reads the history and waits.`} onChange={e => setText(e.target.value)} /></label>
     {message && <p role="status" className="handoff-status">{message}</p>}
     <DialogActions>
       <CommandButton onClick={dismiss}>{started ? receipt || attempted.current ? 'Close' : 'Stop waiting' : 'Cancel'}</CommandButton>
-      {!receipt ? <CommandButton variant="primary" disabled={!available || disabled || waiting || !!intent.destination && !target} onClick={() => void start()}>{notice ? 'Try again' : `Continue in ${label(kind)}`}</CommandButton>
+      {!receipt ? <CommandButton variant="primary" disabled={!available || disabled || waiting || !!model && !threadModel.safeParse(model).success || !!intent.destination && !target} onClick={() => void start()}>{notice ? 'Try again' : `Continue in ${label(kind)}`}</CommandButton>
         : !received && !failed && <CommandButton onClick={() => void check()}>Check again</CommandButton>}
     </DialogActions>
   </CommandDialog>;

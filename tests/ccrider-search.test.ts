@@ -23,9 +23,9 @@ function fixture() {
   const db = new DatabaseSync(file); db.exec(SCHEMA);
   const session = db.prepare('INSERT INTO sessions(session_id, provider, project_path, cwd, summary, llm_summary, updated_at) VALUES (?,?,?,?,?,?,?)');
   const message = db.prepare('INSERT INTO messages(uuid, session_id, type, text_content, timestamp) VALUES (?,?,?,?,?)');
-  session.run('2026-11-01T10-00-00-000Z_01a20565-426f-7239-97c9-e017c397ff6a', 'pi', '/src/mail', '/src/mail', 'hello', 'Set up Stoneway mail', '2026-11-01 12:00:00.5 +0100 CET');
-  session.run('rollout-2026-11-20T10-00-00-01a20e0b-9a70-7e23-bbe3-92810608aae0', 'codex', '/src/web', '/src/web', 'Fix the dashboard', null, '2026-11-20 10:00:00 +0000 UTC');
-  session.run('51a98483-7f62-4ea7-b66e-5665c0a7266f', 'claude', '/src/other', null, 'Unrelated', '', '2026-11-25 10:00:00.105 +0000 UTC');
+  session.run('2026-11-01T10-00-00-000Z_11111111-1111-7111-8111-111111111111', 'pi', '/src/mail', '/src/mail', 'hello', 'Set up Stoneway mail', '2026-11-01 12:00:00.5 +0100 CET');
+  session.run('rollout-2026-11-20T10-00-00-22222222-2222-7222-8222-222222222222', 'codex', '/src/web', '/src/web', 'Fix the dashboard', null, '2026-11-20 10:00:00 +0000 UTC');
+  session.run('33333333-3333-4333-8333-333333333333', 'claude', '/src/other', null, 'Unrelated', '', '2026-11-25 10:00:00.105 +0000 UTC');
   message.run('a', 1, 'user', 'Configure the Stoneway server', '2026-11-01 11:00:00 +0000 UTC');
   message.run('b', 2, 'assistant', 'The dashboard now reconnects to stoneway after restarts', '2026-11-20 10:00:00 +0000 UTC');
   message.run('c', 3, 'assistant', 'Reconnecting websockets', '2026-11-25 10:00:00 +0000 UTC');
@@ -34,14 +34,15 @@ function fixture() {
 }
 
 test('ccrider session IDs map to Starchoir conversation IDs per harness', () => {
-  assert.equal(ccriderLocalId('claude', '51a98483-7f62-4ea7-b66e-5665c0a7266f'), 'claude:51a98483-7f62-4ea7-b66e-5665c0a7266f');
-  assert.equal(ccriderLocalId('antigravity', '24dc1308-b3d3-4505-b30f-1554c6e59911'), 'agy:24dc1308-b3d3-4505-b30f-1554c6e59911');
-  assert.equal(ccriderLocalId('codex', 'rollout-2026-11-24T19-48-24-01a20ee3-437c-7623-8852-4f5b8f0d69c5'), 'codex:01a20ee3-437c-7623-8852-4f5b8f0d69c5');
-  assert.equal(ccriderLocalId('pi', '2026-10-07T13-02-46-224Z_01a11675-91cf-772e-b63c-c78cff4bc594'), '01a11675-91cf-772e-b63c-c78cff4bc594');
-  assert.equal(ccriderLocalId('pi', '9f416fa1-535a-4274-b96d-f3c0c2846070_delegate_transcript'), undefined);
+  const claude = randomUUID(), agy = randomUUID(), codex = randomUUID(), pi = randomUUID();
+  assert.equal(ccriderLocalId('claude', claude), `claude:${claude}`);
+  assert.equal(ccriderLocalId('antigravity', agy), `agy:${agy}`);
+  assert.equal(ccriderLocalId('codex', `rollout-2026-11-24T19-48-24-${codex}`), `codex:${codex}`);
+  assert.equal(ccriderLocalId('pi', `2026-10-07T13-02-46-224Z_${pi}`), pi);
+  assert.equal(ccriderLocalId('pi', `${pi}_delegate_transcript`), undefined);
   assert.equal(ccriderLocalId('pi', 'session'), undefined);
   assert.equal(ccriderLocalId('claude', 'agent-1234'), undefined);
-  assert.equal(ccriderLocalId('amp', '51a98483-7f62-4ea7-b66e-5665c0a7266f'), undefined);
+  assert.equal(ccriderLocalId('amp', claude), undefined);
 });
 
 test('ccrider Go timestamps parse with their offsets', () => {
@@ -99,8 +100,8 @@ test('dashboard search maps ccrider sessions to local conversations and lists un
     const { machine, privateKey, url } = await h.enroll(); writePrivate(join(agentDir, 'machine.json'), JSON.stringify({ machine, privateKey, url }));
     const row = h.app.store.db.prepare('INSERT INTO sessions VALUES (?,?,?,?,?,?,?)');
     const add = (localId: string, name: string) => { const runtime = randomUUID(); const id = sessionKey(machine, runtime, localId); row.run(id, machine, runtime, localId, JSON.stringify({ localId, name, cwd: '/src', state: 'idle', pending: false }), Date.now(), 'offline'); return id; };
-    const pi = add('01a20565-426f-7239-97c9-e017c397ff6a', 'Mail host');
-    const codex = add('codex:01a20e0b-9a70-7e23-bbe3-92810608aae0', 'Dashboard work');
+    const pi = add('11111111-1111-7111-8111-111111111111', 'Mail host');
+    const codex = add('codex:22222222-2222-7222-8222-222222222222', 'Dashboard work');
     await h.login();
     const search = async (body: object) => (await h.request('/api/search', body)).json();
     const stoneway = await search({ query: 'stoneway' });
@@ -108,7 +109,7 @@ test('dashboard search maps ccrider sessions to local conversations and lists un
     assert.equal(stoneway.external, undefined);
     const reconnect = await search({ query: 'reconnect' });
     assert.deepEqual(reconnect.matches.map((match: { session: string }) => match.session), [codex]);
-    assert.deepEqual(reconnect.external.map((match: { provider: string; id: string; source: string; cwd: string }) => [match.provider, match.id, match.source, match.cwd]), [['claude', '51a98483-7f62-4ea7-b66e-5665c0a7266f', 'message', '/src/other']]);
+    assert.deepEqual(reconnect.external.map((match: { provider: string; id: string; source: string; cwd: string }) => [match.provider, match.id, match.source, match.cwd]), [['claude', '33333333-3333-4333-8333-333333333333', 'message', '/src/other']]);
     // A Starchoir title outranks ccrider body matches; unknown sessions have no workspace or other machine.
     assert.deepEqual((await search({ query: 'dashboard' })).matches.map((match: { source: string }) => match.source), ['title']);
     assert.equal((await search({ query: 'reconnect', workspaceId: 'default' })).external, undefined);
@@ -129,16 +130,17 @@ test('searches start one background ccrider sync under its lock and skip it whil
 });
 
 test('ccrider transcripts page a conversation by its Starchoir id, oldest first', async () => {
-  assert.deepEqual(ccriderSession('claude:51a98483-7f62-4ea7-b66e-5665c0a7266f'), { provider: 'claude', exact: '51a98483-7f62-4ea7-b66e-5665c0a7266f' });
-  assert.deepEqual(ccriderSession('agy:51a98483-7f62-4ea7-b66e-5665c0a7266f'), { provider: 'antigravity', exact: '51a98483-7f62-4ea7-b66e-5665c0a7266f' });
-  assert.deepEqual(ccriderSession('codex:01a20e0b-9a70-7e23-bbe3-92810608aae0'), { provider: 'codex', suffix: '-01a20e0b-9a70-7e23-bbe3-92810608aae0' });
-  assert.deepEqual(ccriderSession('01a20565-426f-7239-97c9-e017c397ff6a'), { provider: 'pi', suffix: 'Z_01a20565-426f-7239-97c9-e017c397ff6a' });
-  assert.equal(ccriderSession('gemini:51a98483-7f62-4ea7-b66e-5665c0a7266f'), undefined); assert.equal(ccriderSession('broker'), undefined);
+  const native = randomUUID(), pi = '11111111-1111-7111-8111-111111111111', codex = '22222222-2222-7222-8222-222222222222';
+  assert.deepEqual(ccriderSession(`claude:${native}`), { provider: 'claude', exact: native });
+  assert.deepEqual(ccriderSession(`agy:${native}`), { provider: 'antigravity', exact: native });
+  assert.deepEqual(ccriderSession(`codex:${codex}`), { provider: 'codex', suffix: `-${codex}` });
+  assert.deepEqual(ccriderSession(pi), { provider: 'pi', suffix: `Z_${pi}` });
+  assert.equal(ccriderSession(`gemini:${native}`), undefined); assert.equal(ccriderSession('broker'), undefined);
   const { file, cleanup } = fixture(); const index = new CcriderIndex({ db: file });
   try {
-    const page = await index.transcript('01a20565-426f-7239-97c9-e017c397ff6a');
+    const page = await index.transcript(pi);
     assert.deepEqual(page?.rows.map(row => [row.role, row.text]), [['user', 'Configure the Stoneway server']]); assert.equal(page?.hasMore, false);
-    assert.deepEqual((await index.transcript('codex:01a20e0b-9a70-7e23-bbe3-92810608aae0'))?.rows.map(row => row.text), ['The dashboard now reconnects to stoneway after restarts']);
-    assert.deepEqual((await index.transcript('01a20565-426f-7239-97c9-e017c397ff6a', 1))?.rows, []);
+    assert.deepEqual((await index.transcript(`codex:${codex}`))?.rows.map(row => row.text), ['The dashboard now reconnects to stoneway after restarts']);
+    assert.deepEqual((await index.transcript(pi, 1))?.rows, []);
   } finally { index.close(); cleanup(); }
 });

@@ -48,14 +48,16 @@ test('App sidebar selection, machine filter, delivery modes, abort confirmation 
     assert.equal(row.getAttribute('href'), '/s/session-key');
     dom.window.history.pushState(null, '', row.getAttribute('href')); dom.window.dispatchEvent(new dom.window.PopStateEvent('popstate'));
     await waitFor(() => assert.ok(dom.window.document.activeElement === ui.getByLabelText('Message')));
+    fireEvent.click(ui.getByLabelText('Session details'));
     assert.ok(ui.getByText('machine-id'));
-    assert.equal(ui.getByLabelText('Copy local session ID').getAttribute('title'), 'Copy local session ID: local-id');
+    assert.equal(ui.getByLabelText('Local session ID').getAttribute('title'), 'Copy Local session ID: local-id');
     assert.equal(ui.getAllByText('/full/workspace').length, 1);
     assert.equal(ui.queryByText(/Invoked means/), null);
-    fireEvent.click(ui.getByLabelText('Session details'));
-    fireEvent.click(ui.getByText(/Control activity/));
+    fireEvent.click(ui.getByRole('tab', { name: 'Activity' }));
+    assert.ok(ui.getByText(/Control activity/));
     assert.ok(ui.getByText(/Dashboard actions for this session/));
     assert.ok(ui.getByText('Received by Pi'));
+    fireEvent.click(ui.getByLabelText('Close session details'));
     await chooseOption(ui.getByLabelText('Delivery mode') as HTMLElement, 'steer');
     fireEvent.change(ui.getByLabelText('Message'), { target: { value: 'remote text' } });
     fireEvent.click(ui.getByRole('button', { name: 'Send' }));
@@ -161,9 +163,12 @@ test('App busy delivery locks selection during dispatch, reports uncertainty wit
     dom.window.history.pushState(null, '', '/s/session-key'); fireEvent(dom.window as unknown as Window, new dom.window.PopStateEvent('popstate'));
     const row = ui.getByRole('link', { name: /Review the delivery flow/ });
     fireEvent.click(row);
+    fireEvent.click(ui.getByLabelText('Session details'));
     assert.ok(ui.getByText(machine));
     assert.equal(ui.getAllByText(cwd).length, 1);
+    fireEvent.click(ui.getByRole('tab', { name: 'Activity' }));
     assert.ok(ui.getByText('tool started'));
+    fireEvent.click(ui.getByLabelText('Close session details'));
     assert.equal(ui.queryByText('Pi has messages queued.'), null);
     // Steer is the default and would go through while busy; Prompt is the one that locks.
     await chooseOption(ui.getByLabelText('Delivery mode') as HTMLElement, 'prompt');

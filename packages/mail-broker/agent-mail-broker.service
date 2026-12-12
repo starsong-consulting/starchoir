@@ -1,14 +1,15 @@
 [Unit]
-Description=Bounded Agent Mail credential broker
-After=network-online.target
+Description=Starchoir mail broker
+After=network-online.target agent-mail.service
 Wants=network-online.target
+Requires=agent-mail.service
 
 [Service]
 Type=simple
 User=agentmail
 Group=agentmail
 ExecStart=/opt/node24/bin/node /opt/agent-mail-broker/dist/daemon.js /etc/agent-mail-broker/config.json
-LoadCredentialEncrypted=mail-secrets:/etc/credstore.encrypted/agent-mail/mail-secrets.cred
+LoadCredentialEncrypted=agent-tokens:/etc/credstore.encrypted/agent-mail/agent-tokens.cred
 LoadCredentialEncrypted=coordinator:/etc/credstore.encrypted/agent-mail/coordinator.cred
 LoadCredentialEncrypted=relay.key:/etc/credstore.encrypted/agent-mail/relay-key.cred
 StateDirectory=agent-mail-broker

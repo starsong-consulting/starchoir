@@ -1,11 +1,13 @@
-import { DISPATCHER_NAME, isDispatcher } from '../../../packages/protocol/src/dispatcher.ts';
+import { DISPATCHER_NAME } from '../../../packages/protocol/src/dispatcher.ts';
 
-export { DISPATCHER_NAME, isDispatcher };
+export { DISPATCHER_NAME };
+/** The coordinator tags the Dispatcher conversation; a name alone does not make one. */
+export const isDispatcher = (row: { tags?: Record<string, string> }) => row.tags?.role === 'dispatcher';
 /** Quick lookups don't need the largest model; the Dispatcher switches to this one when it starts. */
 export const DISPATCHER_MODEL = { provider: 'claude', modelId: 'claude-sonnet-5-5' } as const;
-type Row = { id: string; machine: string; localId: string; status: string; controllable: boolean; lastSeen: number; summary: { name?: string } };
+type Row = { tags?: Record<string, string>; id: string; machine: string; localId: string; status: string; controllable: boolean; lastSeen: number; summary: { name?: string } };
 /**
- * The one Dispatcher conversation: a Claude session named "Dispatcher" on the coordinator's own machine, a running
+ * The one Dispatcher conversation: the one tagged role=dispatcher on the coordinator's own machine, a running
  * one first, then the most recently seen. The coordinator picks the same one for operator relays.
  */
 export function canonicalDispatcher<T extends Row>(sessions: T[], localMachine?: string) {

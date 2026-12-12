@@ -42,6 +42,9 @@ test('Pi handoff pages only the selected JSONL inode and initial bytes, without 
     const { archive } = result;
     try {
       assert.ok(archivePointer(id, archive, '').includes(`'${sessionFile}' (first ${Buffer.byteLength(original)} bytes, the complete conversation)`));
+      const takeover = archivePointer(id, archive, '', false, undefined, 'User: Fix the parser\n\nAssistant: Done');
+      assert.ok(takeover.includes('User: Fix the parser') && takeover.includes('Take over from here') && takeover.includes('reply only with "Ready."'));
+      assert.ok(!archivePointer(id, archive, '').includes('Take over from here'));
       const acpPointer = archivePointer(id, archive, '', true);
       assert.ok(acpPointer.includes(sessionFile) && acpPointer.includes(`first ${archive.size} bytes`) && acpPointer.indexOf(sessionFile) < acpPointer.indexOf('search_source_archive'));
       appendFileSync(sessionFile, '"after the snapshot"\n');

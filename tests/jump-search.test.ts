@@ -25,10 +25,10 @@ test('exact matches rank above fuzzy ones and ties preserve sidebar recency', ()
 });
 
 test('Jump matches case-insensitive conversation, runtime and full-ID fragments with AND filters', () => {
-  const row = { id: 'host/12345678-runtime/01a167e6-20a5-74d8-aaab-3a2528d85c56', localId: '01a167e6-20a5-74d8-aaab-3a2528d85c56', runtime: '12345678-runtime', machine: 'm', summary: { name: 'Server work', cwd: '/srv' } };
-  for (const query of ['01a167e6', '01A167E6', 'aaab-3a25', '12345678', row.id, 'server 01a167e6']) assert.deepEqual(jumpSessions([row], query, () => 'Host'), [row]);
-  assert.deepEqual(jumpSessions([row], 'missing 01a167e6', () => 'Host'), []);
-  assert.deepEqual(jumpSessions([row], '016e20a', () => 'Host'), []);
+  const row = { id: 'host/12345678-runtime/aaaa1111-2222-7333-8444-555555555555', localId: 'aaaa1111-2222-7333-8444-555555555555', runtime: '12345678-runtime', machine: 'm', summary: { name: 'Server work', cwd: '/srv' } };
+  for (const query of ['aaaa1111', 'AAAA1111', '8444-5555', '12345678', row.id, 'server aaaa1111']) assert.deepEqual(jumpSessions([row], query, () => 'Host'), [row]);
+  assert.deepEqual(jumpSessions([row], 'missing aaaa1111', () => 'Host'), []);
+  assert.deepEqual(jumpSessions([row], 'aa11222', () => 'Host'), []);
 });
 
 test('Jump groups disconnected runtime history by conversation, not by title or directory', () => {

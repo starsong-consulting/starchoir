@@ -12,7 +12,7 @@ const fullQuota = (error: unknown) => ['QuotaExceededError', 'NS_ERROR_DOM_QUOTA
 /** Copies no longer queued are kept this long for recovery, then dropped on load. */
 const COPY_RETENTION_MS = 7 * 86_400_000;
 const sameText = (row: { machine: string; localId: string; text: string }) => JSON.stringify([row.machine, row.localId, row.text]);
-const entry = z.object({ id: z.string().uuid(), session: z.string().min(1).max(400), machine: z.string().min(1).max(128), localId: z.string().min(1).max(128), text: z.string(), expectedTurnId: nativeSessionId.optional(), batchBoundary: z.string().max(256).optional(), mode: z.enum(['prompt', 'steer', 'follow_up']).default('follow_up'), delivery: z.enum(['queued', 'uncertain', 'acknowledged']), pending: z.boolean(), created: z.number().int().nonnegative().safe(), uploads: z.array(uploadAttachment).min(1).max(100).optional(), uploadStatus: z.enum(['uploading', 'attention']).optional() }).strict();
+const entry = z.object({ id: z.string().uuid(), session: z.string().min(1).max(400), machine: z.string().min(1).max(128), localId: z.string().min(1).max(128), text: z.string(), retryOf: z.string().uuid().optional(), retryAt: z.number().int().nonnegative().optional(), expectedTurnId: nativeSessionId.optional(), batchBoundary: z.string().max(256).optional(), mode: z.enum(['prompt', 'steer', 'follow_up']).default('follow_up'), delivery: z.enum(['queued', 'uncertain', 'acknowledged']), pending: z.boolean(), created: z.number().int().nonnegative().safe(), uploads: z.array(uploadAttachment).min(1).max(100).optional(), uploadStatus: z.enum(['uploading', 'attention']).optional() }).strict();
 export type SavedFollowup = z.infer<typeof entry>;
 function parse(raw: string | null): SavedFollowup[] {
   if (!raw) return [];
@@ -33,7 +33,9 @@ export function mergeMessages(base: SavedFollowup[], ours: SavedFollowup[], thei
   const result: SavedFollowup[] = [];
   for (const id of new Set([...current.keys(), ...local.keys(), ...before.keys()])) {
     const b = before.get(id); const o = local.get(id); const t = current.get(id); let merged: SavedFollowup | undefined;
-    if (equal(o, b)) merged = t;
+    // A competing tab has already replaced or confirmed the rejected command. Its decision wins.
+    if (!b && o?.retryOf && before.has(o.retryOf) && !current.get(o.retryOf)?.pending) merged = t;
+    else if (equal(o, b)) merged = t;
     else if (equal(t, b) || equal(o, t)) merged = o;
     else if (o && t && immutable(o) === immutable(t)) {
       const rank = { queued: 0, uncertain: 1, acknowledged: 2 };
@@ -56,8 +58,15 @@ export class FollowupStore {
   constructor(private storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>) {}
   load() {
     const raw = this.storage.getItem(FOLLOWUP_KEY); const rows = parse(raw); if (this.expected !== raw) this.plain = undefined; this.expected = raw; this.rows = rows;
-    const fresh = rows.filter(row => row.pending || Date.now() - row.created < COPY_RETENTION_MS);
-    if (fresh.length !== rows.length) this.save(fresh);
+    // Older tabs could fork one pending command into several IDs. Retries preserve the original FIFO timestamp.
+    const slots = new Set<string>();
+    const fresh = rows.filter(row => row.pending || Date.now() - row.created < COPY_RETENTION_MS).map(row => {
+      if (!row.pending) return row;
+      const slot = JSON.stringify([row.machine, row.localId, row.created, row.mode, row.text]);
+      if (slots.has(slot)) return { ...row, pending: false };
+      slots.add(slot); return row;
+    });
+    if (fresh.length !== rows.length || fresh.some((row, i) => row !== rows[i])) this.save(fresh);
     return this.rows;
   }
   private save(proposed: SavedFollowup[]) {
@@ -93,6 +102,10 @@ export class FollowupStore {
     return next;
   }
   queue(before: QueuedSteering[], after: QueuedSteering[]) {
+    const prior = new Set(before.map(row => row.id));
+    const pending = new Set(this.rows.filter(row => row.pending).map(row => row.id));
+    // Do not write a stale in-flight row back after the storage listener has observed its removal.
+    after = after.filter(row => (!prior.has(row.id) || pending.has(row.id)) && (!row.retryOf || !prior.has(row.retryOf) || pending.has(row.retryOf)));
     const keep = new Set(after.map(row => row.id)); const removed = new Set(before.filter(row => !keep.has(row.id)).map(row => row.id));
     // A removed row whose text is queued again under a new ID was resent; the new row is the recovery copy.
     const resent = new Set(after.filter(row => !this.rows.some(saved => saved.id === row.id)).map(row => sameText(row)));
@@ -102,7 +115,7 @@ export class FollowupStore {
       const saved = index >= 0 ? rows[index] : undefined;
       // Preserve FIFO across command-ID retries and break same-millisecond insertion ties.
       const created = saved?.created ?? row.created ?? Math.max(Date.now(), ...rows.map(row => row.created + 1));
-      const value: SavedFollowup = { id: row.id, session: row.session, machine: row.machine, localId: row.localId, text: row.text, expectedTurnId: row.expectedTurnId, batchBoundary: row.batchBoundary, mode: row.mode ?? 'steer', delivery: saved?.delivery === 'acknowledged' ? 'acknowledged' : row.state !== 'queued' || saved?.delivery === 'uncertain' ? 'uncertain' : 'queued', pending: saved?.pending === false ? false : true, created, ...(row.uploads?.length ? { uploads: row.uploads, uploadStatus: row.uploadStatus ?? 'attention' } : {}) };
+      const value: SavedFollowup = { id: row.id, retryOf: row.retryOf, retryAt: row.retryAt, session: row.session, machine: row.machine, localId: row.localId, text: row.text, expectedTurnId: row.expectedTurnId, batchBoundary: row.batchBoundary, mode: row.mode ?? 'steer', delivery: saved?.delivery === 'acknowledged' ? 'acknowledged' : row.state !== 'queued' || saved?.delivery === 'uncertain' ? 'uncertain' : 'queued', pending: saved?.pending === false ? false : true, created, ...(row.uploads?.length ? { uploads: row.uploads, uploadStatus: row.uploadStatus ?? 'attention' } : {}) };
       if (index >= 0) rows[index] = value; else rows.push(value);
     }
     this.save(rows);
@@ -119,7 +132,7 @@ export class FollowupStore {
   release(id: string) { this.save(this.rows.map(row => row.id === id ? { ...row, pending: false } : row)); }
   forget(ids: Set<string>) { this.save(this.rows.filter(row => !ids.has(row.id))); }
   clear() { this.storage.removeItem(FOLLOWUP_KEY); this.expected = null; this.plain = undefined; this.rows = []; }
-  pending() { return this.rows.filter(row => row.pending).sort((a, b) => a.created - b.created).map(row => ({ id: row.id, session: row.session, machine: row.machine, localId: row.localId, text: row.text, expectedTurnId: row.expectedTurnId, batchBoundary: row.batchBoundary, mode: row.mode, created: row.created, ...(row.uploads?.length ? { uploads: row.uploads, uploadStatus: row.uploadStatus ?? 'attention' } : {}), state: row.delivery === 'queued' ? 'queued' as const : 'uncertain' as const })); }
+  pending() { return this.rows.filter(row => row.pending).sort((a, b) => a.created - b.created).map(row => ({ id: row.id, retryOf: row.retryOf, retryAt: row.retryAt, session: row.session, machine: row.machine, localId: row.localId, text: row.text, expectedTurnId: row.expectedTurnId, batchBoundary: row.batchBoundary, mode: row.mode, created: row.created, ...(row.uploads?.length ? { uploads: row.uploads, uploadStatus: row.uploadStatus ?? 'attention' } : {}), state: row.delivery === 'queued' ? 'queued' as const : 'uncertain' as const })); }
 }
 export function messageStorageError(error: unknown) {
   const name = (error as { name?: string })?.name;

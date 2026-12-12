@@ -649,7 +649,7 @@ export async function host(kind: NativeHarness, start: typeof codex | typeof agy
         if (frame.control.kind === 'source_archive') {
           if (kind === 'claude' && !frame.archiveLookup) return 'rejected_scope';
           if (busy || starting || queue.length) return 'rejected_busy';
-          const { source, instruction } = frame.control;
+          const { source, instruction, recent } = frame.control;
           releaseSnapshot();
           const result = resolveHostArchive(source, cwd, frame.archiveLookup?.piSource, archiveTools);
           if ('error' in result) return frame.archiveLookup ? result.error : 'rejected_archive';
@@ -658,7 +658,7 @@ export async function host(kind: NativeHarness, start: typeof codex | typeof agy
             return 'rejected_expired';
           }
           archive = result.archive;
-          return prompt(frame.id, archivePointer(source, archive, instruction, archiveTools, kind));
+          return prompt(frame.id, archivePointer(source, archive, instruction, archiveTools, kind, recent));
         }
         if (frame.control.kind === 'compact') {
           if (!('compact' in native)) return 'rejected_scope';

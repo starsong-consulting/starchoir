@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
+/** The expand button appears once the draft takes this many lines. */
+const GROWN_LINES = 3;
 const sizesItself = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content');
 export function resizeComposer(input: HTMLTextAreaElement, expanded = false) {
   const viewport = window.visualViewport;
@@ -10,7 +12,9 @@ export function resizeComposer(input: HTMLTextAreaElement, expanded = false) {
     const limit = Math.max(36, Math.min(120, Math.floor((viewport?.height ?? window.innerHeight) * .2)));
     input.style.maxHeight = expanded ? 'none' : `${limit}px`; input.style.height = expanded ? '100%' : '';
     input.style.overflowY = expanded ? 'auto' : '';
-    return input.value.includes('\n') || input.value.length > 60;
+    // A short single-line draft cannot reach the threshold, so only longer ones are measured.
+    if (!input.value.includes('\n') && input.value.length < 40) return false;
+    return fillsLines(input, window.getComputedStyle(input));
   }
   const height = viewport?.height ?? window.innerHeight;
   const style = window.getComputedStyle(input);
@@ -34,7 +38,12 @@ export function resizeComposer(input: HTMLTextAreaElement, expanded = false) {
   input.style.height = expanded ? '100%' : `${Math.min(cap, Math.max(36, needed))}px`;
   input.style.overflowY = expanded || needed > cap ? 'auto' : 'hidden';
   if (row) row.style.minHeight = minHeight;
-  return needed > singleLine + 1;
+  return needed > singleLine + (GROWN_LINES - 1) * lineHeight - 1;
+}
+function fillsLines(input: HTMLTextAreaElement, style: CSSStyleDeclaration) {
+  const lineHeight = style.lineHeight.endsWith('px') ? parseFloat(style.lineHeight) : 0;
+  const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+  return lineHeight > 0 && input.scrollHeight - padding >= lineHeight * GROWN_LINES - 1;
 }
 export function useComposerSize(value: string, identity?: string, expanded = false, onGrowth?: (grown: boolean) => void) {
   const input = useRef<HTMLTextAreaElement>(null);

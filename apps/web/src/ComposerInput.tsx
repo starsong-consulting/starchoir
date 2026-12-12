@@ -93,7 +93,7 @@ export function ComposerInput({ session, harnessName, native, value, latest, upd
       : <SlashCommands dashboard={dashboard} ref={slash} key={`slash/${session.id}`} commands={native ? workflows.commands : [...(session.slashCommands ?? []), ...workflows.commands]} ready={native || slashReady} text={slashText} choose={choose} />}
     {mentions.suggestions}
     {children}
-    <div className="composer-input-row">{lead}{field.id && <label className="sr-only" htmlFor={field.id}>Message</label>}<div className="composer-input-field">{mentions.decoration}<textarea ref={input} {...mentions.fieldProps} rows={1} id={field.id} aria-label={field['aria-label']} enterKeyHint={buttonOnlyComposer() ? 'enter' : 'send'} placeholder={field.placeholder} value={mentions.projection.text} onCopy={event => mentions.copy(event)} onCut={event => mentions.copy(event, true)} onBeforeInput={event => {
+    <div className="composer-input-row">{field.id && <label className="sr-only" htmlFor={field.id}>Message</label>}<div className="composer-input-field">{lead}{mentions.decoration}<textarea ref={input} {...mentions.fieldProps} rows={1} id={field.id} aria-label={field['aria-label']} enterKeyHint={buttonOnlyComposer() ? 'enter' : 'send'} placeholder={field.placeholder} value={mentions.projection.text} onCopy={event => mentions.copy(event)} onCut={event => mentions.copy(event, true)} onBeforeInput={event => {
       const images = clipboardImages((event.nativeEvent as InputEvent).dataTransfer);
       if (images.length) { event.preventDefault(); uploader.current?.paste(images); }
     }} onBlur={() => { plainPaste.current = false; mentions.blur(); }} onKeyUp={() => { plainPaste.current = false; }} onPaste={event => {
