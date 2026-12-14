@@ -43,7 +43,14 @@ history; search and Jump still find it.
 **Cmd/Ctrl+K** opens Jump, a fuzzy finder over session titles, IDs, directories
 and machines across all hosts, and your saved links (**Settings > Links**).
 Space-separated words can match different fields. Jump ranks sessions you use
-often and recently higher. On a phone, the Jump icon in the top bar opens it.
+often and recently higher.
+
+On a phone, tap the Jump icon in the top bar. With the search field empty,
+you see online sessions in the order you last opened them. Type to include
+offline sessions and saved links. Choose **Send to Dispatcher** to send the
+text as a request even when there are search results. When the dialog says
+**Enter sends to the Dispatcher**, pressing Enter sends the request instead
+of opening a result. [How the Dispatcher responds](threads.md#the-dispatcher).
 
 ## Labels and projects
 

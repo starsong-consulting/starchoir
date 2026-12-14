@@ -1,9 +1,8 @@
-# Workflows, goals and wake-ups
+# Agent profiles and workflows
 
-This page covers the features for procedures and longer tasks: saved workflows
-for steps you repeat, goals for work that spans several turns, attention flags
-for things you should look at, and wake-ups for checks at a later time. Pi and
-native sessions get the tools for all of them.
+Use a profile for standing instructions, a workflow for a procedure you repeat,
+a goal for work that spans turns and a wake-up for a check at a later time.
+Pi and native sessions support all four.
 
 ## Agent profiles
 
@@ -14,6 +13,23 @@ Tech Lead plans complex work. In adaptive mode it decides when an authorized tas
 Under **Model roles**, configure a harness, provider/model, optional thinking level and solo profile for implementation, research and review. For models on the compact list, a lead profile is replaced by the implementation profile, including when you change models. A worker always gets its assigned solo profile, even on a large model. Pi applies the profile in the next turn's system instructions. Native hosts prepend it to new turns, so earlier instructions can remain in their transcripts.
 
 A lead can call `thread_create` with `mode=brief`, `role=implementation`, `research` or `review`, and a concrete brief instead of specifying a model. These are visible threads, not forks. The coordinator counts pending launches and online unfinished workers against the lead's parallel limit. It waits for model selection before delivering the brief. Check the thread's startup status if a model is unavailable. Workers report with `thread_report(done=true)` and by default archive after going idle. The lead owns integration and verification.
+
+### Try a lead in one session
+
+1. Open a session and go to **Settings > Agent profiles**. Set **Apply to**
+   to `session` and **Active profile** to `Tech Lead`.
+2. Expand **Model roles**. Pick models available on the session's machine for
+   implementation, research and review. Check **Effective instructions**.
+   If you see Developer instead of Tech Lead, the current model is on the
+   compact list. Choose another lead model to keep the shared list unchanged.
+3. Select **Save profiles**. The assignment is local to this conversation.
+   Changes to the profile itself or its model routes affect everyone using it.
+4. Try a request with two independent tasks, for example: “Have a researcher
+   check the documented keyboard shortcuts while a developer fixes the missing
+   label in the search dialog. Review the change and report both results.”
+5. Open the thread picker to inspect each worker. The lead receives their
+   reports in the original conversation. To undo the session assignment,
+   select **Inherit** and save again.
 
 ## Saved workflows
 

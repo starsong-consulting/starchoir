@@ -14,6 +14,7 @@ The Work overview: sessions waiting for you, follow-ups agents suggested, and sc
 ## Getting started
 
 - [Getting started](getting-started.md): install the coordinator, sign in, publish it with Tailscale and connect a first agent.
+- [News](news.md): recent releases, how to try new features and where to find upgrade instructions.
 - [Remote access](remote-access.md): Tailscale Serve in detail, other reverse proxies and listening beyond loopback.
 - [Running as a service](service.md): systemd and launchd setups for the coordinator and the launcher.
 
@@ -29,7 +30,7 @@ The Work overview: sessions waiting for you, follow-ups agents suggested, and sc
 - [Working with sessions](sessions.md): sending messages, answering questions and approvals, models, usage, and ending sessions.
 - [Threads and handoffs](threads.md): threads, forks, switching harnesses, messages between sessions and the Dispatcher.
 - [Files and secrets](files.md): uploads, previews, shared folders and secret requests.
-- [Workflows, goals and wake-ups](workflows.md): saved procedures, goal loops, attention flags and scheduled checks.
+- [Agent profiles and workflows](workflows.md): worker models and instructions, saved procedures, goals, attention flags and scheduled checks.
 - [Channels](channels.md): webhook events from Alertmanager and other sources for agents to claim and resolve.
 
 ## Security
