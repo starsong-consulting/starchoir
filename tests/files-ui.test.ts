@@ -86,10 +86,12 @@ test('checked TSV preview pins headers, pages rows, navigates cells and keeps HT
   const previousDialog = globalThis.HTMLDialogElement;
   Object.assign(globalThis, { HTMLDialogElement: dom.window.HTMLDialogElement });
   const bytes = Buffer.from('City\tNote\r\n' + Array.from({ length: 70 }, (_, i) => `row-${i}\t"<img src=x>"`).join('\r\n'));
-  globalThis.fetch = async (url, init) => { assert.equal(url, '/api/files'); assert.equal(JSON.parse(String(init?.body)).session, 's'); return Response.json({ name: 'cities.tsv', mime: 'application/octet-stream', total: bytes.length, offset: bytes.length, complete: true, data: bytes.toString('base64'), version: 'v' }); };
+  const reads: number[] = [];
+  globalThis.fetch = async (url, init) => { assert.equal(url, '/api/files'); const { session, operation } = JSON.parse(String(init?.body)); assert.equal(session, 's'); reads.push(operation.length); return Response.json({ name: 'cities.tsv', mime: 'application/octet-stream', total: bytes.length, offset: bytes.length, complete: true, data: bytes.toString('base64'), version: 'v' }); };
   try {
-    const ui = render(React.createElement(FileContext.Provider, { value: { session: 's', available: true } }, React.createElement(FileLink, { path: 'cities.tsv', children: 'Cities' })));
+    const ui = render(React.createElement(FileContext.Provider, { value: { session: 's', available: true, largeFileReads: true } }, React.createElement(FileLink, { path: 'cities.tsv', children: 'Cities' })));
     fireEvent.click(ui.getByRole('button', { name: 'Cities' })); const header = await ui.findByRole('columnheader', { name: 'City' });
+    assert.deepEqual(reads, [64 * 1024]);
     assert.equal(header.getAttribute('scope'), 'col'); assert.equal(ui.getAllByRole('row').length, 51);
     fireEvent.keyDown(header, { key: 'ArrowDown' }); assert.equal(dom.window.document.activeElement?.textContent, 'row-0');
     fireEvent.click(ui.getByRole('button', { name: 'Next' })); assert.ok(ui.getByRole('cell', { name: 'row-69' }));

@@ -10,6 +10,7 @@ import { FormatPreview, previewFormat, type PreviewFormat } from './FormatPrevie
 import { HtmlPreview, HTML_PREVIEW_LIMIT } from './HtmlPreview.tsx';
 import { MediaPlayer, type MediaEvents } from './MediaPlayer.tsx';
 import type { VisualLink } from './AudioVisual.tsx';
+import { isTextPreview } from './text-preview.ts';
 import { MARKDOWN_FILE, MarkdownFilePreview } from './MarkdownFilePreview.tsx';
 import { ZoomableImage } from './ZoomableImage.tsx';
 import { readChunk, readFile } from './files.ts';
@@ -38,17 +39,16 @@ function useFrameFile(context: Session, path: string) {
     const controller = new AbortController(); const signal = controller.signal; let owned: string | undefined;
     const read = (limit: number, seed?: Parameters<typeof readFile>[4]) => readFile(session, path, limit, signal, seed, large);
     void (async (): Promise<Loaded> => {
-      const probe = await read(16 * 1024); const info = probe.info;
+      const probe = await read(playbackFormat(path) || previewFormat(path) === 'pdf' ? 4096 : TEXT_BYTES); const info = probe.info;
       const name = info.name ?? path; const total = info.total ?? 0; const media = playbackFormat(name); const format = previewFormat(name);
-      const whole = async (limit: number) => { const file = probe.truncated ? await read(limit, probe.seed) : probe; if (file.info.version !== info.version) throw new Error('File changed. Reopen it.'); return file; };
+      const whole = async (limit: number) => { const file = probe.truncated && probe.bytes.size < limit ? await read(limit, probe.seed) : probe; if (file.info.version !== info.version) throw new Error('File changed. Reopen it.'); return file; };
       if (media) return { kind: 'media', media, version: info.version!, name };
       if (format === 'pdf') return { kind: 'format', format, blob: new Blob(), name, pdfUrl: info.version ? `/api/pdf?${new URLSearchParams({ session, path, version: info.version })}` : undefined };
       if (format && total <= FORMAT_BYTES) return { kind: 'format', format, blob: (await whole(FORMAT_BYTES)).bytes, name };
       const dataFormat = structuredFormat(name);
-      const legacyText = info.mime === 'application/octet-stream' && (dataFormat || /\.(?:srt|vtt)$/i.test(name)) && !new Uint8Array(await probe.bytes.slice(0, 4096).arrayBuffer()).includes(0);
-      if (info.mime === 'text/plain' || legacyText) {
+      if (await isTextPreview(probe.bytes, probe.truncated)) {
         if (dataFormat) { const file = await whole(TEXT_BYTES); return { kind: 'data', format: dataFormat, text: await file.bytes.text(), partial: file.truncated }; }
-        if (/\.html?$/i.test(name)) return total > HTML_PREVIEW_LIMIT ? { kind: 'html', name } : { kind: 'html', name, text: await (await whole(HTML_PREVIEW_LIMIT)).bytes.text() };
+        if (info.mime === 'text/plain' && /\.html?$/i.test(name)) return total > HTML_PREVIEW_LIMIT ? { kind: 'html', name } : { kind: 'html', name, text: await (await whole(HTML_PREVIEW_LIMIT)).bytes.text() };
         const file = await whole(TEXT_BYTES);
         return { kind: 'text', start: { bytes: new Uint8Array(await file.bytes.arrayBuffer()), version: info.version!, complete: !file.truncated }, markdown: MARKDOWN_FILE.test(name) };
       }

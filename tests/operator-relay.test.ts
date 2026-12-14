@@ -10,6 +10,8 @@ import { peerInput, PEER_MESSAGE_TYPE, type PeerDelivery } from '../packages/pro
 import { harness, temp, until } from '../packages/test-fixtures/fakes.ts';
 import type { Command, Summary } from '../packages/protocol/src/index.ts';
 
+import { dispatcherResultHint } from '../packages/protocol/src/dispatcher.ts';
+
 test('only the Dispatcher gets a message stamped as an operator relay, in the operator\'s turn or for the open request in a later turn', async () => {
   const localAgentDir = temp(); const h = await harness(500, { localAgentDir });
   const [local, remote] = await Promise.all(['coordinator host', 'worker host'].map(label => h.enroll(label)));
@@ -78,6 +80,24 @@ test('only the Dispatcher gets a message stamped as an operator relay, in the op
     assert.equal((await h.request('/api/threads', { action: 'move', session: target.session, parent: back.entries[0].session })).status, 200);
     assert.deepEqual(await worker.peer({ method: 'archive_session', machine: local.machine, localId: back.entries[0].localId, archived: true }), { kind: 'error', error: 'not_found' });
     assert.deepEqual(await worker.peer({ method: 'archive_session', machine: local.machine, localId: back.entries[0].localId, archived: true, onBehalfOfOperator: true }), { kind: 'error', error: 'denied' });
+    const notices = () => h.app.inventory().dashboardRequests.filter(r => r.action === 'notify');
+    const result = { method: 'dispatcher_result' as const, request: randomUUID(), outcome: 'answer' as const, text: 'Ready.' };
+    assert.deepEqual(await worker.peer(result), { kind: 'error', error: 'denied' });
+    assert.deepEqual(await dispatcher.peer(result), { kind: 'error', error: 'not_found' });
+    for (const outcome of ['done', 'answer', 'visit'] as const) {
+      turn.state = 'idle'; turn.activeTurnId = undefined; dispatcher.refresh(); await until(() => !marks().length);
+      const request = randomUUID(); const session: string = back.entries[0].session;
+      assert.equal((await h.request('/api/control', { id: request, session, requestedAt: Date.now(), control: { kind: 'prompt', text: 'Question' + dispatcherResultHint(request) } })).status, 202);
+      await until(() => marks().some(row => row.active)); begin(request); await until(() => marks()[0]?.turn === request);
+      const op = { method: 'dispatcher_result' as const, request, outcome, ...(outcome === 'answer' ? { text: 'Ready.' } : {}) };
+      assert.deepEqual(await dispatcher.peer(op), { kind: 'dispatcher_result', request });
+      assert.deepEqual(await dispatcher.peer(op), { kind: 'error', error: 'not_found' });
+      assert.ok(!notices().some(r => r.id === request));
+      turn.state = 'idle'; turn.activeTurnId = undefined; dispatcher.refresh(); await until(() => !marks().length);
+      const displayed = notices().filter(r => r.id === request);
+      assert.equal(displayed.length, outcome === 'done' ? 0 : 1);
+      if (outcome !== 'done') assert.partialDeepStrictEqual(displayed[0], { session, text: outcome === 'answer' ? 'Ready.' : 'Open the Dispatcher for the full response.' });
+    }
     worker.stop(); await until(() => workerRow().status === 'offline');
     assert.deepEqual(await dispatcher.peer({ method: 'archive_session', localId: 'worker', archived: true }), { ...workerArchive, archived: true });
     assert.equal(workerRow().thread?.archived, true);

@@ -1,6 +1,7 @@
 import React from 'react';
 import { observeMiniArea } from './media-mini-bounds.ts';
 import { ActionIcon } from './ActionIcon.tsx';
+import { FileTypeIcon } from './FileTiles.tsx';
 import { CommandMenu, type MenuGroup } from './CommandMenu.tsx';
 import { Chip, IconButton, StatusDot, tabId, tabPanelId, Tabs } from './CommandControls.tsx';
 import { SESSION_DRAG, hasSessionDrag } from './thread-sidebar.ts';
@@ -58,6 +59,7 @@ export interface PaneOrganization {
 export interface WorkspaceView {
   id: string;
   title: string;
+  rename?: () => void;
   /** The titles above a thread, root first. Its tab shows the root above the title, or the first one that tells it apart from a same-named tab. */
   threadPath?: string[];
   kind: 'session' | 'thread' | 'file' | 'board';
@@ -122,18 +124,20 @@ function useDimensions(root: React.RefObject<HTMLDivElement | null>) {
   return dimensions;
 }
 
-function WorkspaceDivider({ divider, resize }: { divider: Divider; resize: (ratio: number) => void }) {
+function WorkspaceDivider({ divider, resize, onDrag }: { divider: Divider; resize: (ratio: number) => void; onDrag: (active: boolean) => void }) {
   const { bounds, split, ratio } = divider;
   const horizontal = split.axis === 'horizontal';
   const grab = React.useRef<{ pointer: number; at: number; ratio: number } | undefined>(undefined);
+  const finish = () => { grab.current = undefined; onDrag(false); };
+  React.useEffect(() => () => { if (grab.current) onDrag(false); }, [onDrag]);
   const extent = horizontal ? bounds.width : bounds.height;
   const point = (event: React.PointerEvent) => horizontal ? event.clientX : event.clientY;
   return <div className="workspace-splitter" data-axis={split.axis} role="separator" tabIndex={0} aria-label={`Resize ${horizontal ? 'side-by-side' : 'stacked'} panes`} aria-orientation={horizontal ? 'vertical' : 'horizontal'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(100 * ratio)}
     title={`Drag ${horizontal ? 'left or right' : 'up or down'} to resize. Double-click to reset.`}
     style={horizontal ? { left: bounds.x + extent * ratio, top: bounds.y, height: bounds.height } : { left: bounds.x, top: bounds.y + extent * ratio, width: bounds.width }}
-    onPointerDown={event => { if (event.button !== 0) return; grab.current = { pointer: event.pointerId, at: point(event), ratio }; event.currentTarget.setPointerCapture?.(event.pointerId); event.preventDefault(); }}
+    onPointerDown={event => { if (event.button !== 0) return; grab.current = { pointer: event.pointerId, at: point(event), ratio }; onDrag(true); event.currentTarget.setPointerCapture?.(event.pointerId); event.preventDefault(); }}
     onPointerMove={event => { const start = grab.current; if (start?.pointer === event.pointerId) resize(start.ratio + (point(event) - start.at) / extent); }}
-    onLostPointerCapture={() => { grab.current = undefined; }} onPointerUp={() => { grab.current = undefined; }} onPointerCancel={() => { grab.current = undefined; }}
+    onLostPointerCapture={finish} onPointerUp={finish} onPointerCancel={finish}
     onDoubleClick={() => resize(.5)} onKeyDown={event => {
       const forward = horizontal ? 'ArrowRight' : 'ArrowDown', back = horizontal ? 'ArrowLeft' : 'ArrowUp';
       if (event.key !== forward && event.key !== back && event.key !== 'Enter') return;
@@ -169,6 +173,7 @@ function WorkspaceSurface({ view, group, bounds, views, groups, focused, miniTar
   const organized = !!(project || sharedLabel);
   // Each view of a pane renders its own copy of the tab row; focus follows to the copy that becomes visible.
   function selectTab(id: string) {
+    if (id === view.id && view.rename) { view.rename(); return; }
     const focused = !!tabStrip.current?.contains(document.activeElement);
     activate(id);
     if (focused) window.requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>('.workspace-tabs [role=tab]')].find(tab => tab.id === tabId('workspace', id) && !tab.closest('[hidden]'))?.focus());
@@ -230,7 +235,7 @@ function WorkspaceSurface({ view, group, bounds, views, groups, focused, miniTar
         <Tabs id="workspace" label="Pane tabs" value={view.id} onChange={selectTab} onDragTab={dragView} tabs={group!.views.map(id => {
           const tab = views.get(id)!;
           const tabLabel = tab.organization?.label;
-          return { value: id, title: tab.title, attention: tab.activity?.kind === 'waiting' && id !== view.id, drop: tabDrop?.target === id ? (tabDrop.after ? 'after' : 'before') : undefined, style: tabLabel ? labelVars(tabLabel.color) : undefined, after: tab.close ? <IconButton size="xs" icon="close" label={`Close tab: ${tab.title}`} onClick={tab.close} /> : null, label: <>{tab.activity && <StatusDot status={tab.activity.kind} />}{tab.kind === 'board' ? <><ActionIcon name="open-work" /><span className="sr-only">{tab.title}</span></> : <span className="workspace-tab-text">{tabContext.get(id) && <span className="workspace-tab-parent">{tabContext.get(id)}</span>}<span className="workspace-tab-title">{tab.title}</span></span>}</> };
+          return { value: id, title: id === view.id && tab.rename ? `Rename session: ${tab.title}` : tab.title, attention: tab.activity?.kind === 'waiting' && id !== view.id, drop: tabDrop?.target === id ? (tabDrop.after ? 'after' : 'before') : undefined, style: tabLabel ? labelVars(tabLabel.color) : undefined, after: tab.close ? <IconButton size="xs" icon="close" label={`Close tab: ${tab.title}`} onClick={tab.close} /> : null, label: <>{tab.kind === 'file' ? <FileTypeIcon name={tab.title} /> : tab.activity && <StatusDot status={tab.activity.kind} />}{tab.kind === 'board' ? <><ActionIcon name="open-work" /><span className="sr-only">{tab.title}</span></> : <span className="workspace-tab-text">{tabContext.get(id) && <span className="workspace-tab-parent">{tabContext.get(id)}</span>}<span className="workspace-tab-title">{tab.title}</span></span>}</> };
         })} />
       </div>}
       {chromeBox}
@@ -317,10 +322,12 @@ export function WorkspaceTiles({ views: incoming, onEmpty, restore, remember, co
     if (!closeRequest || closeRequest === lastClose.current) return;
     lastClose.current = closeRequest; byId.get(closeRequest.view)?.close?.();
   });
+  // Replacing history on every pointermove can exhaust Firefox's navigation rate limit.
+  const [resizing, setResizing] = React.useState(false);
   const route = workspaceRoute(), previews = JSON.stringify(views.flatMap(view => view.preview ?? []));
   React.useLayoutEffect(() => {
-    if (remember) writeTabWorkspace({ route, layout: positioned, focus: active, previews: JSON.parse(previews), ...(mainHidden ? { mainClosed: true } : {}) });
-  }, [remember, route, positioned, active, previews, mainHidden]);
+    if (remember && !resizing) writeTabWorkspace({ route, layout: positioned, focus: active, previews: JSON.parse(previews), ...(mainHidden ? { mainClosed: true } : {}) });
+  }, [remember, resizing, route, positioned, active, previews, mainHidden]);
   const shown = groups.map(group => group.tile.active);
   const shownKey = JSON.stringify(shown);
   const main = groups.find(group => group.tile.active === 'main')?.bounds, thread = groups.find(group => group.tile.active === 'thread')?.bounds;
@@ -366,6 +373,6 @@ export function WorkspaceTiles({ views: incoming, onEmpty, restore, remember, co
       return <WorkspaceSurface key={view.id} closePane={closePane} maximized={!!expanded} toggleMaximize={toggleMaximize} view={view} group={group?.tile} bounds={group?.bounds} views={byId} groups={groups.map(item => item.tile)} focused={active === view.id} miniTarget={view.id === miniTarget} navigation={active === view.id ? navigation : undefined} globalTools={active === view.id ? globalTools : undefined} noticesRef={notices && view.id === active ? setNoticeTarget : undefined} activate={activate} focus={focus} add={onAdd} move={move} reorder={reorder} dropSession={onDropSession} />;
     })}
     {notices?.(noticeTarget)}
-    {dividers.map(divider => <WorkspaceDivider key={divider.split.id} divider={divider} resize={ratio => setSaved(resizeSplit(layout, divider.split.id, ratio))} />)}
+    {dividers.map(divider => <WorkspaceDivider key={divider.split.id} divider={divider} onDrag={setResizing} resize={ratio => setSaved(resizeSplit(layout, divider.split.id, ratio))} />)}
   </div>;
 }

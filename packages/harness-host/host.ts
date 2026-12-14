@@ -274,7 +274,8 @@ export async function host(kind: NativeHarness, start: typeof codex | typeof agy
       for (const { id, text } of inputs) publishInput(id, text, provenance, custom);
       const text = humanPrompt(inputs.map(i => i.text));
       const input = provenance ? peerInput(provenance, text) : text;
-      const entry = await native.prompt(input);
+      const profile = client?.agentProfile();
+      const entry = await native.prompt(profile ? `[Starchoir working instructions for this turn]\n${profile.text}\n[End working instructions]\n\n${input}` : input);
       if (typeof entry === 'string') for (const { id } of inputs) {
         const row = rows.get(id);
         if (row?.kind === 'message') publish(id, { ...row, entryId: entry });

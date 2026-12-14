@@ -35,6 +35,15 @@ const outbox = (queued: Queued[] = [], extra: Partial<ThreadOutbox> = {}): Threa
   queue: (...args) => { queued.push(args); return ''; }, redirect: () => false, recall: () => undefined, edit() {}, resend() {}, remove() {}, slash: async () => false, ...extra,
 });
 
+test('opening Jump shows more than fifty online conversations ordered by last use, not frequency', async () => {
+  const { JumpDialog } = await import('../apps/web/src/JumpDialog.tsx');
+  const { sessionActivity } = await import('../apps/web/src/ComposerStatus.tsx');
+  const sessions = Array.from({ length: 55 }, (_, i) => ({ id: `${i}`, localId: `local-${i}`, runtime: `run-${i}`, machine: 'm', lastSeen: 1, status: 'online', controllable: true, summary: { cwd: '/work', name: `Task ${i}`, state: 'idle' as const, pending: false } }));
+  const ui = render(React.createElement(JumpDialog, { sessions, current: '54', stale: false, disabled: false, lastOpened: row => Number(row.id), usage: row => 100 - Number(row.id), activityFor: row => sessionActivity(row.summary, true, false, row.status), machineLabel: id => id, choose() {}, close() {} }));
+  const rows = ui.baseElement.querySelectorAll<HTMLElement>('.jump-result');
+  assert.deepEqual([...rows].map(row => row.dataset.session), sessions.map(row => row.id).reverse());
+});
+
 test('the child lane has its own transcript pane and its composer sends to the thread session', async () => {
   const queued: Queued[] = [];
   const props = { id: 'threads', session: thread('t1', 'Flaky upload test'), contentCache: new ContentCache(), request: async () => ({ status: 'accepted' }), loadContent, inventoryAt: Date.now(), machineName: 'build box' };
@@ -63,6 +72,16 @@ test('the child lane has its own transcript pane and its composer sends to the t
   ui.rerender(page(outbox(queued, { submitted: [{ id: queued[0][0], session: 't1', text: 'Run it again', mode: 'steer', delivery: 'invoked', seenPending: false, createdAt: Date.now() }] })));
   const queue = ui.getByRole('region', { name: 'Message queue' });
   assert.ok(scroll.contains(queue)); assert.match(queue.textContent!, /Run it again/);
+});
+
+test('a secondary session pane removes each Pi echo once and keeps later steers visible', async () => {
+  const createdAt = Date.now() - 90_000;
+  const content = transcript('t1');
+  content.rows = [{ at: createdAt + 520, row: { kind: 'message', id: 'pi-entry', role: 'user', text: 'Bass question', state: 'complete', truncated: false } }];
+  const first = { id: 'first', session: 't1', text: 'Bass question', mode: 'steer', delivery: 'invoked' as const, seenPending: false, createdAt, receivedAt: Date.now() };
+  const submitted = [first, { ...first, id: 'second', createdAt: createdAt + 50 }, { ...first, id: 'third', text: 'Next steer', createdAt: createdAt + 60_000 }];
+  const ui = render(React.createElement(ThreadPane, { id: 'threads', session: thread('t1', 'Music', { thread: undefined }), sessionTab: true, machineName: 'build box', contentCache: new ContentCache(), request: async () => ({}), loadContent: async session => ({ session, content, fetchedAt: Date.now() }), inventoryAt: Date.now(), outbox: outbox([], { submitted }) }));
+  await waitFor(() => assert.deepEqual([...ui.getByRole('region', { name: 'Message queue' }).querySelectorAll('.queue-text')].map(node => node.textContent), ['Bass question', 'Next steer']));
 });
 
 test('drafts stay with their thread when the lane switches threads, and an offline thread keeps its draft and offers resume', async () => {

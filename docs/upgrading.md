@@ -17,7 +17,7 @@ On each agent machine, update the agent package. For Pi, through Pi:
 pi install npm:@starsong/starchoir-agent
 ```
 
-For the launcher and `starchoir-enroll`:
+For the launcher, `starchoir-enroll` and `starchoir-voice`:
 
 ```sh
 npm install -g @starsong/starchoir-agent@latest
@@ -35,6 +35,22 @@ the session advertises them. The database has no downgrade path, so keep the
 backup until the new version has run for a while.
 
 The [changelog](../CHANGELOG.md) lists changes between versions.
+
+## Upgrading from 0.4
+
+Update the coordinator to 0.5.0 first. Then update the agent package on each
+machine, restart any standalone launchers, and reload idle Pi extensions and
+native bridges. If you use OpenClaw, update its Starchoir plugin to 0.1.6 for
+the new tool definitions.
+
+- Existing machine keys still work. [Voice](machines.md#pair-a-local-computer-with-starchoir-voice)
+  is an alternative for new enrollments. Do not remove an existing key to upgrade.
+- [Agent profiles](workflows.md#agent-profiles) start disabled. Before enabling
+  a lead profile, check that its worker models are available on the launch machine.
+- The [Pi context selector](harnesses.md#pi) needs a matching entry in the local
+  Codex model catalog. Auto keeps the model's normal budget.
+- If you automate dashboard launches, allow at least five seconds between starts
+  and no more than 25 starts in a rolling three-minute window.
 
 ## Moving from a PiRC install
 

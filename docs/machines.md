@@ -6,6 +6,42 @@ The coordinator stores only the public key. Agents on that machine (the Pi
 extension, a native session bridge or the launcher) sign in with that key over
 an outbound WebSocket.
 
+## Pair a local computer with Starchoir Voice
+
+Hosted sessions need only a browser. Use Voice when you also want sessions to run
+on your computer. The dashboard can run commands as your user, including outside
+the project directory. Only pair with a coordinator you trust.
+
+1. In **Settings > Machines > Starchoir Voice**, copy the pairing command. On
+   macOS, Linux or WSL install tmux, your chosen harnesses and the agent package
+   (`npm install -g @starsong/starchoir-agent`).
+2. Run the command on that computer in a terminal outside a session. Check the
+   addresses before confirming. Voice generates a fresh Ed25519 key and opens
+   the dashboard. If needed, use the printed link. Sign in, compare the code in
+   the browser with the terminal, then approve. The request expires after ten
+   minutes. If the approval is interrupted, check Machines before pairing again.
+3. Wait for the terminal to say **Paired**, then run `starchoir-voice start`.
+   Leave it running to offer the computer as a launch target. To include Pi
+   sessions install the [Pi extension](#connect-pi) as the same user. The
+   existing [launcher service](service.md#launcher-on-agent-machines) can run
+   the launcher in the background. No inbound port or local tunnel is needed.
+
+`starchoir-voice status` shows the saved identity. Ctrl+C stops the foreground
+launcher, not independent sessions. **Revoke** in Machines disconnects all agents
+using that identity and blocks reconnects. Stop them locally before using
+`starchoir-voice forget` to remove the shared key. Transcripts are retained.
+Existing token enrollments continue to work and do not need pairing again.
+
+For hosts behind browser-only authentication, set `STARCHOIR_VOICE_ORIGIN` to
+a separate bare HTTPS origin. Forward only `/agent` (WebSocket upgrade),
+`POST /api/voice/claim` and `POST /api/agent/agy-launch-policy` to the same
+coordinator, preserving the Host header. Keep the dashboard and approval routes
+behind browser authentication. Pairing URLs contain public data in the fragment.
+The coordinator requires an authenticated administrator to approve the exact
+key, addresses, nonce, computer name and expiry. The private key stays local;
+the computer signs the approved request before enrollment. An unapproved claim
+does not register a computer. Pending approvals expire on coordinator restart.
+
 ## Enroll a machine
 
 1. On the coordinator host, write a one-time enrollment token. The file's

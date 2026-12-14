@@ -1,4 +1,5 @@
 import React from 'react';
+import { useAnchored } from './CommandControls.tsx';
 import { jumpConversations, jumpSessions, type JumpIdentity } from './jump-search.ts';
 import { applyMentionEdit, mentionQuery, projectMentions, rawMentionRange, sessionMentionMarkdown, visibleMentionCaret } from './session-mentions.ts';
 
@@ -9,7 +10,7 @@ export const SessionMentionSource = React.createContext<{
 } | null>(null);
 
 /** The textarea owns editing and selection. Its display offsets are mapped to the Markdown draft. */
-export function useSessionMentionInput(input: React.RefObject<HTMLTextAreaElement | null>, raw: string, change: (raw: string) => void, disabled?: boolean) {
+export function useSessionMentionInput(input: React.RefObject<HTMLTextAreaElement | null>, raw: string, change: (raw: string) => void, disabled?: boolean, floating = false) {
   const source = React.useContext(SessionMentionSource);
   const id = React.useId();
   const projection = React.useMemo(() => projectMentions(raw), [raw]);
@@ -22,6 +23,8 @@ export function useSessionMentionInput(input: React.RefObject<HTMLTextAreaElemen
   const query = caret !== undefined && !disabled && source ? mentionQuery(projection, caret) : undefined;
   const key = query ? `${query.start}:${query.query}` : undefined;
   const open = !!query && key !== dismissed;
+  const surface = React.useRef<HTMLDivElement>(null);
+  useAnchored(open && floating, input, surface, 'start', 'suggestions');
   const matches = open && source ? jumpSessions(jumpConversations(source.sessions), query.query, source.machineLabel, source).slice(0, 10) : [];
   const active = selected?.query === key ? Math.min(selected?.index ?? 0, Math.max(0, matches.length - 1)) : 0;
   React.useEffect(() => { if (!key || key !== dismissed) setDismissed(undefined); }, [key, dismissed]);
@@ -102,7 +105,7 @@ export function useSessionMentionInput(input: React.RefObject<HTMLTextAreaElemen
       },
     },
     blur: () => { setCaret(undefined); setDismissed(undefined); },
-    suggestions: open && source && <div className="slash-suggestions session-mention-suggestions">
+    suggestions: open && source && <div ref={surface} className="slash-suggestions session-mention-suggestions" style={floating ? { position: 'fixed', inset: 'auto', margin: 0, padding: 0, color: 'inherit' } : undefined}>
       <div role="listbox" aria-label="Mention a session" ref={list} id={id}>{matches.map((row, index) => <button type="button" role="option" key={row.id} tabIndex={-1} id={`${id}-${index}`} aria-selected={index === active} onMouseDown={event => event.preventDefault()} onClick={() => pick(row)}>
         <strong>{source.name(row.id)}</strong><small>{source.machineLabel(row.machine)} · {row.summary.cwd}</small>
       </button>)}</div>

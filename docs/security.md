@@ -30,10 +30,12 @@ the public Internet or for several users sharing one coordinator.
   `HttpOnly` cookie, valid for eight hours or 30 days. The token is shown once by
   `starchoir start`, and never by `serve`. Keep it in a password manager and out
   of agent sessions.
-- Each machine has its own Ed25519 key, created at enrollment from a one-time
-  token that expires after ten minutes. The coordinator stores only public keys
-  and answers a fresh challenge on every connection. Revocation takes effect
-  within a second.
+- Each machine creates its own Ed25519 key locally. Enrollment uses either a
+  one-time token or [Voice pairing](machines.md#pair-a-local-computer-with-starchoir-voice)
+  approved by the dashboard administrator. Both expire after ten minutes.
+  Only approve a pairing you initiated and compare the code on both devices.
+  The coordinator stores the public key. The agent signs a fresh challenge on
+  every connection. Revocation takes effect within a second.
 - Provider credentials stay on the machines where the harnesses run. Secret
   requests write values to private files on the session's machine without
   passing them through the transcript.

@@ -36,11 +36,26 @@ test('repeated image zoom clicks reach half and native size from an arbitrary fi
     const scale = ui.getByRole('status');
     fireEvent.load(image);
     assert.equal(scale.textContent, '42%');
+    const pointer = (type: string, clientX: number, clientY: number) => {
+      const event = new dom.window.MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY });
+      Object.defineProperties(event, { pointerType: { value: 'mouse' }, pointerId: { value: 1 } });
+      fireEvent(image, event);
+    };
+    pointer('pointerdown', 80, 90); pointer('pointermove', 120, 110); pointer('pointerup', 120, 110);
+    assert.equal(image.style.translate, '40px 20px');
+    pointer('pointermove', 170, 130);
+    assert.equal(image.style.translate, '40px 20px');
     for (const [percent, width] of [[50, 1000], [75, 1500], [100, 2000], [150, 3000]]) {
       fireEvent.click(zoomIn);
       assert.equal(scale.textContent, `${percent}%`);
       assert.equal(image.style.width, `${width}px`);
     }
+    assert.equal(image.style.translate, '');
+    Object.defineProperties(viewport, { scrollWidth: { value: 3000 }, scrollHeight: { value: 1500 } });
+    viewport.scrollLeft = 100; viewport.scrollTop = 90;
+    pointer('pointerdown', 100, 120); pointer('pointermove', 65, 60); pointer('lostpointercapture', 65, 60);
+    pointer('pointermove', 50, 50);
+    assert.deepEqual([viewport.scrollLeft, viewport.scrollTop], [135, 150]);
     for (const percent of [100, 75, 50, 42]) {
       fireEvent.click(zoomOut);
       assert.equal(scale.textContent, `${percent}%`);

@@ -1,4 +1,5 @@
 import { recordOperation, type RecordResult } from '../../protocol/src/conversation-records.ts';
+import { effectiveProfile, type ProfileContext } from '../../protocol/src/agent-profiles.ts';
 import { workflowOperation, type WorkflowResult } from '../../protocol/src/workflows.ts';
 import { channelOperation, type ChannelResult } from '../../protocol/src/channels.ts';
 import type { BodyCursor } from '../../protocol/src/message-body.ts';
@@ -91,6 +92,10 @@ export class AgentClient {
   private approvalModesReady = false;
   get supportsApprovalModes() { return this.ready && this.approvalModesReady; }
   private contextSettingsReady = false;
+  private piBudgetsReady = false;
+  get supportsPiBudgets() { return this.ready && this.piBudgetsReady; }
+  private profile?: ProfileContext;
+  agentProfile(model?: string) { return effectiveProfile(this.profile, model ?? this.options.summary().model); }
   private goalReady = false;
   private focusReady = false;
   private sessionFileReady = false;
@@ -402,7 +407,7 @@ export class AgentClient {
     const url = secureUrl(this.options.config.url);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'; url.pathname = '/agent';
     this.options.status('connecting');
-    const ws = this.options.socket?.(url) ?? new WebSocket(url, { maxPayload: MAX_COMMAND_FRAME, perMessageDeflate: false, handshakeTimeout: 15_000, headers: { 'x-starchoir-large-commands': '1', 'x-starchoir-wakeup-repeat': '1', 'x-starchoir-operator-relay': '1', 'x-starchoir-threads': '1', [SESSION_ARCHIVE_HEADER]: '1', [SESSION_SWITCH_HEADER]: '1', 'x-starchoir-peer-pages': '1', 'x-starchoir-secret-forms': '1', 'x-starchoir-forms': '1', ...(this.options.providerLogin ? { 'x-starchoir-provider-login':'1' } : {}), ...(this.options.claudeLogin ? { 'x-starchoir-claude-login':'1' } : {}), ...(this.options.providerUsage ? { [USAGE_PROVENANCE_HEADER]: '1' } : {}), ...(this.options.executeHumanBatch ? { 'x-starchoir-human-batch': '1' } : {}), ...(this.options.redirect ? { 'x-starchoir-turn-redirect': '1' } : {}), ...(this.options.agyNewSession && !this.readyAt ? { [AGY_NEW_SESSION_HEADER]: '1' } : {}), ...(this.options.questionForms ? { 'x-starchoir-agy-forms': '1' } : {}), ...(this.options.agySkipRunning !== undefined ? { 'x-starchoir-approval-tool-ids': '1', 'x-starchoir-agy-forms': '1', [AGY_SKIP_HEADER]: this.options.agySkipRunning ? '1' : '0' } : {}), ...(this.options.imageThumbnails && this.options.files ? { 'x-starchoir-image-thumbnails':'1', 'x-starchoir-file-versions':'1' } : {}), ...(this.options.bridgeReload ? { 'x-starchoir-bridge-reload': '1' } : {}), ...(this.options.piSourceFile ? { 'x-starchoir-pi-source-file': '1' } : {}), ...(this.options.exactSourceArchive ? { 'x-starchoir-exact-source-archive': '1' } : {}), ...(this.options.sourceArchive ? { 'x-starchoir-source-archive': '1' } : {}), 'x-starchoir-records': '1', 'x-starchoir-workflows': '1', 'x-starchoir-channels': '1', 'x-starchoir-focus': '1', 'x-starchoir-background-activity': '1', 'x-starchoir-context-settings': '1', 'x-starchoir-approval-modes': '1', ...(this.options.version === 'starchoir-claude' ? { 'x-starchoir-claude-modes': '1', 'x-starchoir-claude-busy-modes': '1', 'x-starchoir-approval-tool-ids': '1' } : {}), ...(this.options.restore ? { 'x-starchoir-content-restore': '1' } : {}), ...(this.options.messagePage ? { 'x-starchoir-message-bodies': '1' } : {}), ...(this.options.harnesses?.length ? { 'x-starchoir-harnesses': this.options.harnesses.join(',') } : {}), ...(this.options.peers ? { [PEER_APPROVAL_HEADER]: '1', 'x-starchoir-goals':'1', 'x-starchoir-session-file': '1' } : {}), ...(this.options.goals ? { 'x-starchoir-goals': '1' } : {}) } });
+    const ws = this.options.socket?.(url) ?? new WebSocket(url, { maxPayload: MAX_COMMAND_FRAME, perMessageDeflate: false, handshakeTimeout: 15_000, headers: { 'x-starchoir-profiles': '1', 'x-starchoir-large-commands': '1', 'x-starchoir-wakeup-repeat': '1', 'x-starchoir-operator-relay': '1', 'x-starchoir-threads': '1', [SESSION_ARCHIVE_HEADER]: '1', [SESSION_SWITCH_HEADER]: '1', 'x-starchoir-peer-pages': '1', 'x-starchoir-secret-forms': '1', 'x-starchoir-forms': '1', ...(this.options.providerLogin ? { 'x-starchoir-provider-login':'1' } : {}), ...(this.options.claudeLogin ? { 'x-starchoir-claude-login':'1' } : {}), ...(this.options.providerUsage ? { [USAGE_PROVENANCE_HEADER]: '1' } : {}), ...(this.options.executeHumanBatch ? { 'x-starchoir-human-batch': '1' } : {}), ...(this.options.redirect ? { 'x-starchoir-turn-redirect': '1' } : {}), ...(this.options.agyNewSession && !this.readyAt ? { [AGY_NEW_SESSION_HEADER]: '1' } : {}), ...(this.options.questionForms ? { 'x-starchoir-agy-forms': '1' } : {}), ...(this.options.agySkipRunning !== undefined ? { 'x-starchoir-approval-tool-ids': '1', 'x-starchoir-agy-forms': '1', [AGY_SKIP_HEADER]: this.options.agySkipRunning ? '1' : '0' } : {}), ...(this.options.imageThumbnails && this.options.files ? { 'x-starchoir-image-thumbnails':'1', 'x-starchoir-file-versions':'1' } : {}), ...(this.options.bridgeReload ? { 'x-starchoir-bridge-reload': '1' } : {}), ...(this.options.piSourceFile ? { 'x-starchoir-pi-source-file': '1' } : {}), ...(this.options.exactSourceArchive ? { 'x-starchoir-exact-source-archive': '1' } : {}), ...(this.options.sourceArchive ? { 'x-starchoir-source-archive': '1' } : {}), 'x-starchoir-records': '1', 'x-starchoir-workflows': '1', 'x-starchoir-channels': '1', 'x-starchoir-focus': '1', 'x-starchoir-background-activity': '1', 'x-starchoir-context-settings': '1', 'x-starchoir-pi-budgets': '1', 'x-starchoir-approval-modes': '1', ...(this.options.version === 'starchoir-claude' ? { 'x-starchoir-claude-modes': '1', 'x-starchoir-claude-busy-modes': '1', 'x-starchoir-approval-tool-ids': '1' } : {}), ...(this.options.restore ? { 'x-starchoir-content-restore': '1' } : {}), ...(this.options.messagePage ? { 'x-starchoir-message-bodies': '1' } : {}), ...(this.options.harnesses?.length ? { 'x-starchoir-harnesses': this.options.harnesses.join(',') } : {}), ...(this.options.peers ? { [PEER_APPROVAL_HEADER]: '1', 'x-starchoir-goals':'1', 'x-starchoir-session-file': '1' } : {}), ...(this.options.goals ? { 'x-starchoir-goals': '1' } : {}) } });
     this.ws = ws; this.ready = false; this.attentionReady = false; this.lastPong = Date.now();
     ws.on('error', () => {});
     ws.on('pong', () => { this.lastPong = Date.now(); });
@@ -414,7 +419,7 @@ export class AgentClient {
       try {
         if (binary) throw new Error('Binary frame');
         const frame = serverFrame.parse(JSON.parse(raw.toString()));
-        if (Buffer.byteLength(raw.toString()) > (['command', 'human_input_batch', 'question_answer', 'record_response', 'workflow_response', 'channel_response'].includes(frame.type) ? MAX_COMMAND_FRAME : ['file_request', 'migration_request'].includes(frame.type) ? MAX_MEDIA_FRAME : MAX_FRAME)) throw new Error('Frame limit');
+        if (Buffer.byteLength(raw.toString()) > (['command', 'human_input_batch', 'question_answer', 'record_response', 'workflow_response', 'channel_response', 'agent_profile'].includes(frame.type) ? MAX_COMMAND_FRAME : ['file_request', 'migration_request'].includes(frame.type) ? MAX_MEDIA_FRAME : MAX_FRAME)) throw new Error('Frame limit');
         if (frame.type === 'challenge' && !challenged && !this.ready) {
           challenged = true;
           const { machine, privateKey } = this.options.config;
@@ -422,9 +427,10 @@ export class AgentClient {
           while (hello.slashCommands?.length && Buffer.byteLength(JSON.stringify(hello)) > MAX_FRAME) hello.slashCommands.pop();
           this.send(hello);
         } else if (frame.type === 'registered' && challenged && !this.ready) {
+          this.profile = undefined;
           this.sessionArchiveReady = frame.sessionArchive === true;
           this.sessionSwitchReady = frame.sessionSwitch === true;
-          this.ready = true; this.recordsReady = frame.records === true; this.agyFormsReady = frame.agyForms === true; this.claudeModesReady = frame.claudeModes === true; this.agyPolicyReady = frame.agyPolicy === true; this.backgroundActivityReady = frame.backgroundActivity === true; this.approvalModesReady = frame.approvalModes === true; this.contextSettingsReady = frame.contextSettings === true; this.goalReady = frame.goals === true; this.focusReady = frame.focus === true; this.sessionFileReady = frame.sessionFile === true; this.attentionReady = frame.attention === true; this.peerReady = frame.peers === true; this.wakeupReady = frame.wakeups === true; this.wakeupRepeatReady = frame.wakeupRepeat === true; this.operatorRelayReady = frame.operatorRelay === true; this.threadsReady = 'threads' in frame && frame.threads === true; this.secretFormsReady = frame.secretForms === true; this.formsReady = frame.forms === true; this.attempts = 0; this.readyAt = Date.now(); clearTimeout(authTimer);
+          this.ready = true; this.recordsReady = frame.records === true; this.agyFormsReady = frame.agyForms === true; this.claudeModesReady = frame.claudeModes === true; this.agyPolicyReady = frame.agyPolicy === true; this.backgroundActivityReady = frame.backgroundActivity === true; this.approvalModesReady = frame.approvalModes === true; this.contextSettingsReady = frame.contextSettings === true; this.piBudgetsReady = frame.piBudgets === true; this.goalReady = frame.goals === true; this.focusReady = frame.focus === true; this.sessionFileReady = frame.sessionFile === true; this.attentionReady = frame.attention === true; this.peerReady = frame.peers === true; this.wakeupReady = frame.wakeups === true; this.wakeupRepeatReady = frame.wakeupRepeat === true; this.operatorRelayReady = frame.operatorRelay === true; this.threadsReady = 'threads' in frame && frame.threads === true; this.secretFormsReady = frame.secretForms === true; this.formsReady = frame.forms === true; this.attempts = 0; this.readyAt = Date.now(); clearTimeout(authTimer);
           if (frame.localFileProbe) { let proof: string | undefined; try { proof = this.options.localFileProof?.(frame.localFileProbe); } catch { /* The coordinator may not share this filesystem. */ } if (proof) this.send({ v: 1, type: 'local_file_proof', id: frame.localFileProbe, proof }); }
           this.clearCapture();
           if (this.options.content && frame.capture) {
@@ -467,6 +473,8 @@ export class AgentClient {
           if (this.stopped || this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
           frame.commands.forEach(({ id, seq }, i) => this.send({ v: 1, type: 'result', id, seq, outcome: results[i] ?? 'uncertain' }));
           this.refresh();
+        } else if (frame.type === 'agent_profile' && this.ready) {
+          this.profile = frame.context ?? undefined;
         } else if (frame.type === 'command' && this.ready) {
           // A local persistence failure must not kill the session: the honest outcome is
           // 'uncertain' and the connection stays up. Only malformed frames close the socket.

@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Store } from '../apps/coordinator/src/store.ts';
 import { UsageHistory } from '../apps/coordinator/src/usage-history.ts';
 import { headsUp, projectPace } from '../apps/web/src/usage-pace.ts';
-import { temp } from '../packages/test-fixtures/fakes.ts';
 import type { ProviderUsage } from '../packages/protocol/src/usage.ts';
 import { applyClaudeAccountSnapshot, claudeAccountSnapshot } from '../packages/harness-host/claude-quota.ts';
 
+const temp = () => mkdtempSync(join(tmpdir(), 'starchoir-usage-'));
 const HOUR = 3_600_000;
 const reading = (checkedAt: number, usedPercent: number, resetsAt: number): ProviderUsage => ({ provider: 'anthropic', model: 'claude-x', mode: 'subscription', status: 'available', checkedAt, windows: [{ kind: 'secondary', seconds: 604_800, usedPercent, resetsAt }], money: [] });
 
@@ -15,6 +17,7 @@ test('weekly history attributes each allowance rise by activity share and keeps 
   const dir = temp(); const store = new Store(dir); let now = Date.UTC(2026, 11, 1, 8); const resetsAt = now + 3 * 24 * HOUR;
   const history = new UsageHistory(store, () => now);
   try {
+    for (const id of ['m','elsewhere']) store.db.prepare('INSERT INTO machines(id,label,publicKey,revoked,created) VALUES (?,?,?,0,0)').run(id,id,id);
     const usage = (input: number) => ({ input, output: 0, total: input });
     history.activity('m', 'mine', 'anthropic/claude-x', usage(1000)); history.activity('m', 'other', 'anthropic/claude-x', usage(1000));
     history.reading('m', reading(now, 10, resetsAt));
@@ -39,11 +42,18 @@ test('the usage overview groups shared windows, excludes revoked machines and ke
   try {
     for (const id of ['one','two','three','revoked']) store.db.prepare('INSERT INTO machines(id,label,publicKey,revoked,created) VALUES (?,?,?,?,0)').run(id,id,id,Number(id === 'revoked'));
     const history = new UsageHistory(store, () => now);
-    history.reading('one', reading(now - 3*HOUR, 10, reset)); history.reading('two', reading(now, 15, reset + 1000));
+    history.reading('one', reading(now - 3*HOUR, 90, reset + HOUR));
+    history.reading('one', reading(now - 3*HOUR + HOUR/2, 10, reset));
+    history.reading('two', reading(now, 15, reset + 1000));
     history.reading('three', reading(now, 70, reset + HOUR)); history.reading('revoked', reading(now, 99, reset));
     for (const [provider, machine, total] of [['claude','one',12],['other','two',5],['claude','revoked',99]] as const) store.db.prepare('INSERT INTO usage_activity VALUES (?,?,?,?,?)').run(machine,'session',provider,now-HOUR,total);
+    store.db.prepare('INSERT INTO usage_activity VALUES (?,?,?,?,?)').run('one','session','claude',now-3*HOUR,200);
     const view = history.overview(); assert.deepEqual(view.accounts.map(a => a.points.map(p => p.percent)), [[10,15],[70]]);
-    assert.deepEqual(view.accounts[0].activity, [{at:now-HOUR,total:12}]); assert.deepEqual(view.activity, [{at:now-HOUR,total:17}]);
+    assert.deepEqual(view.accounts[0].activity, [{at:now-HOUR,total:12}]); assert.deepEqual(view.activity, [{at:now-3*HOUR,total:200},{at:now-HOUR,total:17}]);
+    const details = history.view('claude', 'one', 'session')!;
+    assert.deepEqual(details.points, view.accounts[0].points);
+    assert.deepEqual(details.activity, [{at:now-HOUR,total:12,mine:12}]);
+    assert.equal(history.view('claude', 'two', 'session')?.resetsAt, details.resetsAt);
   } finally { store.db.close(); rmSync(dir, {recursive:true,force:true}); }
 });
 test('Claude weekly history records only dated account snapshots and keeps genuine corrections', () => {

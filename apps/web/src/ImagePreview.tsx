@@ -7,6 +7,7 @@ import { HtmlPreview, HTML_PREVIEW_LIMIT } from './HtmlPreview.tsx';
 import { FormatPreview, previewFormat } from './FormatPreview.tsx';
 import { MediaPlayer } from './MediaPlayer.tsx';
 import { fileDetails } from './preview-info.ts';
+import { isTextPreview } from './text-preview.ts';
 import { MARKDOWN_FILE, MarkdownFilePreview } from './MarkdownFilePreview.tsx';
 import { playbackFormat } from '../../../packages/protocol/src/playback.ts';
 import { imageBackgroundClass, imageBackgroundStyle, useImageBackground } from './image-background.ts';
@@ -27,13 +28,21 @@ export function ImagePreview({ src, alt, name, className, sessionId }: { src: st
 export function LocalFileDialog({ file, label, close }: { file: File; label: string; close: () => void }) {
   const [preview, setPreview] = React.useState<{ url: string; text?: string }>(); const [html, setHtml] = React.useState<string>(); const [htmlMode, setHtmlMode] = React.useState<'source' | 'preview' | 'split'>('source'); const [copyNotice, setCopyNotice] = React.useState(''); const currentFile = React.useRef(file); currentFile.current = file;
   const markdown = MARKDOWN_FILE.test(file.name), dataFormat = structuredFormat(file.name);
+  const format = previewFormat(file.name); const media = playbackFormat(file.name);
   const [markdownMode, setMarkdownMode] = React.useState<'source' | 'preview' | 'split'>('preview');
   React.useEffect(() => {
     const url = URL.createObjectURL(file); let alive = true; setPreview({ url }); setHtml(undefined); setHtmlMode('source'); setMarkdownMode('preview'); setCopyNotice('');
-    if (!images.has(file.type) && (markdown || dataFormat || file.type.startsWith('text/') || /\.(?:txt|log|html?|[cm]?js|tsx?|py|ya?ml)$/i.test(file.name))) void file.slice(0, 64 * 1024).text().then(text => { if (alive) setPreview({ url, text }); }).catch(() => {});
+    if (!images.has(file.type) && !format && !media) {
+      const sample = file.slice(0, 64 * 1024, file.type);
+      void isTextPreview(sample, sample.size < file.size).then(async isText => {
+        if (!isText || !alive) return;
+        const text = await sample.text();
+        if (alive) setPreview({ url, text });
+      }).catch(() => {});
+    }
     return () => { alive = false; URL.revokeObjectURL(url); };
-  }, [file, markdown]);
-  const format = previewFormat(file.name); const media = playbackFormat(file.name); const htmlFile = /\.html?$/i.test(file.name); const isHtml = htmlFile && file.size <= HTML_PREVIEW_LIMIT;
+  }, [file]);
+  const htmlFile = /\.html?$/i.test(file.name); const isHtml = htmlFile && file.size <= HTML_PREVIEW_LIMIT;
   async function selectHtmlMode(next: 'source' | 'preview' | 'split') {
     if (next === 'source') { setHtmlMode('source'); return; }
     if (html === undefined) { if (!window.confirm('Previewing this local HTML sends a temporary copy to the coordinator. Continue?')) return; try { const value = await file.text(); if (currentFile.current !== file) return; setHtml(value); } catch { return; } }

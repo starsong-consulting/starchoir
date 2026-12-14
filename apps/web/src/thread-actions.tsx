@@ -1,4 +1,5 @@
 import React from 'react';
+import type { ContentRow } from '../../../packages/protocol/src/index.ts';
 import { ActionIcon } from './ActionIcon.tsx';
 
 /** A message a thread starts from. target: the tree entry a fork can start at. marker: the row the marker hangs on. */
@@ -7,7 +8,7 @@ export interface ThreadSource { target?: string; marker: string; text: string }
 export interface ThreadMarker { session: string; title: string; kind: string; ended: boolean; archived: boolean }
 export interface ThreadActions {
   /** Opens the "New thread" form for a message. Without it the timeline keeps the separate-session branch action. */
-  createFrom?: (source: ThreadSource, anchor: HTMLElement | null) => void;
+  createFrom?: (source: ThreadSource, anchor: HTMLElement | null, row: Extract<ContentRow, { kind: 'message' }>) => void;
   /** Child threads by fork point: a row's entryId or row id. */
   markers: ReadonlyMap<string, readonly ThreadMarker[]>;
   open: (session: string) => void;

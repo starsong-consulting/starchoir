@@ -27,6 +27,7 @@ export class JumpHistory {
     this.entries = new Map(rows.map(row => [key(row), row]));
     try { this.storage?.setItem(JUMP_VISITS_KEY, JSON.stringify(rows)); } catch { /* Ranking still works in memory when storage is unavailable. */ }
   }
+  lastOpened(scope: Scope) { return this.entries.get(key(scope))?.at; }
   score(scope: Scope, now = Date.now()) {
     const visit = this.entries.get(key(scope));
     if (!visit) return 0;

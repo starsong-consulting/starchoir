@@ -10,7 +10,7 @@ test('collapsed usage shows a summary with the forecast; swipe, dots and keyboar
   const React = await import('react'); const { render, fireEvent, cleanup, act } = await import('@testing-library/react'); const { SidebarUsage } = await import('../apps/web/src/SidebarUsage.tsx');
   let tick: (() => void) | undefined, loads = 0; const now = Date.now(), resetsAt = now + 86400000;
   dom.window.setInterval = ((f: () => void) => { tick = f; return 3; }) as typeof dom.window.setInterval; dom.window.clearInterval = () => { tick = undefined; };
-  const load = async () => { loads++; return { at:now, accounts:[{ provider:'claude', resetsAt, points:[{ at:now,percent:25 }], activity:[] }], activity:[] }; };
+  const load = async () => { loads++; return { at:now, accounts:[{ provider:'claude', resetsAt, points:[{ at:now,percent:25 }], activity:[] }, { provider:'openai-codex', resetsAt, points:[{ at:now,percent:40 }], activity:[] }], activity:[] }; };
   try { const ui = render(React.createElement(SidebarUsage,{visible:true,load,busy:1,online:3}));
     await ui.findByText(/Claude 25%/); const summary = ui.getByRole('button',{name:'Show usage'}); assert.match(summary.textContent!, /Claude 25%/); assert.match(summary.textContent!, /Est\. 50–75%/);
     assert.equal(ui.queryByText(/LobbyTV/),null);
@@ -29,11 +29,16 @@ test('collapsed usage shows a summary with the forecast; swipe, dots and keyboar
     rail.scrollLeft = 480; fireEvent.scroll(rail); assert.equal(current().title,'Claude'); assert.ok(ui.getByRole('img',{name:'Measured usage: 25% to 25%'})); assert.ok(ui.getByRole('img',{name:/uncertainty band/}).querySelector('polygon')); assert.equal(tick,undefined); assert.ok(ui.getByRole('button',{name:'Play slideshow'}));
     fireEvent.keyDown(current(),{key:'ArrowLeft'}); assert.equal(current().title,'Account curves'); assert.equal(dom.window.document.activeElement,current());
     fireEvent.click(ui.getByRole('button',{name:'Show Overview'})); assert.equal(rail.scrollLeft,0);
-    fireEvent.keyDown(current(),{key:'End'}); assert.equal(rail.scrollLeft,480); fireEvent.click(ui.getByRole('button',{name:'Collapse usage'})); assert.equal(ui.queryByRole('region',{name:'Usage views'}),null);
-    fireEvent.click(ui.getByRole('button',{name:'Expand usage'})); assert.equal(current().title,'Claude');
+    const overviewColor = ui.getByRole('meter',{name:'Codex weekly allowance used'}).querySelector<HTMLElement>('.usage-meter-used')!.style.background;
+    fireEvent.keyDown(current(),{key:'End'}); assert.equal(rail.scrollLeft,720);
+    const detail = ui.getByRole('group',{name:'Codex'});
+    assert.equal(detail.querySelector('g[stroke]')!.getAttribute('stroke'),overviewColor);
+    assert.equal(detail.querySelector('.usage-observed polyline')!.getAttribute('stroke'),overviewColor);
+    fireEvent.click(ui.getByRole('button',{name:'Collapse usage'})); assert.equal(ui.queryByRole('region',{name:'Usage views'}),null);
+    fireEvent.click(ui.getByRole('button',{name:'Expand usage'})); assert.equal(current().title,'Codex');
     const beforeHide = loads; ui.rerender(React.createElement(SidebarUsage,{visible:false,load,busy:1,online:3}));
     assert.equal(ui.container.querySelectorAll('.usage-track svg').length,0); assert.equal(loads,beforeHide);
     ui.rerender(React.createElement(SidebarUsage,{visible:true,load,busy:1,online:3}));
-    assert.equal(current().title,'Claude'); assert.equal(loads,beforeHide+1);
+    assert.equal(current().title,'Codex'); assert.equal(loads,beforeHide+1);
   } finally { cleanup(); await new Promise(resolve => setTimeout(resolve,30)); dom.window.close(); Object.assign(globalThis,original); }
 });

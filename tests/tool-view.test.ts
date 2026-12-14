@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import './dom-safety.ts';
@@ -31,6 +32,32 @@ test('tool calls can be shown, folded or hidden from the view menu, and the choi
     await menu('Fold into one line');
     assert.equal(ui.container.querySelectorAll('.tool-group').length, 1);
   } finally { cleanup(); Object.assign(globalThis, original); dom.window.close(); }
+});
+
+test('a resumed tool-only tail loads current messages before the preceding harness even in a full pane', async () => {
+  const dom = new JSDOM('<!doctype html><body><div class="session-scroll"></div></body>', { url: 'https://coordinator.example' });
+  const original = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement };
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement });
+  const React = await import('react');
+  const { render, cleanup, fireEvent, act } = await import('@testing-library/react');
+  const { Conversation } = await import('../apps/web/src/SessionTimeline.tsx');
+  const pane = dom.window.document.querySelector<HTMLElement>('.session-scroll')!;
+  Object.defineProperties(pane, { clientHeight: { value: 300 }, scrollHeight: { value: 900 } });
+  const content: LiveContent = { generation: 'g', since: 1, mode: 'live', connected: true, historyAvailable: true, gaps: 0, evicted: 0, rows: [tool('b', 3)] };
+  const calls: string[] = [];
+  try {
+    const ui = render(React.createElement(Conversation, { content, confirmed: true, sessionId: 's',
+      loadHistory: async before => {
+        calls.push('current');
+        return before ? { cursor: null, hasMore: false, rows: [] } : { cursor: 'a'.repeat(64), hasMore: true, rows: [{ ...message, history: true as const, row: { ...message.row, id: randomUUID() } }] };
+      },
+      previous: { label: 'Claude', seamless: true, load: async () => { calls.push('previous'); return { rows: [message] }; } },
+    }), { container: pane });
+    await ui.findByText('Done reading.'); assert.deepEqual(calls, ['current']);
+    await act(async () => { fireEvent.click(ui.getByRole('button', { name: 'Load older messages' })); });
+    assert.equal(ui.getAllByText('Done reading.').length, 2);
+    assert.deepEqual(calls, ['current', 'current', 'previous']);
+  } finally { cleanup(); await new Promise(resolve => setImmediate(resolve)); Object.assign(globalThis, original); dom.window.close(); }
 });
 
 test('the older collapse setting still reads: false showed every call', async () => {

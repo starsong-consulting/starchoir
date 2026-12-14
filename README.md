@@ -113,8 +113,9 @@ service files and other proxies.
    Keep it in a password manager; never paste it into an agent prompt, URL or
    shell argument.
 
-4. Enroll a machine. On the coordinator host, write a one-time token (valid for
-   ten minutes) into a private directory:
+4. Enroll a machine. For dashboard approval, use [Starchoir Voice](docs/machines.md#pair-a-local-computer-with-starchoir-voice)
+   and continue with step 5. To enroll by token instead, write a one-time token
+   (valid for ten minutes) into a private directory on the coordinator host:
 
    ```sh
    starchoir enroll-token ~/.local/state/starchoir/enrollment-token
@@ -160,12 +161,13 @@ The coordinator binds to `127.0.0.1` by default. Remote access goes through an
 HTTPS reverse proxy on the same host, Tailscale Serve being the recommended one.
 Listening on another address requires `--host <ip>` together with
 `--dangerously-expose-to-network` and prints a warning on every start. The
-coordinator accepts only requests whose `Host` matches the configured
-`STARCHOIR_ORIGIN`. Browsers sign in with a generated admin token and receive a
-Secure, HttpOnly session cookie; there is one administrative principal. Each
-agent machine is enrolled with a one-time token and authenticates with its own
-Ed25519 key; machines can be revoked at any time. Dashboard control can make
-agents act with their host user's permissions, so treat dashboard access like
+dashboard requires the host configured in `STARCHOIR_ORIGIN`. An optional
+`STARCHOIR_VOICE_ORIGIN` serves only machine traffic. Browsers sign in with a
+generated admin token and receive a Secure, HttpOnly session cookie; there is
+one administrative principal. Each machine enrolls by token or dashboard
+approval and authenticates with its own Ed25519 key. You can revoke it at any
+time. Dashboard control lets agents act with their host user's permissions,
+so treat dashboard access like
 shell access to every enrolled machine. Details and residual risks are in
 [docs/threat-model.md](docs/threat-model.md). To report a vulnerability, see
 [SECURITY.md](SECURITY.md).

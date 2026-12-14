@@ -26,7 +26,16 @@ conversation still links them. Copy a file elsewhere if you need it longer.
 
 A link to a local file in a message, such as `[Report](reports/result.pdf)` or an
 absolute path, opens a preview pane with a download button. Agents write these
-links when they mention files. Supported previews:
+links when they mention files. Relative links inside a Markdown document resolve
+from the directory containing that document.
+
+Select **Reply** in a file preview to comment on it. Open other files from the
+same session to add more comments. **Review others** lets you edit the batch.
+Select **Send** or press Cmd/Ctrl+Enter to send one message with the file paths
+and comments to the session named beside the button. Send before reloading the
+page: unsent comments stay in the current tab's memory.
+
+Supported previews:
 
 - Images, SVG, and audio and video with the browser's controls. **Open
   miniplayer** keeps playback going in a small bar while you read.
@@ -37,7 +46,9 @@ links when they mention files. Supported previews:
   run its scripts.
 - 3D models (STL, 3MF, STEP, Blender) and KiCad boards and schematics.
 
-Other files can be downloaded. Downloads always deliver the complete file. Windows
+If the extension or MIME type is unknown, the dashboard checks the first 64 KiB for UTF-8 text. This also works for files without an extension. Unknown formats that look binary remain download-only.
+
+Downloads always deliver the complete file. Windows
 drive links such as `file:///C:/exports/report.pdf` work on WSL machines.
 
 An agent can also compose several files into one window, for example two takes

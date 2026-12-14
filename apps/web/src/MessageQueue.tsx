@@ -5,7 +5,28 @@ import { unpackComposer } from './composer-content.ts';
 import { parseMessageReply } from './message-reply.ts';
 import { SafeMarkdown } from './SafeMarkdown.tsx';
 import type { QueuedSteering } from './steering.ts';
-export interface SubmittedMessage { id: string; session: string; text: string; mode: string; delivery: 'accepted' | 'invoked'; seenPending: boolean; createdAt: number; }
+import type { ContentEntry } from '../../../packages/protocol/src/index.ts';
+export interface SubmittedMessage { id: string; session: string; text: string; mode: string; delivery: 'accepted' | 'invoked'; seenPending: boolean; createdAt: number; receivedAt?: number; echoId?: string; }
+
+// Pi assigns its own transcript IDs. Match each echo once, using coordinator dispatch time,
+// never the time a browser woke up and discovered the receipt.
+export function transcriptEchoes(rows: ContentEntry[], submitted: SubmittedMessage[]) {
+  const users = rows.flatMap(({ row, at }) => row.kind === 'message' && row.role === 'user' ? [{ id: row.id, at: at ?? 0, text: row.text.trim() }] : []);
+  const matches = new Map<string, string>();
+  const ids = new Set(users.map(row => row.id));
+  for (const item of submitted) {
+    if (item.echoId) matches.set(item.id, item.echoId);
+    else if (ids.has(item.id)) matches.set(item.id, item.id);
+  }
+  const used = new Set(matches.values());
+  for (const item of [...submitted].sort((a, b) => a.createdAt - b.createdAt)) {
+    if (matches.has(item.id)) continue;
+    const text = item.text.trim();
+    const echo = users.find(row => !used.has(row.id) && row.at >= item.createdAt && row.text === text);
+    if (echo) { matches.set(item.id, echo.id); used.add(echo.id); }
+  }
+  return matches;
+}
 const modeLabel = (mode?: string) => mode === 'redirect' ? 'Interrupt & redirect' : mode === 'follow_up' ? 'Follow-up' : mode === 'prompt' ? 'Prompt' : 'Steer';
 function QueueContent({ text, uploads, edit, label }: { text: string; uploads?: QueuedSteering['uploads']; edit?: (text: string) => void; label?: string }) {
   const content = React.useMemo(() => unpackComposer(text, uploads), [text, uploads]);

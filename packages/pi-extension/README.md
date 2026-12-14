@@ -23,7 +23,19 @@ TypeScript loader so `/reload` reads a fresh factory without Node's persistent
 ESM import cache. For an explicit extension-file configuration, select this file.
 `dist/index.js` remains the ESM import path for the supported helper API.
 
-Before loading, enroll from a **separate terminal**, not from a Pi command/tool:
+## Enroll a machine
+
+Enroll once from a **separate terminal**, outside an agent session. Existing
+machines keep their keys. Choose one of these methods:
+
+- **Dashboard approval:** Install the CLI with `npm install -g @starsong/starchoir-agent`.
+  In **Settings > Machines > Starchoir Voice**, copy the pairing command and run it
+  on the computer you want to add. Check the addresses and compare the code in
+  the terminal with the dashboard before approving. Only pair with a coordinator
+  you trust to run commands as your user. Run `starchoir-voice status` to check
+  the enrollment and `starchoir-voice start` to run the launcher in the foreground.
+  See [Voice pairing](https://starchoir.com/docs/machines#pair-a-local-computer-with-starchoir-voice).
+- **One-time token:** Use the token file from the coordinator:
 
 ```sh
 npx -p @starsong/starchoir-agent starchoir-enroll https://coordinator.example.ts.net /protected/enrollment-token 'laptop'

@@ -8,7 +8,11 @@ import { FolderLink } from './FolderBrowser.tsx';
 import { localFileReference } from './files.ts';
 import { ActionIcon } from './ActionIcon.tsx';
 import { PreviewGroup } from './PreviewGroup.tsx';
-import { parseSessionMentionAddress } from './session-mentions.ts';
+import { parseSessionMentionAddress, type SessionMentionAddress } from './session-mentions.ts';
+import { SessionMentionSource } from './SessionMentionInput.tsx';
+import { sessionForAddress } from './session-link.ts';
+import { setSessionDrag } from './thread-sidebar.ts';
+import { finePointer } from './pointer.ts';
 import { copyTextToClipboard } from './clipboard.ts';
 
 interface MathToken { type: 'math'; raw: string; source: string; format: 'latex' | 'mathml'; display: boolean; }
@@ -38,6 +42,13 @@ function safeUrl(value: string, literal = false) {
   const url = literal ? value : decodeHTML(value);
   return /^https?:\/\//i.test(url) && !/[\x00-\x20\x7f]/.test(url) ? url : undefined;
 }
+function documentFile(raw: string, documentPath?: string) {
+  const file = localFileReference(raw);
+  if (!file || !documentPath || /^(?:[A-Za-z]:)?\//.test(file.path)) return file;
+  // Leave dot segments to the source machine's scoped file API.
+  const base = /^[A-Za-z]:[\\/]/.test(documentPath) ? documentPath.replaceAll('\\', '/') : documentPath;
+  return { ...file, path: base.slice(0, base.lastIndexOf('/') + 1) + file.path };
+}
 interface Budget { math: number; tokens: number; preview?: boolean; documentPath?: string; }
 function CopyableCode({ text }: { text: string }) {
   const [status, setStatus] = useState<'ready' | 'copied' | 'failed'>('ready');
@@ -56,10 +67,16 @@ function CopyBlock({ text, quote = false }: { text: string; quote?: boolean }) {
     void copyTextToClipboard(text).then(() => { if (current.current === text) setStatus('copied'); }, () => { if (current.current === text) setStatus('failed'); });
   }}><ActionIcon name={status === 'copied' ? 'copied' : quote ? 'markdown' : 'copy'} /></button>{status !== 'ready' && <span data-markdown-control className={status === 'copied' ? 'sr-only' : 'code-block-error'} role={status === 'copied' ? 'status' : 'alert'}>{status === 'copied' ? quote ? 'Quote copied as Markdown.' : 'Code block copied.' : quote ? 'Could not copy the quote.' : 'Could not copy. Select the code instead.'}</span>}</>;
 }
-function SessionMentionLink({ raw, title, children }: React.PropsWithChildren<{ raw: string; title: string }>) {
+function SessionMentionLink({ raw, address, children }: React.PropsWithChildren<{ raw: string; address: SessionMentionAddress }>) {
+  const source = React.useContext(SessionMentionSource);
+  const title = `Open session ${address.machine}/${address.localId}`;
   const href = `/?${new URLSearchParams({ conversation: raw })}`;
   const attributes = { className: 'internal-ref session-mention', title };
-  return <SessionAnchor {...attributes} href={href}><span aria-hidden="true">@</span>{children}</SessionAnchor>;
+  return <SessionAnchor {...attributes} href={href} draggable={source && finePointer() ? true : undefined} onDragStart={event => {
+    // Resolve at drag time: Pi may have reloaded since the message was rendered.
+    const session = source && sessionForAddress(address, source.sessions);
+    if (session && finePointer()) setSessionDrag(event.dataTransfer, session.id);
+  }}><span aria-hidden="true">@</span>{children}</SessionAnchor>;
 }
 function render(tokens: Token[], budget: Budget, depth = 0, inLink = false): React.ReactNode[] {
   return tokens.map((token, key) => {
@@ -90,12 +107,12 @@ function render(tokens: Token[], budget: Budget, depth = 0, inLink = false): Rea
         const link = token as Tokens.Link; const href = safeUrl(link.href, link.autolink);
         const raw = decodeHTML(link.href);
         const address = parseSessionMentionAddress(raw);
-        if (address) return <SessionMentionLink key={key} raw={raw} title={`Open session ${address.machine}/${address.localId}`}>{children(true)}</SessionMentionLink>;
+        if (address) return <SessionMentionLink key={key} raw={raw} address={address}>{children(true)}</SessionMentionLink>;
         if (typeof window !== 'undefined' && (raw.startsWith('/s/') || raw.startsWith('/m/') || /^https?:\/\//i.test(raw) || raw.startsWith('#message-'))) {
           const url = URL.canParse(raw, window.location.href) ? new URL(raw, window.location.href) : undefined;
           if (url && url.origin === window.location.origin && (/^#message-[\w-]+$/.test(raw) || /^\/(?:s\/[^/]+|m\/[^/]+\/[^/]+)$/.test(url.pathname)) && (!url.hash || /^#message-[\w-]+$/.test(url.hash))) return <SessionAnchor className="internal-ref" key={key} href={raw.startsWith('#') ? raw : url.href} title={url.hash ? 'Open referenced message' : 'Open referenced session'}><span aria-hidden="true">{url.hash ? '↩' : '§'}</span> {children(true)}</SessionAnchor>;
         }
-        const file = localFileReference(raw);
+        const file = documentFile(raw, budget.documentPath);
         if (!href && file) return /[\\/]$/.test(file.path) ? <FolderLink key={key} path={file.path}>{children(true)}</FolderLink> : <FileLink key={key} path={file.path} fragment={file.fragment} inline>{children(true)}</FileLink>;
         return href ? <a key={key} href={href} title={link.title ? decodeHTML(link.title) : undefined} target="_blank" rel="noreferrer noopener">{children(true)}</a> : <React.Fragment key={key}>{children()}</React.Fragment>;
       }
@@ -103,14 +120,8 @@ function render(tokens: Token[], budget: Budget, depth = 0, inLink = false): Rea
         const image = token as Tokens.Image; const href = safeUrl(image.href); const alt = decodeHTML(image.text) || 'Image';
         if (budget.preview) return alt;
         // External images are links, not automatic requests to a model-supplied host.
-        const file = localFileReference(decodeHTML(image.href));
-        if (!href && file) {
-          const document = budget.documentPath;
-          const base = document && /^[A-Za-z]:[\\/]/.test(document) ? document.replaceAll('\\', '/') : document;
-          // Keep the host's path semantics and let its scoped file API resolve dot segments.
-          const path = base && !/^(?:[A-Za-z]:)?\//.test(file.path) ? base.slice(0, base.lastIndexOf('/') + 1) + file.path : file.path;
-          return <FileLink key={key} path={path} fragment={file.fragment} inline figure>{alt}</FileLink>;
-        }
+        const file = documentFile(decodeHTML(image.href), budget.documentPath);
+        if (!href && file) return <FileLink key={key} path={file.path} fragment={file.fragment} inline figure>{alt}</FileLink>;
         return href ? <a key={key} href={href} target="_blank" rel="noreferrer noopener">{alt}</a> : alt;
       }
       case 'list': {

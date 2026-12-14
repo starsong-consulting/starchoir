@@ -40,9 +40,8 @@
   border:0; border-radius:0; box-shadow:none; resize:none; z-index:auto !important;
 }
 .workspace-view[data-tabbed]:not([data-compact]) :is(.pane-heading-status,.pane-heading-icon,.pane-heading-name,.pane-heading-meta) { display:none; }
-.workspace-view[data-tabbed]:not([data-compact]) .workspace-pane-chrome:not(:has(.inline-session-name)),
+.workspace-view[data-tabbed]:not([data-compact]) .workspace-pane-chrome,
 .workspace-view[data-tabbed]:not([data-compact]) .pane-heading-identity { flex:0 1 auto; }
-.workspace-view[data-tabbed]:not([data-compact]) .pane-heading-identity:has(.inline-session-name) { flex:1; }
 .workspace-pane-header .nav-session-name[data-compact] { display:grid; flex:none; place-items:center; width:var(--h-sm); padding:0; }
 .workspace-pane-header .nav-session-name[data-compact] .action-icon { width:14px; height:14px; }
 .workspace-view[data-tabbed] > .workspace-pane-header {
@@ -53,10 +52,11 @@
 .workspace-tabs > .command-tabs { flex:none; align-items:stretch; gap:var(--s-1); border-bottom:0; }
 .workspace-tabs .command-tab { display:flex; flex:none; align-items:center; min-width:2.5rem; max-width:12rem; border:1px solid var(--line); border-bottom:0; border-radius:var(--r-1) var(--r-1) 0 0; color:var(--muted); }
 .workspace-tabs .command-tab:hover:not([data-selected]) { background:var(--hover); color:var(--text); }
-.workspace-tabs .command-tab[data-selected] { border-color:var(--line); background:var(--bg); color:var(--text); }
+.workspace-tabs .command-tab[data-selected] { border-color:var(--accent); background:var(--selected-strong); color:var(--text); }
 .workspace-tabs .command-tabs[data-orientation] .command-tab > [role=tab] { flex:0 1 auto; min-width:0; min-height:0; height:100%; margin:0; padding:0 var(--s-3); border:0; border-radius:0; background:transparent; color:inherit; font-weight:400; }
 .workspace-tabs .command-tabs[data-orientation] .command-tab > [role=tab][aria-selected=true] { color:inherit; font-weight:var(--w-medium); }
-.workspace-tabs .command-tab-label { display:flex; align-items:center; gap:var(--s-2); min-width:0; }
+/* Keep the 3px status ring inside the clip without borrowing space from the close button. */
+.workspace-tabs .command-tab-label { display:flex; align-items:center; gap:var(--s-2); min-width:0; overflow:hidden; padding:3px 0 3px 3px; margin:-3px 0 -3px -3px; }
 .workspace-tabs .status-dot { flex:none; width:8px; height:8px; }
 .workspace-tab-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .workspace-pane-tools > .command-menu { flex:none; }
@@ -109,8 +109,8 @@
 .workspace-session-picker-list small { display:block; overflow:hidden; text-overflow:ellipsis; color:var(--muted); }
 .workspace-session-picker-list > button { display:block; height:auto; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
 
-.workspace-session-row { position:relative; }
-:is(.sidebar,.search-dialog) .workspace-session-row .session-row { padding-right:calc(var(--h-sm) + var(--s-2)); }
+.workspace-session-row { position:relative; --toggle-column:var(--h-sm); }
+:is(.sidebar,.search-dialog) .workspace-session-row .session-row { padding-inline:var(--toggle-column) calc(var(--h-sm) + var(--s-2)); }
 .workspace-session-row > .command-menu { position:absolute; inset-block:0; inset-inline-end:var(--s-1); display:flex; align-items:center; }
 .workspace-session-row > .command-menu > .command-icon-button { color:var(--muted); }
 @media (hover:hover) {
@@ -149,14 +149,14 @@
 /* On a phone the pane's actions menu is a sheet from the right edge; a swipe from the right opens it. */
 .workspace-view[data-compact] .command-menu-list[data-sheet] {
   position:fixed !important; inset:0 0 0 auto !important; width:min(20rem,86vw) !important; max-width:none; max-height:none !important; min-width:0 !important;
-  overflow-y:auto; border-radius:0; padding-block:var(--s-3); z-index:1200; box-shadow:var(--shadow);
+  overflow-y:auto; border-radius:0; padding-block:var(--s-3); z-index:var(--layer-menu); box-shadow:var(--shadow);
 }
 .workspace-view[data-compact] .command-menu-list[data-sheet] button { min-height:var(--h-lg, 2.75rem); }
-.workspace-tab-text { display:grid; min-width:0; line-height:1.15; }
+.workspace-tab-text { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; line-height:1.15; }
 .workspace-tab-parent { overflow:hidden; color:var(--muted); font-size:.6rem; text-overflow:ellipsis; white-space:nowrap; opacity:.85; }
 .workspace-tabs { padding-block-start:var(--s-0); }
 .workspace-tabs .command-tabs[data-orientation] .command-tab > [role=tab] { justify-content:flex-start; text-align:left; }
-.workspace-tab-text { justify-items:start; text-align:left; }
+.workspace-tab-text { text-align:left; }
 /* Phone tabs: the X only on the active tab, close to its title; the active tab scrolls fully into view with a bit of its neighbours showing. */
 .workspace-view[data-compact] .workspace-tabs { scroll-padding-inline:2.5rem; }
 .workspace-view[data-compact] .workspace-tabs .command-tabs[data-orientation] .command-tab > [role=tab] { padding-inline:var(--s-2) var(--s-1); }
@@ -175,15 +175,17 @@
 .sidebar-rail > .account-footer .command-label { display:none; }
 .sidebar-rail > .account-footer :is(.command-button,.command-icon-button) { width:var(--h-sm); min-width:var(--h-sm); height:var(--h-sm); min-height:var(--h-sm); padding:0; justify-content:center; }
 .sidebar-rail-tools { padding-bottom:var(--s-1); }
-.workspace-tabs .command-tab[data-selected] .workspace-tab-title { font-weight:600; }
+.workspace-tabs .command-tab[data-selected] .workspace-tab-title { font-weight:var(--w-bold); }
 .workspace-tabs .command-tab[data-labelled]:not([data-selected]):not(:hover) { background:color-mix(in srgb,var(--label-color) 9%,transparent); }
-.workspace-view[data-focused] .workspace-tabs .command-tab[data-selected]:not([data-labelled]) { background:color-mix(in srgb,var(--accent) 10%,var(--bg)); color:var(--accent-ink); }
-.workspace-tabs .command-tab[data-selected][data-labelled] { background:color-mix(in srgb,var(--label-color) 18%,var(--bg)); color:var(--text); }
+.workspace-tabs .command-tab[data-selected][data-labelled] { border-color:var(--label-color); }
+.workspace-view[data-focused] .workspace-tabs .command-tab[data-selected] { background:var(--accent); color:var(--on-accent); --focus:var(--on-accent); }
+.workspace-tabs .command-tab[data-selected] :is(.workspace-tab-parent,.command-icon-button:not(:hover)) { color:inherit; }
+.workspace-view[data-focused] .workspace-tabs .command-tab[data-selected] .status-dot { outline:1px solid var(--bg); }
 /* Where a dragged tab will land. */
 .workspace-tabs .command-tab[data-drop=before] { box-shadow:inset 3px 0 0 var(--accent); }
 .workspace-tabs .command-tab[data-drop=after] { box-shadow:inset -3px 0 0 var(--accent); }
 /* Alerts belong to the browser tab, not to a pane: they float at the top right of the window, below the pane header row. */
-.in-page-alerts.window-alerts { position:fixed; z-index:1050; top:calc(var(--bar-h) * 2 + var(--s-1)); right:0; width:min(26rem + 2rem, 100vw); max-height:min(24rem,50dvh); padding:var(--s-1) var(--s-3) 1.5rem; pointer-events:none; }
+.in-page-alerts.window-alerts { position:fixed; z-index:var(--layer-alert); top:calc(var(--bar-h) * 2 + var(--s-1)); right:0; width:min(26rem + 2rem, 100vw); max-height:min(24rem,50dvh); padding:var(--s-1) var(--s-3) 1.5rem; pointer-events:none; }
 .in-page-alerts.window-alerts > * { pointer-events:auto; }
 .workspace-view[data-tabbed][data-focused] > .workspace-pane-header { box-shadow:none; }
 @media (hover:hover) and (pointer:fine) {
@@ -194,6 +196,8 @@
 .workspace-tabs .command-tabs[data-orientation] .command-tab > [role=tab] { padding-inline-end:var(--s-1); }
 .workspace-tabs .command-tab > .command-icon-button { margin-inline-start:calc(-1 * var(--s-1)); margin-inline-end:var(--s-1); }
 .workspace-tabs [role=tab] .status-dot { width:6px; height:6px; flex:none; }
+.workspace-tabs [role=tab] .file-type-icon { color:inherit; }
+.workspace-tabs [role=tab] .file-type-icon .action-icon { width:14px; height:14px; }
 .workspace-tabs > .command-tabs { gap:2px; }
 .in-page-alerts.window-alerts { padding:var(--s-2) var(--s-4) var(--s-4); }
 .sidebar-rail-top { display:flex; flex:none; justify-content:center; padding:var(--s-2) 0 var(--s-1); }
@@ -207,8 +211,6 @@
 /* Session actions of a tabbed pane: a slim row at the top of the tab's content. */
 .workspace-pane-subheader { display:flex; flex:none; align-items:center; min-width:0; min-height:var(--h-md); padding:0 var(--s-2); border-bottom:1px solid var(--line); background:var(--bg); }
 .workspace-pane-subheader > .workspace-pane-chrome { flex:1; min-width:0; justify-content:flex-end; }
-/* Tabbed panes: the header holds tabs and pane controls only; the session's actions sit at the end of the conversation's button bar. */
-.workspace-view[data-tabbed]:not([data-compact]) > .workspace-pane-header .pane-heading-identity { display:none; }
 .conversation-actions { display:flex; flex:none; align-items:center; gap:var(--s-1); margin-left:auto; }
 .conversation-actions .pane-heading-actions { flex-wrap:nowrap; }
 /* A tab whose session waits for input pulses in the attention color until it is opened. */
@@ -216,8 +218,7 @@
 .workspace-tabs .command-tab[data-attention] { animation:tab-attention 1.6s ease-in-out infinite; color:var(--text); }
 .workspace-tabs .command-tab[data-attention] .workspace-tab-title { font-weight:600; }
 @media (prefers-reduced-motion:reduce) { .workspace-tabs .command-tab[data-attention] { animation:none; background:color-mix(in srgb, var(--attention) 22%, transparent); } }
-.workspace-session-row > .thread-group-toggle { position:absolute; inset-block:0; inset-inline-end:calc(var(--s-1) + var(--h-sm)); display:grid; place-items:center; width:var(--h-sm); padding:0; border:0; background:transparent; color:var(--muted); }
+.workspace-session-row > .thread-group-toggle { position:absolute; z-index:1; inset-block:0; inset-inline-start:0; display:grid; place-items:center; width:var(--toggle-column); padding:0; border:0; background:transparent; color:var(--muted); }
 .workspace-session-row > .thread-group-toggle .action-icon { width:14px; height:14px; transition:transform .12s; }
 .workspace-session-row > .thread-group-toggle[aria-expanded=true] .action-icon { transform:rotate(90deg); }
 .workspace-session-row > .thread-group-toggle:hover { color:var(--text); }
-:is(.sidebar,.search-dialog) .workspace-session-row:has(> .thread-group-toggle) .session-row { padding-right:calc(2 * var(--h-sm) + var(--s-2)); }

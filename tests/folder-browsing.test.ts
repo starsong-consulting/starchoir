@@ -105,15 +105,23 @@ for (const local of [false, true]) test(`version-bound image URLs are immutable 
     const listed = await h.request('/api/files', { session, operation: { kind: 'list_folder', path: folder, offset: 0 } });
     const [entry] = (await listed.json()).entries; assert.equal(entry.name, 'photo.png'); assert.match(entry.version, /^[a-f0-9]{32}$/);
     const [token, denied] = await versions([path, outside]); assert.equal(token, entry.version); assert.equal(denied, null);
+    const read = (offset: number, version?: string) => h.request('/api/files', { session, operation: { kind: 'read', path, offset, length: 8, version } });
+    const first = await (await read(0)).json();
+    assert.deepEqual(Buffer.from(first.data, 'base64'), readFileSync(path).subarray(0, 8));
+    assert.equal(first.offset, 8); assert.equal(first.complete, false);
+    const second = await (await read(8, first.version)).json();
+    assert.deepEqual(Buffer.from(second.data, 'base64'), readFileSync(path).subarray(8, 16));
+    assert.equal(ops.has('read'), !local);
     for (const thumb of [true, false]) { const response = await get(path, token!, thumb); assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'private, max-age=31536000, immutable'); assert.equal(response.headers.get('vary'), 'Cookie'); }
     // A token is never a credential: a path outside the session's scope stays denied.
     assert.equal((await get(outside, token!, true)).status, 403); assert.equal((await get(outside, token!, false)).status, 403);
     draw(path, 'red'); const [next] = await versions([path]); assert.match(next!, /^[a-f0-9]{32}$/); assert.notEqual(next, token);
+    assert.equal((await read(8, first.version)).status, 403);
     for (const thumb of [true, false]) {
       const stale = await get(path, token!, thumb); assert.equal(stale.status, 200); assert.equal(stale.headers.get('cache-control'), 'private, no-cache, must-revalidate');
       assert.equal((await get(path, next!, thumb)).headers.get('cache-control'), 'private, max-age=31536000, immutable');
     }
-    files.exportFolder(folder, true); assert.equal((await get(path, next!, true)).status, 403); assert.equal((await get(path, next!, false)).status, 403); assert.deepEqual(await versions([path]), [null]);
+    files.exportFolder(folder, true); assert.equal((await read(0)).status, 403); assert.equal((await get(path, next!, true)).status, 403); assert.equal((await get(path, next!, false)).status, 403); assert.deepEqual(await versions([path]), [null]);
     assert.deepEqual([...ops].sort(), local ? [] : ['list_folder', 'read', 'thumbnail', 'versions']);
   } finally { client.stop(); await h.close(); files.dispose(); rmSync(dir, { recursive: true, force: true }); }
 });

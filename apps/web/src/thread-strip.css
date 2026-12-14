@@ -5,7 +5,7 @@
 .workspace-view[data-compact] .thread-menu-trigger > svg:last-child { display:none; }
 .thread-menu-trigger[data-unread]::after { content:''; position:absolute; inset-block-start:2px; inset-inline-end:2px; width:6px; height:6px; border-radius:50%; background:var(--accent); }
 .command-dialog.thread-family-sheet {
-  position:absolute; z-index:12; display:flex; flex-direction:column; margin:0;
+  position:absolute; z-index:var(--layer-panel); display:flex; flex-direction:column; margin:0;
   --dialog-w:31rem; width:min(var(--dialog-w),calc(100% - 2 * var(--s-2)));
   right:clamp(var(--s-2),var(--anchor-end),calc(100% - var(--dialog-w) - var(--s-2)));
   bottom:calc(var(--anchor-bottom) + var(--s-1)); max-height:calc(100% - var(--anchor-bottom) - var(--s-3));

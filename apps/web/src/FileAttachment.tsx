@@ -9,6 +9,7 @@ import { FilePreviewDialog, PersistentFilePreview, useFilePreviewHost } from './
 import { ZoomableImage } from './ZoomableImage.tsx';
 import { HtmlPreview, HTML_PREVIEW_LIMIT } from './HtmlPreview.tsx';
 import { usePreviewGroupItem, type DetachedPreview, type PreviewNavigation } from './PreviewGroup.tsx';
+import { isTextPreview } from './text-preview.ts';
 import { MARKDOWN_FILE, MarkdownFilePreview } from './MarkdownFilePreview.tsx';
 import { FormatPreview, previewFormat, type PreviewFormat } from './FormatPreview.tsx';
 import { MediaPlayer } from './MediaPlayer.tsx';
@@ -80,7 +81,8 @@ export function FileLink({ path, fragment = '', children, inline = false, figure
     try {
       const direct = imageUrl ?? (inline && /\.(?:png|jpe?g|gif|webp)$/i.test(path) ? versionedImageUrl(previewContext.session, path, previewContext.session === context?.session ? token ?? null : null) : undefined);
       if (direct && !inspect) { setPreview({ name: path.split('/').at(-1) ?? path, total: 0, url: direct, direct:true }); return; }
-      const probe = await readFile(previewContext.session, path, 16 * 1024, transfer.signal, undefined, !!previewContext.largeFileReads); const info = probe.info;
+      const streamed = playbackFormat(path) || previewFormat(path) === 'pdf';
+      const probe = await readFile(previewContext.session, path, streamed ? 4096 : 64 * 1024, transfer.signal, undefined, !!previewContext.largeFileReads); const info = probe.info;
       if (inspect && info.mime?.startsWith('image/')) throw Error('Could not display this image. Try again or open the original file.');
       const format = previewFormat(info.name ?? path); const media = playbackFormat(info.name ?? path);
       if (LAYOUT_FILE.test(info.name ?? path) && info.mime === 'text/plain' && info.total! <= LAYOUT_BYTES) {
@@ -95,7 +97,7 @@ export function FileLink({ path, fragment = '', children, inline = false, figure
         if (!transfer.signal.aborted) setPreview({ name: info.name!, total: info.total!, version: info.version, modified: info.modified, text: '', html: true, htmlLarge: true });
         return;
       }
-      const result = probe.truncated && !media && format !== 'pdf' ? await readFile(previewContext.session, path, 64 * 1024, transfer.signal, probe.seed, !!previewContext.largeFileReads) : probe;
+      const result = streamed && probe.truncated && !media && format !== 'pdf' ? await readFile(previewContext.session, path, 64 * 1024, transfer.signal, probe.seed, !!previewContext.largeFileReads) : probe;
       if (media) { if (!transfer.signal.aborted) setPreview({ name: info.name!, total: info.total!, version: info.version, modified: info.modified, media }); }
       else if (format === 'pdf') { if (!transfer.signal.aborted) setPreview({ name: info.name!, total: info.total!, version: info.version, modified: info.modified, blob: new Blob(), format }); }
       else if (format && info.total! <= 16 * 1024 * 1024) {
@@ -105,9 +107,8 @@ export function FileLink({ path, fragment = '', children, inline = false, figure
         if (previewBytes + file.bytes.size > 16 * 1024 * 1024) throw new Error('Close another file preview first.');
         previewBytes += file.bytes.size; owned.current = { bytes: file.bytes.size };
         setPreview({ name: info.name!, total: info.total!, version: info.version, modified: info.modified, blob: file.bytes, format });
-      // Older hosts can report these text formats as binary.
-      } else if (info.mime === 'text/plain' || info.mime === 'application/octet-stream' && (structuredFormat(info.name ?? path) || /\.(?:srt|vtt)$/i.test(info.name ?? path)) && !new Uint8Array(await result.bytes.slice(0, 4096).arrayBuffer()).includes(0)) {
-        const htmlFile = /\.html?$/i.test(info.name ?? path); const isHtml = htmlFile && info.total! <= HTML_PREVIEW_LIMIT;
+      } else if (await isTextPreview(result.bytes, result.truncated)) {
+        const htmlFile = info.mime === 'text/plain' && /\.html?$/i.test(info.name ?? path); const isHtml = htmlFile && info.total! <= HTML_PREVIEW_LIMIT;
 
         const file = isHtml && result.truncated ? await readFile(previewContext.session, path, HTML_PREVIEW_LIMIT, transfer.signal, result.seed, !!previewContext.largeFileReads) : result;
         if (transfer.signal.aborted) return;

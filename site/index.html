@@ -248,7 +248,7 @@
   <div class="facts grid">
     <div class="facts-cols">
       <p>The coordinator listens on localhost by default, and we recommend Tailscale Serve in front of it. Listening on another address takes <code>--host</code> together with <code>--dangerously-expose-to-network</code>.</p>
-      <p>Each machine enrolls with a one-time token valid for ten minutes and then signs in with its own Ed25519 key. You can revoke a machine at any time.</p>
+      <p>Pair a machine through the dashboard or use a one-time token. Each machine signs in with its own Ed25519 key. You can revoke a machine at any time.</p>
       <p>There is one administrator. Dashboard access lets agents act with their host user's permissions, so treat it like shell access to every enrolled machine. <a href="/docs/threat-model">Read the threat model.</a></p>
     </div>
   </div>
@@ -272,7 +272,7 @@ STARCHOIR_ORIGIN=https://coordinator.example.ts.net starchoir start</code></pre>
       </li>
       <li>
         <h3>Enroll each machine</h3>
-        <p>Every machine that runs agents enrolls once, including the coordinator host itself. Write a one-time token on the coordinator host and enroll with it. For another machine, copy the token over SSH to a private directory there first.</p>
+        <p>Every machine that runs agents enrolls once, including the coordinator host itself. To pair a computer from the dashboard, follow the <a href="/docs/machines#pair-a-local-computer-with-starchoir-voice">Starchoir Voice instructions</a>. To use a token instead, write it on the coordinator host. For another machine, copy the token over SSH to a private directory there first.</p>
 <pre><code>starchoir enroll-token ~/.local/state/starchoir/enrollment-token</code></pre>
 <pre><code>npx -p @starsong/starchoir-agent starchoir-enroll \
   https://coordinator.example.ts.net /path/to/enrollment-token my-laptop</code></pre>

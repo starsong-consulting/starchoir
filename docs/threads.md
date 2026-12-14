@@ -162,11 +162,11 @@ instruction on, start a thread, archive what is finished. Ask it from the
 Alt+D. It starts with your first question and is resumed after that. It is kept
 out of the normal session list; **Open the Dispatcher session** shows it.
 
-Asking the Dispatcher does not open its pane. It decides how to answer: it can
-just do what you asked, send you a short notification (also a push notification on
-devices that enabled them when no dashboard is in front), or open its own pane
-when it needs to show you more. When it resumes a session for you, it can open the
-session or notify you that the session is ready.
+On mobile, you can also send the query in **Jump** to the Dispatcher. Asking
+leaves your current pane open. The Dispatcher can finish silently, send a short
+answer or invite you to open its session for details. Each result belongs to one
+request and arrives after the response turn ends. When the Dispatcher resumes
+a session for you, it can open that session or notify you that it is ready.
 
 The Dispatcher needs session launching, the coordinator host enrolled as a
 machine, and Claude Code installed and signed in there.

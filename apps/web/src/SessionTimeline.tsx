@@ -343,13 +343,15 @@ export function Conversation({ positions, content, confirmed, sessionId, loadHis
     const pane = scroller();
     if (initialTop !== undefined && pane) { pane.scrollTop = initialTop; setAtBottom(false); }
   }, [initialTop, scroller]);
-  const older = useOlderMessages(scroller, content.historyAvailable === true && content.connected, following, loadHistory, confirmed && channel === 'All' && !thread, historyCache, JSON.stringify([sessionId, content.generation]));
-  const earlier = usePreviousConversation(previous);
+  const older = useOlderMessages(scroller, content.historyAvailable === true && content.connected, following, loadHistory, confirmed && channel === 'All' && !thread, historyCache, JSON.stringify([sessionId, content.generation]), !content.rows.some(entry => entry.row.kind === 'message'));
+  // A predecessor page must not fill the viewport ahead of unrequested current-session history.
+  const currentPending = content.historyAvailable && loadHistory && older.more;
+  const earlier = usePreviousConversation(currentPending ? undefined : previous);
   const liveIds = new Set(content.rows.map(entry => entry.row.id));
   const harness = React.useContext(SessionHarness);
   const audit: string[] = [];
   const receipts = new Map<string, Receipt>();
-  const rows = [...earlier.rows, ...older.rows.filter(entry => !liveIds.has(entry.row.id)), ...content.rows].filter(({ row }) => {
+  const rows = [...(currentPending ? [] : earlier.rows), ...older.rows.filter(entry => !liveIds.has(entry.row.id)), ...content.rows].filter(({ row }) => {
     if (harness === 'claude' && row.kind === 'message') {
       const known = claudeReceipt(row);
       if (known) {
@@ -460,8 +462,8 @@ export function Conversation({ positions, content, confirmed, sessionId, loadHis
     {!!audit.length && <details className="permission-audit"><summary>Permission audit · {audit.length}</summary><ul>{audit.map((text, index) => <li key={index}>{text}</li>)}</ul></details>}
     {controlsTarget ? createPortal(controls, controlsTarget) : controls}
     {previous && !earlier.loaded && (earlier.error || !previous.seamless) && !(content.historyAvailable && loadHistory && older.more) && <div className="older-messages"><button type="button" disabled={earlier.busy} onClick={() => { following.current = false; earlier.load(); }}>{earlier.busy ? 'Loading the previous conversation…' : `Show the previous ${previous.label} conversation`}</button>{earlier.error && <p role="status">{earlier.error}</p>}</div>}
-    {earlier.loaded && earlier.more && <div className="older-messages"><button type="button" disabled={earlier.busy} onClick={() => { following.current = false; earlier.load(); }}>{earlier.busy ? 'Loading…' : previous?.seamless ? 'Load earlier messages' : `Load earlier ${previous?.label} messages`}</button>{earlier.error && <p role="status">{earlier.error}</p>}</div>}
-    {earlier.loaded && previous && !previous.seamless && <p className="history-boundary previous-boundary" role="separator"><span>{earlier.rows.length ? `Previous ${previous!.label} conversation` : `The previous ${previous!.label} conversation has no saved messages`}</span></p>}
+    {!currentPending && earlier.loaded && earlier.more && <div className="older-messages"><button type="button" disabled={earlier.busy} onClick={() => { following.current = false; earlier.load(); }}>{earlier.busy ? 'Loading…' : previous?.seamless ? 'Load earlier messages' : `Load earlier ${previous?.label} messages`}</button>{earlier.error && <p role="status">{earlier.error}</p>}</div>}
+    {!currentPending && earlier.loaded && previous && !previous.seamless && <p className="history-boundary previous-boundary" role="separator"><span>{earlier.rows.length ? `Previous ${previous!.label} conversation` : `The previous ${previous!.label} conversation has no saved messages`}</span></p>}
     {content.historyAvailable && loadHistory && <div className="older-messages"><button type="button" disabled={older.busy || !older.more || !content.connected} onClick={() => { following.current = false; void older.fetchPage(); }}>{older.busy ? 'Loading older messages…' : older.more ? 'Load older messages' : 'No more older messages'}</button>{older.notice && <p role="status">{older.notice}</p>}</div>}
     {(channel !== 'All' || thread) && <p className="channel-notice">Filtering loaded entries only.{channel === 'Reply requests' && ' Requests may already be answered; this is not a live pending queue.'}{thread && <> Thread view. <button type="button" onClick={() => setThread(undefined)}>Show all messages</button></>}</p>}
     {!!content.gaps && <p className="preview-warning" role="status">{content.gaps} updates were dropped, so some entries may be incomplete.</p>}

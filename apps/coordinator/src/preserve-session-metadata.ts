@@ -9,6 +9,8 @@ export function isNewSessionReplacement(store: Store, machine: string, source: s
 
 export function preserveSessionMetadata(store: Store, machine: string, source: string, target: string) {
   carryTags(store, machine, source, target);
+  store.db.prepare('INSERT OR IGNORE INTO profile_assignments(scope,profile) SELECT ?,profile FROM profile_assignments WHERE scope=?')
+    .run(`session:${JSON.stringify([machine, target])}`, `session:${JSON.stringify([machine, source])}`);
   const labels = store.db.prepare(`INSERT OR IGNORE INTO conversation_labels(machine,localId,label)
     SELECT machine,?,label FROM conversation_labels WHERE machine=? AND localId=? AND EXISTS (SELECT 1 FROM labels WHERE id=conversation_labels.label)`).run(target, machine, source);
   if (labels.changes) store.db.exec('UPDATE labels_clock SET version=version+1 WHERE id=1');

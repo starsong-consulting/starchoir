@@ -48,7 +48,10 @@ async function fixture(real?: string, kind: 'codex' | 'agy' | 'claude' = 'codex'
   }
   const launch = async (choice = kind) => {
     const id = randomUUID(); const result = await (await h.request('/api/launch', { id, cwd, ...(remote ? { machine } : {}), harness: choice, name: 'Fixture' })).json(); assert.equal(result.status, remote ? 'accepted' : 'launched');
-    await until(() => h.app.inventory().sessions.some(row => row.summary.launchId === id), 15_000); return h.app.inventory().sessions.find(row => row.summary.launchId === id)!;
+    await until(() => h.app.inventory().sessions.some(row => row.summary.launchId === id), 15_000);
+    // Allow the fixture to exercise a subsequent launch or resume without waiting for the cooldown.
+    h.app.store.db.prepare('UPDATE launches SET created=created-5000 WHERE id=?').run(id);
+    return h.app.inventory().sessions.find(row => row.summary.launchId === id)!;
   };
   const command = (session: string, text: string) => ({ id: randomUUID(), session, requestedAt: Date.now(), control: { kind: 'prompt', text } });
   return { h, home, agent, cwd, launch, command, tmux, machine, binary, disconnect: () => connection!.destroy(), async close() {
@@ -369,8 +372,9 @@ test('Claude Code: ask_form shows the form on the dashboard and returns the vali
       rows: Array.from({ length: 60 }, (_, i) => ({ id: `f${i}`, cells: { title: `Finding ${i}` }, detail: 'Finding detail with **Markdown**. '.repeat(20) })) }] };
     assert.equal((await h.request('/api/control', f.command(row.id, `tool:${JSON.stringify({ name: 'ask_form', args })}`))).status, 202);
     const current = () => h.app.inventory().sessions.find(s => s.id === row.id)!;
-    await until(() => !!current().question?.form, 15_000);
-    const q = current().question!; assert.equal(q.form!.fields[0].rows!.length, 60); assert.equal(current().summary.state, 'waiting_for_user');
+    // The host sends the form and the updated summary in separate frames.
+    await until(() => { const s = current(); return !!s.question?.form && s.summary.state === 'waiting_for_user'; }, 15_000);
+    const q = current().question!; assert.equal(q.form!.fields[0].rows!.length, 60);
     const values = { findings: q.form!.fields[0].rows!.map(r => ({ id: r.id, verdict: r.id === 'f7' ? 'remove' : 'ok', note: r.id === 'f7' ? 'Duplicate' : '' })) };
     const answer = (form: object) => h.request('/api/question-answer', { session: row.id, response: { id: q.id, answers: [], cancelled: false, form } });
     assert.equal((await answer({ action: 'submit', values: { findings: values.findings.slice(1) } })).status, 400);

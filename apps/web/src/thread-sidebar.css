@@ -5,8 +5,8 @@
 .session-row .thread-dot { width:6px; height:6px; }
 .thread-dots-more { color:var(--muted); font-size:var(--t-xs); font-variant-numeric:tabular-nums; line-height:1; }
 /* Thread rows: smaller and quieter than ordinary rows, indented a little under their root. */
-.sidebar .thread-group .session-row { height:calc(var(--h-row) - 6px); margin-inline-start:var(--s-4); width:auto; color:var(--muted); font-size:var(--t-sm); }
-.thread-group > .thread-group { margin-inline-start:var(--s-4); }
+.sidebar .thread-group .session-row { height:calc(var(--h-row) - 6px); width:auto; color:var(--muted); font-size:var(--t-sm); }
+.sidebar .thread-group { margin-inline-start:var(--s-4); }
 .sidebar .thread-group .session-row strong { font-size:var(--t-sm); font-weight:400; }
 .sidebar .thread-group .session-row.selected,.sidebar .thread-group .session-row.selected strong { color:var(--text); }
 .thread-group .session-row .harness-mark { width:11px; height:11px; }

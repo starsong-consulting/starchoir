@@ -6,6 +6,31 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
+### Added
+
+- [Starchoir Voice](docs/machines.md#pair-a-local-computer-with-starchoir-voice) pairs a computer through dashboard approval. The agent package includes `starchoir-voice` for pairing, starting the launcher, checking enrollment and removing the local key.
+- [Agent profiles](docs/workflows.md#agent-profiles) let a lead assign implementation, research and review to visible worker threads with their own models and instructions. Profiles are off by default. The OpenClaw plugin (0.1.6) includes the updated tool definitions.
+- Idle Pi sessions on supported `openai-codex` models can choose Auto, Standard or Maximum in the [context meter](docs/harnesses.md#pi). The choice applies to the current session and model.
+- Add comments to several file previews and send them together to the source session. Drag session mentions into tabs or splits. Media players can loop, and images can be panned at any zoom level.
+
+### Changed
+
+- Each browser tab can restore its layout after a restart. Short layout keys work in the same browser profile. Nested threads can collapse, and history and fork controls are available in every conversation pane.
+- Jump lists recent online sessions. On mobile, send a query to the Dispatcher from Jump. A Dispatcher request can finish silently, return a short answer or invite you to open the session after the turn ends.
+- Dashboard launches are spaced at least five seconds apart, with a rolling limit of 25 in three minutes.
+- The coordinator serves eligible local previews directly and avoids scanning every archive entry when pruning expired conversations.
+
+### Fixed
+
+- Relative links in Markdown previews resolve beside the document. Unknown file types can open as UTF-8 text, including files with no extension.
+- Session names persist across views. Resumed messages load before earlier harness history, and Pi messages that arrive before their receipts no longer leave queued previews behind.
+- An explicit **Force quit** now stops Pi even when shell cancellation hangs.
+- Mobile menus stay above alerts and the composer has more room. Account activity and forecasts agree across the sidebar and session views.
+
+See [upgrading from 0.4](docs/upgrading.md#upgrading-from-04) for rollout order and compatibility.
+
 ## [0.4.0] - 2026-12-12
 
 ### Added

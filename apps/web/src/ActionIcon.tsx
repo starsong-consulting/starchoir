@@ -10,7 +10,7 @@ import { ArrowRight, ArrowRightFromLine, Brain, CornerDownLeft, CornerDownRight,
 import { SquareKanban } from 'lucide-react';
 import { Route, AppWindowMac, ArrowDown, BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, SquarePlus } from 'lucide-react';
 import { AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Layers, PanelBottom, PanelLeft, Rows2 } from 'lucide-react';
-import { ArchiveRestore, ArrowDownToLine, MessageCircleQuestion, FoldVertical, Repeat, Undo2 } from 'lucide-react';
+import { ArchiveRestore, ArrowDownToLine, MessageCircleQuestion, FoldVertical, Repeat, Repeat2, Undo2, Volume2, VolumeX } from 'lucide-react';
 import { Bell, CircleUserRound, EllipsisVertical, FolderTree, Keyboard, KeyRound, LayoutTemplate, Palette, PanelRight, Pause, Pencil, PictureInPicture2, Play, Rewind, StepForward, SquareArrowOutUpRight } from 'lucide-react';
 
 /** Each name has its own glyph and each glyph means one thing; add a name rather than reuse an icon. */
@@ -20,7 +20,7 @@ export type ActionIconName = 'search' | 'background' | 'dispatcher' | 'commands'
   | 'branch' | 'copy-path' | 'reply' | 'rewind' | 'dock' | 'undock' | 'remote' | 'harness' | 'machine' | 'more' | 'check' | 'chevron-down'
   | 'chevron-right' | 'yolo' | 'approval' | 'info' | 'warning' | 'error' | 'success'
   | 'new' | 'label' | 'drag' | 'details' | 'profile' | 'actions' | 'rename' | 'appearance' | 'notifications' | 'shortcuts'
-  | 'projects' | 'templates' | 'providers' | 'miniplayer' | 'restore-player' | 'play-media' | 'pause-media' | 'forward-media' | 'rewind-media'
+  | 'projects' | 'templates' | 'providers' | 'miniplayer' | 'restore-player' | 'loop-media' | 'sound' | 'muted' | 'play-media' | 'pause-media' | 'forward-media' | 'rewind-media'
   | 'thinking' | 'delivery-prompt' | 'delivery-steer' | 'delivery-follow-up' | 'auto-mode' | 'pin' | 'favorite' | 'task-pending' | 'task-active'
   | 'chevron-left' | 'chevron-up' | 'minimize' | 'previews' | 'zoom-in' | 'zoom-out' | 'grid' | 'list' | 'parent-folder'
   | 'open-work' | 'split-pane' | 'archive' | 'unarchive' | 'resend' | 'recall' | 'file' | 'file-text' | 'file-image' | 'file-video' | 'file-audio' | 'file-archive' | 'file-model' | 'folder' | 'copy-link'
@@ -151,6 +151,9 @@ const icons: Record<ActionIconName, LucideIcon> = {
   providers: KeyRound,
   miniplayer: PictureInPicture2,
   'restore-player': SquareArrowOutUpRight,
+  'loop-media': Repeat2,
+  sound: Volume2,
+  muted: VolumeX,
   'play-media': Play,
   'pause-media': Pause,
   'forward-media': StepForward,

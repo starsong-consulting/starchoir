@@ -7,7 +7,7 @@ import type { HarnessSwitch } from '../apps/web/src/HarnessSwitch.tsx';
 import type { ProjectState } from '../packages/protocol/src/projects.ts';
 import type { SessionLabel } from '../packages/protocol/src/labels.ts';
 
-async function mount(url: string, { pins, extra = [], desktop = false, phone = false, overrides = {}, filters, harnessSwitches, organization }: { organization?: { projectState: ProjectState; labels: SessionLabel[] } | { harnessHandoff: true; launchTargets: { id: string; harnesses: string[] }[]; modelLists: Record<string, string[]> }; harnessSwitches?: HarnessSwitch[]; pins?: { machine: string; localId: string }[]; extra?: [string, string, string][]; desktop?: boolean; phone?: boolean; overrides?: Record<string, { transcript?: string; orderAt?: number; state?: string; summary?: Record<string, unknown>; fields?: Record<string, unknown> }>; filters?: { connection?: string; activity?: string } } = {}) {
+async function mount(url: string, { pins, extra = [], desktop = false, phone = false, overrides = {}, filters, harnessSwitches, organization }: { organization?: { projectState: ProjectState; labels: SessionLabel[] } | { harnessHandoff: true; launchTargets: { id: string; harnesses: string[] }[]; modelLists: Record<string, string[]> }; harnessSwitches?: HarnessSwitch[]; pins?: { machine: string; localId: string }[]; extra?: [string, string, string][]; desktop?: boolean; phone?: boolean; overrides?: Record<string, { transcript?: string; forkEntries?: boolean; orderAt?: number; state?: string; summary?: Record<string, unknown>; fields?: Record<string, unknown> }>; filters?: { connection?: string; activity?: string } } = {}) {
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url });
   if (filters) dom.window.localStorage.setItem('starchoir-session-filters-v1', JSON.stringify(filters));
   visibleWindow(dom.window as unknown as Window & typeof globalThis);
@@ -24,10 +24,12 @@ async function mount(url: string, { pins, extra = [], desktop = false, phone = f
   const requests: { path: string; body: any }[] = [];
   const row = (id: string, localId: string, name: string, extra: object = {}) => ({ id, machine: 'm', runtime: `r-${id}`, localId, status: 'online', controllable: true, summary: { cwd: '/work', name, state: 'idle', pending: false }, lastSeen: Date.now(), activity: [], content: { mode: 'live', connected: true, generation: '11111111-2222-4333-8444-555555555555', since: 0, gaps: 0, evicted: 0, rowCount: 1 }, ...extra });
   const thread = (title: string) => ({ thread: { parent: { machine: 'm', localId: 'root-local' }, title, creator: 'operator', archived: false, createdAt: 1 } });
+  const titles = new Map<string, string>();
   const archives = new Map<string, boolean>();
   const inventory = () => {
     const sessions = [row('root', 'root-local', 'Upload pipeline'), row('child', 'child-local', 'child session', thread('Flaky test')), row('second', 'second-local', 'second session', thread('Retry logic')), row('other', 'other-local', 'Unrelated'), ...extra.map(([id, localId, name]) => row(id, localId, name))]
       .map(session => { const { orderAt, state, summary, fields } = overrides[session.id] ?? {}; return { ...session, ...fields, ...(orderAt ? { orderAt } : {}), summary: { ...session.summary, ...summary, ...(state ? { state } : {}) } }; })
+      .map(session => titles.has(session.id) ? { ...session, thread: { creator: 'operator', createdAt: 1, archived: false, ...(session as { thread?: object }).thread, title: titles.get(session.id) } } : session)
       .map(session => archives.has(session.id) ? { ...session, thread: { creator: 'operator', createdAt: 1, ...(session as { thread?: object }).thread, archived: archives.get(session.id) } } : session);
     return Response.json({ sessions, machines: [], commands: [], launchSessions: true, harnessSwitches, ...(pins ? { pins } : {}), ...organization });
   };
@@ -36,21 +38,38 @@ async function mount(url: string, { pins, extra = [], desktop = false, phone = f
     if (target.includes('/workflows')) return Response.json({ workflows: [] });
     if (init?.method === 'POST') {
       const body = JSON.parse(String(init.body)); requests.push({ path: target, body });
+      if (target.endsWith('/tree') && overrides[body.session]?.forkEntries) return Response.json({ page: { leaf: 'latest', revision: 'a'.repeat(64), total: 2, offset: 0, truncated: false, nodes: ['earlier', 'latest'].map((id, i) => ({ id, parent: i ? 'earlier' : null, depth: i, type: 'assistant', at: '', label: '', excerpt: i ? 'Transcript of child' : 'Earlier response', messageAt: 10 + i, forkable: false })) } });
       if (target.endsWith('/switch-input')) return Response.json({ id: body.id, status: 'queued' });
       if (target.endsWith('/switch-inputs')) return Response.json({ inputs: [] });
       if (target.endsWith('/session-files')) return Response.json({ files: [{ path: `/work/${body.session}.txt` }], next: null });
       if (target.endsWith('/threads') && body.action === 'end_archive') return inventory();
       if (target.endsWith('/files')) return Response.json({ name: 'guide.md', total: 4, offset: 4, complete: true, data: btoa('Read'), version: 'v1', mime: 'text/plain' });
+      if (target.endsWith('/threads') && body.action === 'rename') { titles.set(body.session, body.title); return inventory(); }
       if (target.endsWith('/threads') && body.action === 'archive') { archives.set(body.session, body.archived); return inventory(); }
       return Response.json(target.endsWith('/pins') ? { pins: body.pins } : { status: 'accepted' });
     }
-    if (target.includes('/content')) { const session = new URL(target, url).searchParams.get('session'); return Response.json({ content: { generation: '11111111-2222-4333-8444-555555555555', since: 0, mode: 'live', connected: true, gaps: 0, evicted: 0, rows: [{ at: 1, row: { id: `row-${session}`, kind: 'message', role: 'assistant', text: overrides[session ?? '']?.transcript ?? `Transcript of ${session}${session === 'root' && overrides.root?.fields?.filePreviews ? '\n\n[Open guide](/work/guide.md)' : ''}`, state: 'complete', truncated: false } }] } }); }
+    if (target.includes('/content')) { const session = new URL(target, url).searchParams.get('session'); return Response.json({ content: { generation: '11111111-2222-4333-8444-555555555555', since: 0, mode: 'live', connected: true, gaps: 0, evicted: 0, rows: [...(overrides[session ?? '']?.forkEntries ? [{ at: 0, row: { id: 'early-row', messageAt: 10, kind: 'message', role: 'assistant', text: 'Earlier response', state: 'complete', truncated: false } }] : []), { at: 1, row: { id: `row-${session}`, kind: 'message', role: 'assistant', text: overrides[session ?? '']?.transcript ?? `Transcript of ${session}${session === 'root' && overrides.root?.fields?.filePreviews ? '\n\n[Open guide](/work/guide.md)' : ''}`, state: 'complete', truncated: false } }] } }); }
     return inventory();
   };
   const ui = library.render(React.createElement(App));
   const reload = () => { ui.rerender(React.createElement(React.Fragment)); ui.rerender(React.createElement(App)); };
   return { ui, dom, requests, reload, ...library, restore: async () => { library.cleanup(); await new Promise(resolve => setTimeout(resolve, 50)); Object.assign(globalThis, original); dom.window.close(); } };
 }
+
+test('Voice pairing strips public link data, matches the local fingerprint and waits for explicit approval', async () => {
+  const { prepareVoice } = await import('../packages/pi-extension/src/voice.ts');
+  const pair = prepareVoice('https://coordinator.example', 'https://voice.example', 'Laptop');
+  const { ui, dom, requests, fireEvent, restore } = await mount(pair.link);
+  try {
+    await ui.findByText(pair.code);
+    assert.equal(dom.window.location.hash, '');
+    const approvals = () => requests.filter(r => r.path.endsWith('/voice/approve'));
+    assert.equal(approvals().length, 0);
+    fireEvent.click(ui.getByRole('button', { name: 'Codes match, pair computer' }));
+    await ui.findByText(/Check Voice on your computer/);
+    assert.deepEqual(approvals().map(r => r.body), [pair.request]);
+  } finally { await restore(); }
+});
 
 function threadTrigger(lane: Element) {
   assert.equal(lane.querySelector('.thread-strip, [role=tablist][aria-label=Threads]'), null);
@@ -126,6 +145,19 @@ test('a family thread opens as a tab and can split beside the main session on re
     assert.equal(threadPane.hasAttribute('hidden'), true);
     assert.ok(replacement.querySelector('[aria-label="Close tab: Retry logic"]'));
     assert.equal(replacement.style.cssText, bounds);
+  } finally { await restore(); }
+});
+
+test('Thread from here resolves an earlier reply against the active child, not the main session or latest turn', async () => {
+  const { ui, fireEvent, requests, within, waitFor, restore } = await mount('https://coordinator.example/s/root?thread=child', { phone: true, overrides: { child: { forkEntries: true, fields: { tree: true, branchSessions: true } } } });
+  try {
+    const article = (await ui.findByText('Earlier response')).closest('article')!;
+    fireEvent.click(within(article).getByRole('button', { name: 'Message actions' }));
+    fireEvent.click(ui.getByRole('menuitem', { name: 'Thread from here' }));
+    const form = within(await ui.findByRole('dialog', { name: 'New thread' }));
+    assert.equal(form.getByRole('radio', { name: 'Fork from this message' }).getAttribute('aria-checked'), 'true');
+    fireEvent.click(form.getByRole('button', { name: 'Create thread' }));
+    await waitFor(() => assert.deepEqual(requests.filter(r => r.path.endsWith('/threads/create')).map(({ body }) => [body.session, body.mode, body.at, body.marker]), [['child', 'fork', 'earlier', 'early-row']]));
   } finally { await restore(); }
 });
 
@@ -321,6 +353,56 @@ test('a message typed while a Claude question form is open waits in the queue un
   } finally { await restore(); }
 });
 
+test('phone Jump lists every online session in recency order and sends only the chosen query to the Dispatcher', async () => {
+  const extra: [string, string, string][] = [['extra0', 'dispatcher-local', 'Dispatcher']];
+  const { dom, ui, fireEvent, requests, waitFor, within, restore } = await mount('https://coordinator.example/s/root', {
+    phone: true, extra, overrides: {
+      other: { fields: { status: 'offline', controllable: false } }, child: { orderAt: 900 }, second: { orderAt: 800 },
+      extra0: { fields: { tags: { role: 'dispatcher' } } },
+    },
+  });
+  try {
+    await ui.findByRole('textbox', { name: /^Message$/ });
+    const open = async () => {
+      fireEvent.click(dom.window.document.querySelector<HTMLButtonElement>('.workspace-sidebar-trigger [aria-label="Jump to session"]')!);
+      return ui.findByRole('combobox', { name: 'Jump to session' });
+    };
+    const dismissReceipt = async () => {
+      const alerts = within(await ui.findByRole('region', { name: 'Session alerts' }));
+      assert.ok(alerts.getByText('Sent to the Dispatcher.'));
+      fireEvent.click(alerts.getByRole('button', { name: 'Dismiss' }));
+    };
+    const field = await open();
+    const dialog = within(field.closest('dialog')!);
+    const grid = dialog.getByRole('grid', { name: 'Matching sessions' });
+    const ids = () => [...grid.querySelectorAll<HTMLElement>('[data-session]')].map(row => row.dataset.session);
+    assert.deepEqual(ids(), ['root', 'child', 'second', 'extra0']);
+    assert.ok(!ids().includes('other'));
+    fireEvent.change(field, { target: { value: 'Unrelated' } });
+    assert.deepEqual(ids(), ['other']);
+    fireEvent.change(field, { target: { value: 'Upload pipeline' } });
+    assert.ok(within(grid).getByText('Upload pipeline'));
+    const explicit = dialog.getByRole('button', { name: 'Send to Dispatcher' });
+    assert.equal(explicit.dataset.variant, 'secondary'); fireEvent.click(explicit);
+    await waitFor(() => assert.ok(!field.isConnected));
+    await dismissReceipt();
+    const again = await open();
+    const unmatched = 'Which tasks did I leave unfinished yesterday?';
+    fireEvent.change(again, { target: { value: unmatched } });
+    assert.equal(within(again.closest('dialog')!).getByRole('button', { name: 'Send to Dispatcher' }).dataset.variant, 'primary');
+    fireEvent.keyDown(again, { key: 'Enter', isComposing: true });
+    assert.equal(requests.filter(r => r.path.endsWith('/control')).length, 1);
+    fireEvent.keyDown(again, { key: 'Enter' });
+    await waitFor(() => assert.ok(!again.isConnected));
+    await dismissReceipt();
+    const sends = requests.filter(r => r.path.endsWith('/control')).map(r => r.body);
+    assert.deepEqual(sends.map(r => [r.session, r.control.text.split('\n\n[Starchoir Dispatcher request ')[0]]), [['extra0', 'Upload pipeline'], ['extra0', unmatched]]);
+    for (const send of sends) assert.ok(send.control.text.includes(`request ${send.id}.`) && send.control.text.includes('dispatcher_result'));
+    const empty = await open(); fireEvent.click(within(empty.closest('dialog')!).getByRole('button', { name: 'Ask the Dispatcher' }));
+    await ui.findByRole('textbox', { name: 'Message to the Dispatcher' });
+  } finally { await restore(); }
+});
+
 test('Alt+W opens Work; Alt+D and Cmd+/ open a field that asks the Dispatcher straight away', async () => {
   const { dom, ui, requests, fireEvent, waitFor, restore } = await mount('https://coordinator.example/s/root');
   try {
@@ -336,6 +418,21 @@ test('Alt+W opens Work; Alt+D and Cmd+/ open a field that asks the Dispatcher st
     const ask = await ui.findByRole('textbox', { name: 'Message to the Dispatcher' }) as HTMLTextAreaElement;
     assert.equal(ui.queryAllByRole('combobox', { name: /Search/ }).length, 0);
     assert.equal(dom.window.document.activeElement, ask);
+    ask.getBoundingClientRect = () => new dom.window.DOMRect(80, 490, 360, 100);
+    let shown: HTMLElement | undefined;
+    dom.window.HTMLElement.prototype.showPopover = function () { shown = this; };
+    fireEvent.change(ask, { target: { value: '@unrel' } });
+    const option = await ui.findByRole('option', { name: /Unrelated/ });
+    const panel = option.closest<HTMLElement>('.session-mention-suggestions')!;
+    assert.ok(shown === panel && panel.popover === 'manual');
+    assert.equal(panel.style.position, 'fixed'); assert.equal(panel.style.width, '360px');
+    Object.defineProperty(panel, 'offsetHeight', { value: 100 });
+    dom.window.dispatchEvent(new dom.window.Event('resize'));
+    assert.equal(panel.style.top, '386px');
+    ask.getBoundingClientRect = () => new dom.window.DOMRect(80, 20, 360, 100);
+    dom.window.dispatchEvent(new dom.window.Event('resize'));
+    assert.equal(panel.style.top, '124px');
+    fireEvent.click(option); assert.equal(ask.value, '@Unrelated ');
     fireEvent.change(ask, { target: { value: 'Open the build report' } });
     fireEvent.keyDown(ask, { key: 'Enter', ctrlKey: true });
     await waitFor(() => assert.ok(requests.some(item => item.path.endsWith('/launch') || item.path.endsWith('/control'))));
@@ -395,7 +492,7 @@ test('session alerts float in the window and open the alerted conversation in an
     const pane = (await ui.findByText('Transcript of other')).closest('.workspace-view')!;
     assert.ok(pane.querySelector('[aria-label="Close tab: Flaky test"]'));
     assert.equal(dom.window.location.pathname + dom.window.location.search, '/s/root?thread=child');
-    assert.equal(ui.queryByRole('region', { name: 'Session alerts' }), null);
+    assert.ok(!ui.queryByRole('region', { name: 'Session alerts' }));
   } finally { await restore(); }
 });
 
@@ -490,18 +587,55 @@ test('a floating file can dock and split beside both conversations, and another 
   } finally { await restore(); }
 });
 
+test('active tab and sidebar rename the intended conversation, and Jump uses the saved title after reload', async () => {
+  const { ui, fireEvent, requests, within, reload, restore } = await mount('https://coordinator.example/s/root?thread=child', { overrides: { other: { fields: { status: 'offline', controllable: false } } } });
+  try {
+    async function save(previous: string, title: string) {
+      const dialog = within(await ui.findByRole('dialog', { name: 'Rename session' }));
+      const input = dialog.getByRole('textbox', { name: 'Session name' }) as HTMLInputElement;
+      assert.equal(input.value, previous);
+      fireEvent.change(input, { target: { value: title } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    }
+    fireEvent.click(await ui.findByRole('tab', { name: /^Upload pipeline\s*Flaky test$/ }));
+    await save('Flaky test', 'Granite');
+    fireEvent.click(await ui.findByRole('button', { name: 'Thread actions: Granite' }));
+    fireEvent.click(ui.getByRole('menuitem', { name: 'Rename session' }));
+    fireEvent.click(await ui.findByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await ui.findByRole('button', { name: 'Sidebar actions: Unrelated' }));
+    fireEvent.click(ui.getByRole('menuitem', { name: 'Rename session' }));
+    await save('Unrelated', 'Basalt');
+    await ui.findByRole('button', { name: 'Sidebar actions: Basalt' });
+    assert.deepEqual(requests.filter(r => r.body.action === 'rename').map(r => r.body.session), ['child', 'other']);
+    reload();
+    const tab = await ui.findByRole('tab', { name: /Granite/ });
+    fireEvent.keyDown(tab, { key: 'k', ctrlKey: true });
+    const search = await ui.findByRole('combobox', { name: 'Jump to session' });
+    fireEvent.change(search, { target: { value: 'Basalt' } });
+    assert.ok(within(search.closest('dialog')!).getByText('Basalt'));
+  } finally { await restore(); }
+});
+
 test('sidebar overflow keeps the anchored layout menu and offers lifecycle actions for that row', async () => {
   const { dom, ui, requests, fireEvent, waitFor, restore } = await mount('https://coordinator.example/s/root?thread=child', { overrides: { other: { fields: { lifecycle: { end: true } } } } });
   try {
     const thread = await ui.findByRole('textbox', { name: 'Message thread Flaky test' });
     fireEvent.focusIn(thread);
     const label = 'Sidebar actions: Unrelated';
+    const topLayer = new Set<HTMLElement>();
+    dom.window.HTMLElement.prototype.showPopover = function () { topLayer.add(this); };
+    dom.window.HTMLElement.prototype.hidePopover = function () { topLayer.delete(this); };
     const open = await ui.findByRole('button', { name: label });
     open.getBoundingClientRect = () => new dom.window.DOMRect(210, 160, 24, 24);
     fireEvent.click(open);
     const menu = ui.getByRole('menu', { name: label });
     assert.ok(menu.parentElement === dom.window.document.body, 'the menu escapes the virtual row');
+    assert.ok(topLayer.has(menu) && menu.popover === 'manual', 'the menu escapes the notification stacking context');
     assert.equal(menu.style.top, '188px');
+    Object.defineProperty(menu, 'offsetHeight', { value: dom.window.innerHeight - 80 });
+    dom.window.dispatchEvent(new dom.window.Event('resize'));
+    assert.equal(menu.style.maxHeight, '', 'no inline cap on tall menus');
+    assert.equal(menu.style.top, '76px', 'use the full viewport when neither side of the trigger fits');
     assert.equal(open.getAttribute('aria-controls'), menu.id);
     for (const where of ['left', 'right', 'above', 'below']) assert.ok(ui.getByRole('menuitem', { name: `Split ${where}` }));
     assert.ok(ui.getByRole('menuitem', { name: 'End session' }));
@@ -531,6 +665,7 @@ test('sidebar overflow keeps the anchored layout menu and offers lifecycle actio
     fireEvent.click(open); fireEvent.click(ui.getByRole('menuitem', { name: 'End and archive session' }));
     await waitFor(() => assert.ok(requests.some(r => r.path.endsWith('/threads') && r.body.action === 'end_archive' && r.body.session === 'other')));
     await waitFor(() => assert.equal(other.isConnected, false), { timeout: 3000 });
+    assert.ok(!ui.queryByText(/^End requested/));
   } finally { await restore(); }
 });
 
@@ -555,8 +690,9 @@ test('pinned sidebar overflow creates a thread under that row and can unpin it w
   } finally { await restore(); }
 });
 
-test('reloading a tab restores its resized split, focused conversation, workspace tabs and preview without changing the URL', async () => {
+test('the URL restores resized splits, focus and tabs without session storage, keeping preview paths private', async () => {
   const url = 'https://coordinator.example/s/root?thread=child';
+  let shared = '';
   const { dom, ui, reload, fireEvent, within, waitFor, restore } = await mount(url, { overrides: { root: { fields: { files: true, filePreviews: true } } } });
   try {
     fireEvent.click(await ui.findByRole('button', { name: 'Open or arrange sessions: Flaky test' }));
@@ -573,7 +709,12 @@ test('reloading a tab restores its resized split, focused conversation, workspac
     const before = layout();
     assert.ok(dom.window.document.querySelector('.workspace-view[data-floating-preview]'));
     assert.equal(dom.window.document.querySelector('.workspace-view[data-focused]')?.getAttribute('data-kind'), 'session');
-    assert.equal(dom.window.location.href, url);
+    shared = dom.window.location.href;
+    assert.match(dom.window.location.hash, /^#layout=[\w-]{12}$/);
+    const stored = dom.window.localStorage.getItem('starchoir.layout.v1.' + dom.window.location.hash.slice(8))!;
+    assert.ok(!decodeURIComponent(stored).includes('guide.md'));
+    const legacy = url + stored.slice(stored.indexOf('#layout=1.'));
+    dom.window.sessionStorage.clear();
     reload();
     await ui.findByRole('article', { name: 'Markdown preview' });
     await waitFor(() => assert.deepEqual(layout(), before));
@@ -584,9 +725,17 @@ test('reloading a tab restores its resized split, focused conversation, workspac
     Object.defineProperty(dom.window, 'innerWidth', { configurable: true, value: width });
     reload(); await ui.findByRole('article', { name: 'Markdown preview' });
     await waitFor(() => assert.deepEqual(layout(), before));
-    assert.equal(dom.window.location.href, url);
+    assert.equal(dom.window.location.href, shared);
+    shared = legacy;
     assert.ok(!JSON.stringify(dom.window.localStorage).includes('starchoir.tab-workspace'));
   } finally { await restore(); }
+  const linked = await mount(shared);
+  try {
+    await linked.ui.findByText('Transcript of other');
+    assert.ok(linked.ui.getByRole('separator', { name: 'Resize stacked panes' }));
+    assert.match(linked.dom.window.location.hash, /^#layout=[\w-]{12}$/);
+    assert.equal(linked.ui.queryByRole('article', { name: 'Markdown preview' }), null);
+  } finally { await linked.restore(); }
   const fresh = await mount(url);
   try { await fresh.ui.findByText('Transcript of child'); assert.equal(fresh.dom.window.document.querySelectorAll('.workspace-view').length, 2); assert.equal(fresh.ui.queryByRole('separator'), null); }
   finally { await fresh.restore(); }
@@ -608,10 +757,37 @@ test('a thread can split beside an unrelated session without opening its parent'
   } finally { await restore(); }
 });
 
-test('sidebar sessions and the active thread can be dropped into the center or edge of a pane', async () => {
-  const { dom, ui, fireEvent, createEvent, restore } = await mount('https://coordinator.example/s/root', { desktop: true });
+test('preview replies collect file comments into one message without touching the hidden composer', async () => {
+  const { ui, requests, waitFor, fireEvent, within, restore } = await mount('https://coordinator.example/s/root', { desktop: true,
+    overrides: { root: { fields: { files: true, filePreviews: true }, transcript: '[First guide](/work/one.md) and [Second guide](/work/two.md)' } },
+  });
   try {
-    await ui.findByText('Transcript of root');
+    const composer = await ui.findByRole('textbox', { name: /^Message$/ }) as HTMLTextAreaElement;
+    fireEvent.change(composer, { target: { value: 'Keep my draft' } });
+    fireEvent.click(await ui.findByText('First guide'));
+    const preview = await ui.findByRole('dialog', { name: 'File preview' });
+    fireEvent.click(within(preview).getByRole('button', { name: 'Reply' }));
+    fireEvent.change(await ui.findByRole('textbox', { name: 'Comment on /work/one.md' }), { target: { value: 'Shorten this' } });
+    fireEvent.click(ui.getByRole('button', { name: 'Next file' }));
+    const second = await ui.findByRole('textbox', { name: 'Comment on /work/two.md' });
+    fireEvent.change(second, { target: { value: 'Keep this' } });
+    fireEvent.click(ui.getByRole('button', { name: 'Review others' }));
+    assert.equal((ui.getByRole('textbox', { name: '/work/one.md' }) as HTMLTextAreaElement).value, 'Shorten this');
+    fireEvent.click(ui.getByRole('button', { name: 'Send 2 comments' }));
+    await waitFor(() => assert.equal(ui.queryAllByRole('group', { name: 'File comments' }).length, 0));
+    await waitFor(() => assert.deepEqual(requests.filter(r => r.path.endsWith('/control')).map(r => [r.body.session, r.body.control.text]), [
+      ['root', '[one.md](</work/one.md>)\nShorten this\n\n[two.md](</work/two.md>)\nKeep this'],
+    ]), { timeout: 5000 });
+    assert.equal(composer.value, 'Keep my draft');
+    const alerts = within(await ui.findByRole('region', { name: 'Session alerts' }));
+    fireEvent.click(alerts.getByRole('button', { name: 'Dismiss' }));
+  } finally { await restore(); }
+});
+
+test('session mentions, sidebar sessions and the active thread can be dropped into the center or edge of a pane', async () => {
+  const { dom, ui, fireEvent, createEvent, restore } = await mount('https://coordinator.example/s/root', { desktop: true, overrides: { root: { transcript: '[Unrelated](starchoir-session:m/other-local)' } } });
+  try {
+    const mention = await ui.findByText('Unrelated', { selector: 'a.session-mention' });
     const main = dom.window.document.querySelector<HTMLElement>('.workspace-view[data-view="main"]')!;
     main.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 400, 400);
     function drop(source: Element, x: number, expected: string) {
@@ -627,7 +803,7 @@ test('sidebar sessions and the active thread can be dropped into the center or e
       }
       fireEvent.dragEnd(source, { dataTransfer });
     }
-    drop(dom.window.document.querySelector('.session-list a[href="/s/other"]')!, 200, 'tab');
+    drop(mention, 200, 'tab');
     await ui.findByText('Transcript of other');
     assert.equal(main.hidden, true);
     fireEvent.click(ui.getByRole('tab', { name: 'Upload pipeline' }));
@@ -1023,6 +1199,14 @@ test('pinned sub-threads stay under their parent in both the closed and open fam
     fireEvent.click(root());
     await waitFor(() => assert.deepEqual(rows(), ['/s/root', '/s/child', '/s/deep', '/s/quiet', '/s/second', '/s/other']));
     assert.ok(group()?.previousElementSibling?.querySelector(':scope > a:not(.thread-context)'));
+    const toggle = (id: string) => list().querySelector<HTMLButtonElement>(`button.thread-group-toggle:has(+ a[href="/s/${id}"])`)!;
+    fireEvent.click(toggle('child'));
+    assert.deepEqual(rows(), ['/s/root', '/s/child', '/s/second', '/s/other']);
+    assert.equal(toggle('child').getAttribute('aria-expanded'), 'false');
+    assert.equal(toggle('child').nextElementSibling!.querySelectorAll('.thread-dot').length, 2);
+    fireEvent.click(toggle('root')); fireEvent.click(toggle('root'));
+    assert.deepEqual(rows(), ['/s/root', '/s/child', '/s/second', '/s/other']);
+    fireEvent.click(toggle('child'));
     fireEvent.click(group()!.querySelector('a[href="/s/deep"]')!);
     await waitFor(() => assert.ok(group()?.querySelector('a.selected[href="/s/deep"]')));
     assert.equal(dom.window.location.pathname + dom.window.location.search, '/s/other');

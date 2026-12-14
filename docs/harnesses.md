@@ -152,6 +152,10 @@ the first answer is used. Pi-only features include slash commands,
 extension reloads, the conversation tree outline, goal commands and session
 moves between machines.
 
+For an idle Pi session using the built-in `openai-codex` endpoint, open the context meter to choose **Auto**, **Standard** or **Maximum**. The selector appears when the local Codex catalog (`$CODEX_HOME/models_cache.json`, normally `~/.codex/models_cache.json`) lists a larger maximum for the exact model and agrees with Pi's standard window. Without a matching range, the meter still offers other available model sizes.
+
+The selection changes Pi's active context window immediately. Pi reserves tokens for automatic compaction and may compact earlier on provider overflow. The advertised maximum is not a guarantee that every request will fit. The agent stores the selection on that machine for this session and model, restores it on resume and leaves other sessions and model defaults alone. Auto removes the override. Increasing the window does not recover previously compacted messages.
+
 ## Claude Code
 
 The bridge was checked with Claude Code 2.1.332; older CLIs that lack the

@@ -176,8 +176,21 @@ for (const kind of ['audio', 'video'] as const) test(`the ${kind} miniplayer anc
       duration: { value: 120 }, paused: { get: () => paused },
       play: { value: async () => { paused = false; fireEvent.play(media); } }, pause: { value: () => { paused = true; fireEvent.pause(media); } },
     });
-    media.currentTime = 27;
+    media.currentTime = 27; fireEvent.durationChange(media);
+    assert.equal(media.controls, false);
+    assert.ok(ui.getByRole('group', { name: `Playback controls for ${name}` }));
+    const loop = ui.getByRole('button', { name: 'Loop' });
+    assert.equal(loop.getAttribute('aria-pressed'), 'false');
+    fireEvent.click(loop); assert.equal(media.loop, true);
+    fireEvent.click(ui.getByRole('button', { name: 'Mute' })); assert.equal(media.muted, true);
+    fireEvent.change(ui.getByRole('slider', { name: 'Volume' }), { target: { value: '0.4' } });
+    assert.equal(media.volume, 0.4); assert.equal(media.muted, false);
+    fireEvent.change(ui.getByRole('combobox', { name: 'Playback speed' }), { target: { value: '1.5' } });
+    assert.equal(media.playbackRate, 1.5);
+    if (kind === 'video') { fireEvent.click(media); assert.equal(media.paused, true); fireEvent.click(media); assert.equal(media.paused, false); }
     fireEvent.click(enter);
+    assert.equal(ui.getByRole('button', { name: 'Loop' }).getAttribute('aria-pressed'), 'true');
+    fireEvent.click(ui.getByRole('button', { name: 'Loop' })); assert.equal(media.loop, false);
     const mini = ui.baseElement.querySelector<HTMLElement>('.media-mini')!;
     assert.equal(workspace.dataset.previewLayout, 'conversation');
     assert.equal(workspace.dataset.mediaMiniLane, lane);
@@ -217,7 +230,9 @@ for (const kind of ['audio', 'video'] as const) test(`the ${kind} miniplayer anc
     fireEvent.click(ui.getByRole('button', { name: 'Restore full preview' }));
     assert.equal(workspace.dataset.previewLayout, 'split');
     assert.equal(workspace.dataset.mediaMiniLane, undefined);
-    assert.equal(ui.baseElement.querySelector(kind), media); assert.equal(media.controls, true); assert.equal(media.currentTime, 43); assert.equal(media.paused, false);
+    assert.equal(ui.baseElement.querySelector(kind), media); assert.equal(media.controls, false); assert.equal(media.currentTime, 43); assert.equal(media.paused, false);
+    assert.equal(media.loop, false); assert.equal(media.playbackRate, 1.5);
+    assert.equal(ui.getByRole('slider', { name: 'Playback position' }).getAttribute('aria-valuetext'), '0:43 / 2:00');
     fireEvent.click(ui.getByRole('button', { name: 'Open miniplayer' }));
     fireEvent.click(ui.getByRole('button', { name: 'Close miniplayer' })); assert.equal(ui.baseElement.querySelector(kind), null);
   } finally { restore(); }
@@ -256,9 +271,44 @@ test('the tiled miniplayer keeps playback mounted when it leaves and rejoins the
   } finally { restore(); dom.window.close(); }
 });
 
+test('unrecognized extensions use the file contents in single, framed and local previews', async () => {
+  const { React, testing: { render, fireEvent }, preview: { FilePreviewHost, FilePreviewWorkspace }, restore } = await setup();
+  const { FileLink, FileContext } = await import('../apps/web/src/FileAttachment.tsx');
+  const { FrameFile } = await import('../apps/web/src/FrameFile.tsx');
+  const { LocalFileDialog } = await import('../apps/web/src/ImagePreview.tsx');
+  const bodies: Record<string, string> = { 'change.patch': '+Grüße', 'template.pt': '<p>Example</p>', 'weights.pt': 'PK\x03\x04\x00' };
+  globalThis.fetch = async (_url, init) => {
+    const name = JSON.parse(String(init?.body)).operation.path;
+    const bytes = Buffer.from(bodies[name]);
+    return Response.json({ name, total: bytes.length, offset: bytes.length, complete: true, data: bytes.toString('base64'), version: 'v1', mime: name === 'template.pt' ? undefined : 'application/octet-stream' });
+  };
+  try {
+    const ui = render(React.createElement(FilePreviewHost, null, React.createElement(FilePreviewWorkspace, null,
+      React.createElement(FileContext.Provider, { value: { session: 's', available: true } },
+        React.createElement(FileLink, { path: 'change.patch', children: 'Patch' }),
+        React.createElement(FrameFile, { path: 'template.pt' }), React.createElement(FrameFile, { path: 'weights.pt' })))));
+    fireEvent.click(ui.getByText('Patch'));
+    await ui.findByText('+Grüße'); await ui.findByText('<p>Example</p>');
+    await ui.findByText('No preview is available for this file type.');
+    assert.equal(ui.baseElement.querySelector('iframe'), null);
+    ui.unmount();
+    const local = render(React.createElement(LocalFileDialog, { file: new File(['Local contents'], 'README'), label: 'Preview', close() {} }));
+    await local.findByText('Local contents');
+  } finally { restore(); }
+});
+
+test('UTF-8 preview detection tolerates a split code point only in a truncated sample', async () => {
+  const { isTextPreview } = await import('../apps/web/src/text-preview.ts');
+  const split = new Blob(['hello', new Uint8Array([0xe2, 0x82])]);
+  assert.equal(await isTextPreview(split, true), true);
+  assert.equal(await isTextPreview(split, false), false);
+  for (const bytes of [[0xff], [0, 65], [1, 2, 3], [0xc0, 0x80]]) assert.equal(await isTextPreview(new Blob([new Uint8Array(bytes)]), true), false);
+  assert.equal(await isTextPreview(new Blob(['\ufeff\tHello\r\n日本語'], { type: 'application/x-unknown' }), false), true);
+});
+
 test('Markdown files resolve local images and retain source and split views', async () => {
   const { dom, React, testing: { act, render, fireEvent, waitFor, within }, preview: { FilePreviewHost, FilePreviewWorkspace }, restore } = await setup();
-  const text = '# Field guide\n\n> Important\n\n| Key | Value |\n|---|---|\n| A | B |\n\n![Layout](images/room%20plan.png)\n\n![Logo](../logo.png)\n\n![External photo](https://external.example/photo.png)';
+  const text = '# Field guide\n\n> Important\n\n| Key | Value |\n|---|---|\n| [Original](desktop-de-original.png) | [Oxanium](images/room%20plan.png) |\n\n[Other](../other.md#intro) [Absolute](/shared/absolute.png) [Remote](https://external.example/report)\n\n![Layout](images/room%20plan.png)\n\n![Logo](../logo.png)\n\n![External photo](https://external.example/photo.png)';
   const imageRequests = new Set<string>(); const version = 'a'.repeat(32);
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     if (url.startsWith('/api/folder-image?')) {
@@ -277,6 +327,11 @@ test('Markdown files resolve local images and retain source and split views', as
     const doc = await ui.findByRole('article', { name: 'Markdown preview' }, { timeout: 5000 });
     assert.ok(within(doc).getByRole('heading', { name: 'Field guide', level: 1 }));
     assert.equal(doc.querySelector('blockquote')?.textContent, 'Important'); assert.ok(within(doc).getByRole('table'));
+    const table = within(doc).getByRole('table');
+    assert.deepEqual([...table.querySelectorAll('.file-link')].map(link => link.getAttribute('title')), ['docs/desktop-de-original.png', 'docs/images/room plan.png']);
+    assert.ok(doc.querySelector('[title="docs/../other.md"]'));
+    assert.ok(doc.querySelector('[title="/shared/absolute.png"]'));
+    assert.equal(within(doc).getByRole('link', { name: 'Remote' }).getAttribute('href'), 'https://external.example/report');
     for (const [alt, path] of [['Layout', 'docs/images/room plan.png'], ['Logo', 'docs/../logo.png']]) {
       const image = await within(doc).findByRole('img', { name: alt });
       await waitFor(() => assert.match(image.getAttribute('src') ?? '', /^blob:/));
@@ -291,7 +346,7 @@ test('Markdown files resolve local images and retain source and split views', as
     assert.equal(ui.baseElement.querySelector('.file-preview-body > pre')?.textContent, text);
     fireEvent.click(controls().getByRole('radio', { name: 'Side by side' }));
     assert.equal(ui.baseElement.querySelector('.markdown-file-split > pre')?.textContent, text);
-    assert.ok(ui.getByRole('article', { name: 'Markdown preview' }));
+    assert.ok(ui.getByRole('article', { name: 'Markdown preview' }).querySelector('[title="docs/desktop-de-original.png"]'));
     const back = new Promise<void>(resolve => dom.window.addEventListener('popstate', () => resolve(), { once: true }));
     await act(async () => { fireEvent.click(ui.getByRole('button', { name: 'Close preview' })); await back; });
     fireEvent.click(ui.getByText('guide.md'));

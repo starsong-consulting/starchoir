@@ -17,6 +17,8 @@ import './workspace-tiles.css';
 import './work-board.css';
 import './ask-form.css';
 import './thread-create.css';
+import './preview-comments.css';
+import './agent-profiles.css';
 import { initializeAppearance } from './Appearance';
 import { use24HourClock } from './clock-24h.ts';
 import { ToastHost } from './CommandControls.tsx';

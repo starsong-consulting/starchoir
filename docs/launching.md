@@ -66,6 +66,10 @@ launcher running, use the [service template](service.md#launcher-on-agent-machin
 
 ## Start a session
 
+Allow at least five seconds between dashboard launches. The coordinator accepts
+at most 25 in a rolling three-minute window. If it rejects a launch because of
+this limit, wait before trying again.
+
 Select **New session** beside the sidebar search. The form asks for:
 
 - **Start on**: the coordinator host or a connected machine.

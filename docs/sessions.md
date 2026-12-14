@@ -85,9 +85,10 @@ them when the session is idle; until then the dashboard holds the choice.
 
 The percentage next to the composer is the session's current context use: green
 below 75%, amber from 75% and red from 90%. A question mark means unknown, for
-example right after compaction. Its tooltip has the token counts. For Pi it
-offers models of the same provider with a different context window; for Codex,
-a larger context budget for the next resume.
+example right after compaction. Its tooltip has the token counts. In Pi, select
+the meter to see other model sizes or, for supported `openai-codex` models,
+[change this session's context budget](harnesses.md#pi) while idle. In native
+Codex, a larger context budget takes effect on the next resume.
 
 **Usage** next to it shows the session's input, output and cache tokens, cost
 estimates, and the provider account's allowance windows and reset times where

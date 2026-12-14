@@ -7,6 +7,7 @@ import { ConversationRecords } from './conversation-records.ts';
 import { HarnessSwitches, modelControl, SwitchError, switchInput } from './harness-switch.ts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, createPublicKey, randomUUID, verify, timingSafeEqual } from 'node:crypto';
+import { voiceRequest, voicePayload, voiceLifetime } from '../../../packages/protocol/src/voice.ts';
 import { ImageQueue } from './image-queue.ts';
 import { localImageDigest } from './thumbnail.ts';
 import { closeSync, createReadStream, readFileSync, existsSync, mkdirSync, realpathSync, rmSync, statSync } from 'node:fs';
@@ -37,7 +38,7 @@ import type { WorkflowResult } from '../../../packages/protocol/src/workflows.ts
 import { Links, linkApi } from './links.ts';
 import { Channels, ChannelError, channelApi } from './channels.ts';
 import { Tags } from './tags.ts';
-import { isDispatcher } from '../../../packages/protocol/src/dispatcher.ts';
+import { dispatcherResultHint, isDispatcher } from '../../../packages/protocol/src/dispatcher.ts';
 import { PinnedModels, PinnedModelError } from './pinned-models.ts';
 import { Projects } from './projects.ts';
 import { Workspaces } from './workspaces.ts';
@@ -94,7 +95,9 @@ import { PushAlerts } from './push.ts';
 import { fileOperation, fileToken, FILE_CHUNK_BYTES, LEGACY_MAX_FILE_BYTES, type FileResult } from '../../../packages/protocol/src/files.ts';
 import { PEER_FILE_CHUNK, SESSION_ARCHIVE_HEADER, SESSION_SWITCH_HEADER, isThreadOperation, peerResult, type PeerOperation, type PeerResult } from '../../../packages/protocol/src/peers.ts';
 import { peerDelivery, type OperatorRelay, type PeerDelivery, type ThreadRelation } from '../../../packages/protocol/src/messages.ts';
-import { OPERATOR_INPUT_KINDS, OperatorTurns } from './operator-turns.ts';
+import { OPEN_REQUEST_MS, OPERATOR_INPUT_KINDS, OperatorTurns } from './operator-turns.ts';
+import { AgentProfiles, profileUpdate } from './agent-profiles.ts';
+import type { WorkerRole } from '../../../packages/protocol/src/agent-profiles.ts';
 import { Threads, ThreadError, resolveStartupModel, threadKey, type Conversation, type ThreadLaunch } from './threads.ts';
 import { threadPeer, type ThreadCaller, type ThreadMember, type ThreadPeerDeps, type ThreadSend } from './thread-peers.ts';
 import { threadCreate, threadMutation, defaultThreadTitle, type ThreadCreate } from '../../../packages/protocol/src/threads.ts';
@@ -105,8 +108,8 @@ interface CommandRow { id: string; session: string; runtime: string; seq: number
 interface CaptureRestore { generation: string; bytes: number; rows: { row: ContentRow; history?: true; at?: number }[]; }
 // Agents that predate repeating wake-ups reject the extra field.
 const agentWakeups = (repeat?: boolean) => (row: Wakeup): Wakeup => { if (repeat) return row; const { repeat: _omitted, ...rest } = row; return rest; };
-interface Live { largeCommands: boolean; threads?: boolean; peerPages?: boolean; wakeupRepeat?: boolean; operatorRelay?: boolean; claudeBusyModes?: boolean; providerLogin?:string; claudeLogin?: string; humanBatch?: boolean; turnRedirect?: boolean; restore?: CaptureRestore; agySkipRunning?: boolean; piSourceFile: boolean; exactSourceArchive: boolean; background?: Summary['background']; localAgy?: NonNullable<ReturnType<typeof localAgyPreview>>; bridgeReload: boolean; sourceArchive: boolean; harnesses: NativeHarness[]; attention: boolean; sessionFile?: boolean; peerApprovals?: boolean; compaction?: { command: string; started: boolean }; ws: WebSocket; machine: string; runtime: string; session: string; seen: number; connectedAt: number; peers: boolean; messageChannels: boolean; advancedControls: boolean; modelWhileBusy: boolean; resumeSessions: boolean; branchSessions: boolean; receiptLookup: boolean; receiptPending?: { id: string; at: number; commands: Map<string, number> }; receiptAttemptAt?: number; launchSessions: boolean; launchDirectories: boolean; linkedSessions: boolean; namedLaunchSessions: boolean; descriptiveTmux: boolean; migration: boolean; cancelTools: boolean; backgroundTools?: boolean; providerUsage: boolean; usageProvenance?: boolean; toolDetails: boolean; thinkingControls: boolean; thinkingWhileBusy: boolean; modelCatalog: boolean; modelRequestedAt: number; modelRequestedRevision?: string; files: boolean; largeFileReads: boolean; largeFiles: boolean; localFileImport: boolean; localFileState?: string; wakeups: boolean; localSocket: boolean; localVerified?: boolean; localProbe?: { id: string; path: string; expected: string; timer: ReturnType<typeof setTimeout> }; uploadResume: boolean; folderApproval: boolean; folderBrowsing: boolean; imageThumbnails:boolean; fileVersions:boolean; tree: boolean; history: boolean; subagents: boolean; slashCommands?: import('zod').infer<typeof import('../../../packages/protocol/src/index.ts').slashDescriptor>[]; lifecycle?: { detach: boolean; end: boolean; newSession?: boolean; restart?: boolean; compact?: boolean }; navigation?: { command: string; source: string }; }
-interface Options { dir: string; origin: string; localAgentOrigin?: string; port?: number; /** Listen address; 127.0.0.1 unless the operator opts in to network exposure. */ host?: string; heartbeatMs?: number; webDir?: string; launchSessions?: boolean; localLaunchSessions?: boolean; localAgentDir?: string; piExecutable?: string; tmuxExecutable?: string; pushSender?: ConstructorParameters<typeof PushAlerts>[2]; /** ccrider's session index on this host, searched as full harness history. */ ccrider?: CcriderOptions; }
+interface Live { profiles?: boolean; largeCommands: boolean; threads?: boolean; peerPages?: boolean; wakeupRepeat?: boolean; operatorRelay?: boolean; claudeBusyModes?: boolean; providerLogin?:string; claudeLogin?: string; humanBatch?: boolean; turnRedirect?: boolean; restore?: CaptureRestore; agySkipRunning?: boolean; piSourceFile: boolean; exactSourceArchive: boolean; background?: Summary['background']; localAgy?: NonNullable<ReturnType<typeof localAgyPreview>>; bridgeReload: boolean; sourceArchive: boolean; harnesses: NativeHarness[]; attention: boolean; sessionFile?: boolean; peerApprovals?: boolean; compaction?: { command: string; started: boolean }; ws: WebSocket; machine: string; runtime: string; session: string; seen: number; connectedAt: number; peers: boolean; messageChannels: boolean; advancedControls: boolean; modelWhileBusy: boolean; resumeSessions: boolean; branchSessions: boolean; receiptLookup: boolean; receiptPending?: { id: string; at: number; commands: Map<string, number> }; receiptAttemptAt?: number; launchSessions: boolean; launchDirectories: boolean; linkedSessions: boolean; namedLaunchSessions: boolean; descriptiveTmux: boolean; migration: boolean; cancelTools: boolean; backgroundTools?: boolean; providerUsage: boolean; usageProvenance?: boolean; toolDetails: boolean; thinkingControls: boolean; thinkingWhileBusy: boolean; modelCatalog: boolean; modelRequestedAt: number; modelRequestedRevision?: string; files: boolean; largeFileReads: boolean; largeFiles: boolean; localFileImport: boolean; localFileState?: string; wakeups: boolean; localSocket: boolean; localVerified?: boolean; localProbe?: { id: string; path: string; expected: string; timer: ReturnType<typeof setTimeout> }; uploadResume: boolean; folderApproval: boolean; folderBrowsing: boolean; imageThumbnails:boolean; fileVersions:boolean; tree: boolean; history: boolean; subagents: boolean; slashCommands?: import('zod').infer<typeof import('../../../packages/protocol/src/index.ts').slashDescriptor>[]; lifecycle?: { detach: boolean; end: boolean; newSession?: boolean; restart?: boolean; compact?: boolean }; navigation?: { command: string; source: string }; }
+interface Options { dir: string; origin: string; localAgentOrigin?: string; voiceOrigin?: string; port?: number; /** Listen address; 127.0.0.1 unless the operator opts in to network exposure. */ host?: string; heartbeatMs?: number; webDir?: string; launchSessions?: boolean; localLaunchSessions?: boolean; localAgentDir?: string; piExecutable?: string; tmuxExecutable?: string; pushSender?: ConstructorParameters<typeof PushAlerts>[2]; /** ccrider's session index on this host, searched as full harness history. */ ccrider?: CcriderOptions; }
 // Every rejection carries a fixed, human-readable reason; never echo request or agent data.
 const HTTP_REASONS: Record<number, string> = { 400: 'The request was not valid.', 401: 'Sign in again to continue.', 403: 'This action is not allowed for this session.', 404: 'That item no longer exists.', 409: 'The session changed. Refresh and try again.', 413: 'The request is too large.', 415: 'Unsupported request format.', 429: 'Too many requests. Wait a moment and try again.', 503: 'The session is not ready yet. It will retry when the session is live.' };
 const NOT_READY = 'The session is reconnecting. Try again when it is live.';
@@ -124,6 +127,9 @@ const CHANNEL_INGEST = /^\/api\/channels\/([a-z0-9][a-z0-9-]{0,63})\/events$/;
 export function createCoordinator(options: Options) {
   const origin = secureUrl(options.origin).origin;
   const expectedHost = new URL(origin).host;
+  const voice = secureUrl(options.voiceOrigin ?? origin);
+  if (voice.origin !== origin && (voice.protocol !== 'https:' || voice.host === expectedHost)) throw Error('Voice requires a distinct HTTPS machine origin');
+  const voiceApprovals = new Map<string, number>();
   let localAgentHost: string | undefined;
   if (options.localAgentOrigin !== undefined) {
     // Match the literal IPv4 listener only; never accept DNS aliases or URL-normalized IP spellings.
@@ -452,6 +458,19 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
   }
   const operatorTurns = new OperatorTurns(store);
   const threads = new Threads(store);
+  const profiles = new AgentProfiles(store, threads, workspaces);
+  function refreshProfiles() {
+    if (!profiles.revision) return;
+    for (const agent of live.values()) {
+      if (!agent.profiles) continue;
+      const target = store.db.prepare('SELECT machine,localId FROM sessions WHERE id=?').get(agent.session) as unknown as Conversation | undefined;
+      if (target) sendProfile(agent, target);
+    }
+  }
+  function sendProfile(entry: Live, row: Conversation) {
+    if (!entry.profiles || entry.ws.readyState !== WebSocket.OPEN) return;
+    entry.ws.send(JSON.stringify({ v: 1, type: 'agent_profile', context: profiles.resolve(row)?.context ?? null }));
+  }
   /**
    * The Dispatcher is the conversation tagged role=dispatcher. The first Claude conversation named Dispatcher on the local machine
    * gets the tag when none exists yet; after that a name alone confers nothing.
@@ -468,9 +487,25 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
   /** Dashboard input to a session: the turn it starts carries the operator's authority for tools that ask for it. */
   function operatorInput(id: string, session: string, user: string, control: z.infer<typeof browserControl>['control']) {
     if (!OPERATOR_INPUT_KINDS.has(control.kind) || !('text' in control)) return;
-    operatorTurns.accepted(id, session, user, Date.now(), control.text);
+    const hint = dispatcherResultHint(id);
+    const marked = control.text.endsWith(hint);
+    operatorTurns.accepted(id, session, user, Date.now(), marked ? control.text.slice(0, -hint.length) : control.text);
     const row = store.db.prepare('SELECT machine,localId FROM sessions WHERE id=?').get(session) as { machine: string; localId: string } | undefined;
     if (row) workPulse.markReviewed(row.machine, row.localId);
+    if (marked && row && isDispatcherSession(row)) store.db.prepare('INSERT OR IGNORE INTO dispatcher_requests(command,session,at) VALUES (?,?,?)').run(id, session, Date.now());
+  }
+  // A queued follow-up can be accepted while a different request is still running.
+  // Bind the result to the original command, and release it only after the reporting turn.
+  const readyResults = store.db.prepare('SELECT command,turn FROM dispatcher_requests WHERE session=? AND outcome IS NOT NULL');
+  function deliverDispatcherResults(entry: Live, summary: Summary) {
+    for (const { command, turn } of readyResults.all(entry.session) as unknown as { command: string; turn: string | null }[]) {
+      if (summary.state !== 'idle' && !(turn && summary.activeTurnId && turn !== summary.activeTurnId)) continue;
+      const result = store.db.prepare('DELETE FROM dispatcher_requests WHERE command=? RETURNING outcome,text,at').get(command) as { outcome: string; text: string | null; at: number };
+      if (result.outcome === 'done' || Date.now() - result.at > OPEN_REQUEST_MS || !isDispatcherSession({ machine: entry.machine, localId: summary.localId })) continue;
+      const text = result.outcome === 'visit' ? result.text ?? 'Open the Dispatcher for the full response.' : result.text!;
+      holdNotification({ id: command, action: 'notify', session: entry.session, at: Date.now(), text });
+      push.message({ key: `dispatcher/${command}`, session: entry.session, name: 'Dispatcher', message: text, current: () => dashboardRequests.some(item => item.id === command) });
+    }
   }
   function submitControl(data: z.infer<typeof browserControl>, owner: string, fingerprint = hash(JSON.stringify(data)), peer?: PeerDelivery, offlinePeerTarget?: Session, switchDispatch = false, batch?: Command[]) {
     const previous = store.db.prepare('SELECT * FROM commands WHERE id=?').get(data.id) as unknown as CommandRow | undefined;
@@ -530,7 +565,9 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
       || (data.control.kind === 'cancel_tools' && !entry?.cancelTools)
       || (data.control.kind === 'background_tool' && !entry?.backgroundTools)
       || (data.control.kind === 'approval_mode' && (!!peer || !native || !summary.approvalModes?.choices.includes(data.control.mode)))
-      || (data.control.kind === 'context_budget' && (native?.harness !== 'codex' || summary.contextSettings?.kind !== 'resume' || data.control.model !== summary.model || data.control.tokens !== null && ![summary.contextSettings.standard, summary.contextSettings.maximum].includes(data.control.tokens)))
+      || (data.control.kind === 'context_budget' && (summary.contextSettings?.kind !== 'resume' && summary.contextSettings?.kind !== 'pi' ||
+        (summary.contextSettings.kind === 'resume' ? native?.harness !== 'codex' || !data.control.model.startsWith('codex/') : !!native || !data.control.model.startsWith('openai-codex/')) ||
+        data.control.model !== summary.model || data.control.tokens !== null && ![summary.contextSettings.standard, summary.contextSettings.maximum].includes(data.control.tokens)))
       || (data.control.kind === 'model' && native?.harness === 'claude' && (!entry?.modelCatalog || data.control.provider !== 'claude' || !(summary.models?.includes(`claude/${data.control.modelId}`) || models.get(row.id)?.models.includes(`claude/${data.control.modelId}`))))
       || (data.control.kind === 'thinking' && !entry?.thinkingControls)
       || (['navigate', 'fork'].includes(data.control.kind) && !entry?.tree);
@@ -644,7 +681,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
     if (saved?.name === legacy && descriptive && store.db.prepare("SELECT 1 FROM launches WHERE tmuxSession=? AND status IN ('accepted','launching','uncertain') LIMIT 1").get(legacy)) return { status: 'rejected_existing', reason: 'A launch for this conversation is already in flight.' };
     const now = Date.now();
     const counts = launchCounts(now);
-    if (counts.total >= 10_000 || counts.recent >= 5) return { status: 'rejected_limited', reason: 'Too many launches were requested in the last minute.' };
+    if (counts.total >= 10_000 || counts.limited) return { status: 'rejected_limited', reason: 'Launch limit reached. Allow five seconds between launches and at most 25 in three minutes.' };
     const tmuxSession = saved && (saved.name !== legacy || !descriptive) ? saved.name : descriptive ? namedResumeTmuxSession(machineId, localId, summary.cwd, summary.name) : legacy;
     const id = randomUUID();
     store.db.prepare('INSERT INTO resume_tmux_names VALUES (?,?,?) ON CONFLICT(machine,localId) DO UPDATE SET name=excluded.name').run(machineId, localId, tmuxSession);
@@ -916,6 +953,18 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
     const budget = peerRates.get(entry.machine);
     if (!budget || Date.now() - budget.since >= 60_000) peerRates.set(entry.machine, { since: Date.now(), count: 1 });
     else if (++budget.count > 60) return { kind: 'error', error: 'limited' };
+    if (operation.method === 'dispatcher_result') {
+      if (!isDispatcherSession(source)) return { kind: 'error', error: 'denied' };
+      const { request, outcome, text } = operation;
+      if ((outcome === 'answer' && !text) || (outcome === 'done' && text)) return { kind: 'error', error: 'invalid' };
+      const summary = JSON.parse(source.summary) as Summary;
+      if (summary.state !== 'working') return { kind: 'error', error: 'unavailable' };
+      const recorded = store.db.prepare(`UPDATE dispatcher_requests SET outcome=?,text=?,turn=?
+        WHERE command=? AND session=? AND at>=? AND outcome IS NULL
+        AND EXISTS (SELECT 1 FROM commands WHERE id=dispatcher_requests.command AND status='invoked')`)
+        .run(outcome, text ?? null, summary.activeTurnId ?? null, request, entry.session, Date.now() - OPEN_REQUEST_MS);
+      return recorded.changes ? { kind: 'dispatcher_result', request } : { kind: 'error', error: 'not_found' };
+    }
     if (operation.method === 'archive_session') return archivePeerSession(source, operation);
     if (operation.method === 'session_switch') return switchPeerSession(source, operation);
     const owner = `peer/${entry.machine}/${source.localId}`;
@@ -1147,9 +1196,12 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
   // Thread starts, resume_session and automatic thread resumes skip the launch rate and are left out of the count other launches see.
   const exemptLaunches = new Map<string, number>();
   function launchCounts(now: number) {
-    for (const [id, at] of exemptLaunches) if (at <= now - 60_000) exemptLaunches.delete(id);
-    const counts = store.db.prepare('SELECT count(*) AS total, count(CASE WHEN created>? THEN 1 END) AS recent FROM launches').get(now - 60_000) as { total: number; recent: number };
-    return { total: counts.total, recent: Math.max(0, counts.recent - exemptLaunches.size) };
+    const start = now - 180_000;
+    for (const [id, at] of exemptLaunches) if (at <= start) exemptLaunches.delete(id);
+    const { total } = store.db.prepare('SELECT count(*) AS total FROM launches').get() as { total: number };
+    const recent = store.db.prepare('SELECT id, created FROM launches WHERE created > ?').all(start) as { id: string; created: number }[];
+    const counted = recent.filter(row => !exemptLaunches.has(row.id));
+    return { total, limited: counted.length >= 25 || counted.some(row => row.created > now - 5_000) };
   }
   /** Start or resume a session. The dashboard endpoints, thread starts and agent resumes come through here; exempt ones skip the launch rate. */
   async function launchSession(data: z.infer<typeof launchRequest> | z.infer<typeof resumeRequest>, fingerprint = hash(JSON.stringify(data)), exempt = false): Promise<{ code: number; body: { id: string; tmuxSession: string; status: string } }> {
@@ -1204,7 +1256,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
     const cwd = resumeSummary ? resumeSummary.cwd : (data as z.infer<typeof launchRequest>).cwd;
     const now = Date.now();
     const counts = launchCounts(now);
-    if (counts.total >= 10_000 || !exempt && counts.recent >= 5) throw new HttpError(429);
+    if (counts.total >= 10_000 || !exempt && counts.limited) throw new HttpError(429);
     const descriptive = !broker || broker.descriptiveTmux;
     let tmuxSession: string;
     if (resume) {
@@ -1256,7 +1308,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
   const representative = (row: { machine: string; localId: string }) => store.db.prepare("SELECT * FROM sessions WHERE machine=? AND localId=? ORDER BY status='online' DESC,lastSeen DESC LIMIT 1").get(row.machine, row.localId) as unknown as Session | undefined;
   const peerAddressOf = (row: Session) => ({ session: row.id, machine: row.machine, runtime: row.runtime, localId: row.localId, name: ((JSON.parse(row.summary) as Summary).name ?? 'Unnamed session').slice(0, 120) });
   /** Start a thread under a parent: a fork through branch_session, or a new session in the parent's directory that gets the brief. */
-  async function startThread(parent: Session, data: Omit<ThreadCreate, 'session'>, creator: { by?: Session; user?: string }) {
+  async function startThread(parent: Session, data: Omit<ThreadCreate, 'session'> & { role?: WorkerRole }, creator: { by?: Session; user?: string }) {
     if (!options.launchSessions) throw new HttpError(403);
     const fingerprint = hash(JSON.stringify({ thread: data, parent: parent.id }));
     const previous = store.db.prepare('SELECT requestHash,tmuxSession,status FROM launches WHERE id=?').get(data.id) as { requestHash: string; tmuxSession: string; status: string } | undefined;
@@ -1266,13 +1318,18 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
       return { code: 200, body: { id: data.id, tmuxSession: previous.tmuxSession, status: previous.status } };
     }
     const summary = JSON.parse(parent.summary) as Summary;
+    if (creator.by) {
+      const profile = profiles.resolve(parent, summary.model);
+      if (profile?.limit === 0 || data.role && !profile) throw new HttpError(403);
+      if (data.role && profile && profiles.occupied(parent) >= profile.limit) throw new HttpError(429);
+    }
     const parentHarness = nativeIdentity(parent.localId)?.harness ?? 'pi'; const harness = data.harness ?? parentHarness;
     const title = data.title ?? (defaultThreadTitle(data.brief ?? '') || undefined);
     // A fork to another harness goes through the harness handoff: the new session reads the parent's history.
     const handoff = data.mode === 'fork' && harness !== parentHarness;
     if (data.mode === 'fork' && !handoff && (!canControl(parent, Date.now()) || !live.get(parent.id)?.branchSessions)) throw new HttpError(409);
     const label = store.db.prepare('SELECT label FROM conversation_labels WHERE machine=? AND localId=?').get(parent.machine, parent.localId) as { label: string } | undefined;
-    threads.plan({ id: data.id, machine: parent.machine, parentMachine: parent.machine, parentLocalId: parent.localId, title: title ?? null, forkPoint: data.marker ?? data.at ?? null,
+    threads.plan({ id: data.id, workerRole: data.role, machine: parent.machine, parentMachine: parent.machine, parentLocalId: parent.localId, title: title ?? null, forkPoint: data.marker ?? data.at ?? null,
       creator: creator.by ? 'agent' : 'operator', creatorMachine: creator.by?.machine ?? null, creatorLocalId: creator.by?.localId ?? null, brief: data.brief ?? null, model: data.model ?? null, thinking: data.thinking, ephemeral: data.ephemeral, user: creator.user ?? null });
     try {
       if (data.mode === 'brief' || handoff) {
@@ -1429,6 +1486,11 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
     },
     async create(source, request, relay) {
       const parent = store.db.prepare('SELECT * FROM sessions WHERE id=?').get(source.id) as unknown as Session | undefined; if (!parent) return { kind: 'error', error: 'unavailable' };
+      if (request.role) {
+        if (request.mode !== 'brief' || request.harness || request.model || request.thinking) return { kind: 'error', error: 'invalid' };
+        const { harness, model, thinking } = profiles.library.routes[request.role];
+        request = { ...request, harness, model, thinking, ephemeral: request.ephemeral ?? true };
+      }
       if (request.model) {
         // The same resolution the thread start applies later: an unknown name would only fail after launch, with the brief held back.
         const models = liveModelList(parent.machine, request.harness ?? nativeIdentity(parent.localId)?.harness ?? 'pi');
@@ -1716,7 +1778,25 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
       rate(req);
       const path = req.url;
       const agentRequest = (path === '/api/enroll' || path === '/api/agent/agy-launch-policy') && req.method === 'POST' && req.headers.origin === undefined;
-      if (req.headers.host !== expectedHost && !(agentRequest && localAgentHost !== undefined && req.headers.host === localAgentHost)) throw new HttpError(403);
+      const voiceHost = req.headers.host === voice.host;
+      if (voiceHost && path === '/api/voice/claim' && req.method === 'POST' && req.headers.origin === undefined) {
+        const { request, signature } = z.object({ request: voiceRequest, signature: z.string().regex(/^[A-Za-z0-9_-]{86}$/) }).strict().parse(await body(req, 4096));
+        const payload = voicePayload(request);
+        const expiry = voiceApprovals.get(payload);
+        if (!expiry || expiry <= Date.now()) return json(res, 202, { state: 'waiting' });
+        const key = createPublicKey({ format: 'jwk', key: { kty: 'OKP', crv: 'Ed25519', x: request.key } });
+        if (!verify(null, Buffer.from(payload), key, Buffer.from(signature, 'base64url'))) throw new HttpError(403);
+        const publicKey = key.export({ type: 'spki', format: 'pem' }).toString();
+        if (store.count('machines') >= 100 || store.db.prepare('SELECT 1 FROM machines WHERE publicKey=?').get(publicKey)) throw new HttpError(409);
+        const id = randomUUID();
+        store.transaction(() => {
+          store.db.prepare('INSERT INTO machines(id,label,publicKey,created) VALUES (?,?,?,?)').run(id, request.label, publicKey, Date.now());
+          store.db.prepare('INSERT INTO voice_machines(machine) VALUES (?)').run(id);
+        });
+        voiceApprovals.delete(payload);
+        return json(res, 201, { machine: id });
+      }
+      if (req.headers.host !== expectedHost && !(agentRequest && (req.headers.host === localAgentHost && localAgentHost !== undefined || voiceHost && path === '/api/agent/agy-launch-policy'))) throw new HttpError(403);
       if (path === '/api/agent/agy-launch-policy' && req.method === 'POST') {
         if (req.headers.origin !== undefined) throw new HttpError(403);
         const { signature, ...lookup } = agyPolicyRequest.parse(await body(req));
@@ -2014,6 +2094,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
             if (workspaces.get(row) !== data.previous) throw new HttpError(409);
             if (data.previous !== data.workspaceId) {
               workspaces.assign(row, data.workspaceId);
+              refreshProfiles();
               const ids = new Set(store.db.prepare('SELECT id FROM sessions WHERE machine=? AND localId=?').all(row.machine, row.localId).map(value => value.id));
               workspaceApprovals.invalidate(pending => ids.has(pending.from.session) || ids.has(pending.to.session));
             }
@@ -2059,6 +2140,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
           const data = projectMutation.parse(await body(req));
           if (data.action === 'sync') throw new HttpError(409);
           const result = projects.mutate(data);
+          refreshProfiles();
           return json(res, 200, { ...result, ...projects.state() });
         }
         if (path?.startsWith('/api/channels') && await channelApi(channels, req, res, { permit: permission => requirePermission(req, permission), read: limit => body(req, limit), json })) return;
@@ -2300,12 +2382,20 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
           if (data.operation.kind === 'secret' && (!questions.get(row.id)?.secret || questions.get(row.id)?.id !== data.operation.requestId)) throw new HttpError(409);
           if (data.operation.kind === 'secrets') { const pending = questions.get(row.id); if (pending?.id !== data.operation.requestId || typeof pending.secret !== 'object' || !pending.secret.fields) throw new HttpError(409); }
           const operation = data.operation;
-          const localDir = operation.kind === 'list_folder' || operation.kind === 'versions' ? localFileState(row, entry) : undefined;
+          const localDir = operation.kind === 'read' || operation.kind === 'list_folder' || operation.kind === 'versions' ? localFileState(row, entry) : undefined;
           if (operation.kind === 'list_folder' && !localDir && !entry.folderBrowsing) throw new HttpError(409);
           if (operation.kind === 'versions' && !localDir && !entry.fileVersions) throw new HttpError(409, 'This session does not report file versions.');
           // Version tokens are requested only from hosts that advertise them.
           const relayed = operation.kind === 'list_folder' ? { kind: operation.kind, path: operation.path, offset: operation.offset, ...(entry.fileVersions ? { versions: true as const } : {}) } : operation;
           const reader = () => new SessionFiles(localDir!, (JSON.parse(row.summary) as Summary).cwd, row.localId, () => [], true);
+          if (localDir && operation.kind === 'read') {
+            let local: SessionFiles;
+            try { local = reader(); } catch { return json(res, 403, { error: 'denied' }); }
+            const { bytes, ...info } = await local.readLocal(operation, operation.length ?? FILE_CHUNK_BYTES);
+            if (live.get(row.id) !== entry || content.meta(row.id)?.mode !== 'live' || !canControl(row, Date.now())) throw new HttpError(409);
+            if (!bytes) return json(res, 403, info);
+            return json(res, 200, { ...info, data: bytes.toString('base64') });
+          }
           const result = localDir && operation.kind === 'list_folder' ? reader().listFolder(operation.path, operation.offset, true)
             : localDir && operation.kind === 'versions' ? reader().fileVersions(operation.paths)
             : await files.request(row.id, row.runtime, row.localId, entry.ws, relayed);
@@ -2401,7 +2491,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
           if (!row) throw new HttpError(404);
           const entry = live.get(row.id); if (!canControl(row, Date.now()) || !entry?.branchSessions) throw new HttpError(409);
           const now = Date.now(); const counts = launchCounts(now);
-          if (counts.total >= 10_000 || counts.recent >= 5) throw new HttpError(429);
+          if (counts.total >= 10_000 || counts.limited) throw new HttpError(429);
           const summary = JSON.parse(row.summary) as Summary; const tmuxSession = namedTmuxSession(summary.cwd, data.id, summary.name ? `${summary.name} branch` : 'branch');
           store.db.prepare('INSERT INTO launches VALUES (?,?,?,?,?)').run(data.id, fingerprint, tmuxSession, now, 'launching');
           const label = store.db.prepare('SELECT label FROM conversation_labels WHERE machine=? AND localId=?').get(row.machine, row.localId) as { label: string } | undefined;
@@ -2430,7 +2520,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
             if (row.owner !== administrator.id || row.session !== item.session || !['prompt', 'steer', 'follow_up', 'redirect', 'source_archive'].includes(row.kind)) return { id: item.id, session: item.session, status: 'unknown' };
             const source = live.get(row.session);
             if (row.status === 'uncertain' && source?.receiptLookup && source.runtime === row.runtime && !machine(source.machine)?.revoked && Date.now() - source.seen < liveWindow && source.ws.readyState === WebSocket.OPEN) { const batch = grouped.get(source) ?? []; batch.push({ id: row.id, seq: row.seq }); grouped.set(source, batch); }
-            return { id: row.id, session: row.session, status: row.status };
+            return { id: row.id, session: row.session, status: row.status, created: row.created };
           });
           for (const [source, batch] of grouped) sendReceiptRequest(source, batch);
           return json(res, 200, { commands });
@@ -2560,6 +2650,40 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
           entry.ws.send(answer, error => { if (error) { entry.ws.terminate(); disconnect(entry, 'question answer send failed'); } });
           workPulse.markReviewed(row.machine, row.localId);
           return json(res, 202, { status: 'sent' });
+        }
+        if ((path === '/api/agent-profiles' || path?.startsWith('/api/agent-profiles?')) && (req.method === 'GET' || req.method === 'POST')) {
+          requirePermission(req, 'admin');
+          const update = req.method === 'POST' ? profileUpdate.parse(await body(req, MAX_COMMAND_FRAME)) : undefined;
+          const id = update ? update.session : new URL(req.url!, 'http://localhost').searchParams.get('session');
+          const row = id ? store.db.prepare('SELECT * FROM sessions WHERE id=?').get(id) as unknown as Session | undefined : undefined;
+          if (id && !row) throw new HttpError(404);
+          if (update) {
+            if (!profiles.save(update, row)) throw new HttpError(409);
+            refreshProfiles();
+          }
+          return json(res, 200, { ...profiles.read(row), connected: !!row && !!live.get(row.id)?.profiles, model: row && (JSON.parse(row.summary) as Summary).model });
+        }
+        if (path === '/api/voice' && req.method === 'GET') {
+          requirePermission(req, 'admin');
+          const machines = store.db.prepare('SELECT id,label FROM machines JOIN voice_machines ON machine=id WHERE revoked=0').all();
+          return json(res, 200, { agent: voice.origin, machines });
+        }
+        if (path === '/api/voice/approve' && req.method === 'POST') {
+          requirePermission(req, 'admin');
+          const request = voiceRequest.parse(await body(req, 4096));
+          const now = Date.now();
+          if (request.dashboard !== origin || request.agent !== voice.origin) throw new HttpError(403);
+          if (request.expires <= now || request.expires > now + voiceLifetime) throw new HttpError(410);
+          for (const [payload, expiry] of voiceApprovals) if (expiry <= now) voiceApprovals.delete(payload);
+          if (voiceApprovals.size >= 100) throw new HttpError(429);
+          voiceApprovals.set(voicePayload(request), request.expires);
+          return json(res, 200, { approved: true });
+        }
+        if (path === '/api/voice/revoke' && req.method === 'POST') {
+          requirePermission(req, 'admin');
+          const { id } = z.object({ id: z.string().uuid() }).strict().parse(await body(req));
+          if (!store.db.prepare('UPDATE machines SET revoked=1 WHERE id=? AND revoked=0 AND id IN (SELECT machine FROM voice_machines)').run(id).changes) throw new HttpError(404);
+          return json(res, 200, { revoked: true });
         }
         if (path === '/api/peer-machines' && req.method === 'POST') {
           requirePermission(req, 'admin');
@@ -2691,7 +2815,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
     if (closing) { socket.destroy(); return; }
     try {
       rate(req);
-      if (req.url !== '/agent' || req.headers.origin !== undefined || (req.headers.host !== expectedHost && !(localAgentHost !== undefined && req.headers.host === localAgentHost)) || wss.clients.size >= 200) throw new Error('Denied');
+      if (req.url !== '/agent' || req.headers.origin !== undefined || (req.headers.host !== expectedHost && req.headers.host !== voice.host && !(localAgentHost !== undefined && req.headers.host === localAgentHost)) || wss.clients.size >= 200) throw new Error('Denied');
       // Agents from before the renames announce their capabilities as x-conning-* or x-pirc-* headers.
       for (const [key, value] of Object.entries(req.headers)) { const legacy = /^x-(?:conning|pirc)-(.+)$/.exec(key)?.[1]; if (legacy) req.headers[`x-starchoir-${legacy}`] ??= value; }
       wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
@@ -2741,7 +2865,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
           if (live.has(id) || store.db.prepare('SELECT id FROM sessions WHERE runtime=? AND id<>?').get(frame.runtime, id)) throw new Error('Runtime conflict');
           const skip = req.headers[AGY_SKIP_HEADER];
           const loginLauncher = randomUUID();
-          entry = { largeCommands: req.headers['x-starchoir-large-commands'] === '1', threads: req.headers['x-starchoir-threads'] === '1' && frame.peers === true, peerPages: req.headers['x-starchoir-peer-pages'] === '1', operatorRelay: req.headers['x-starchoir-operator-relay'] === '1', claudeBusyModes: nativeIdentity(frame.summary.localId)?.harness === 'claude' && req.headers['x-starchoir-claude-busy-modes'] === '1', providerLogin:req.headers['x-starchoir-provider-login'] === '1' ? loginLauncher : undefined, claudeLogin:req.headers['x-starchoir-claude-login'] === '1' ? loginLauncher : undefined, humanBatch: frame.receiptLookup === true && req.headers['x-starchoir-human-batch'] === '1', turnRedirect: req.headers['x-starchoir-turn-redirect'] === '1', agySkipRunning: nativeIdentity(frame.summary.localId)?.harness === 'agy' && (skip === '1' || skip === '0') ? skip === '1' : undefined, piSourceFile: req.headers['x-starchoir-pi-source-file'] === '1', exactSourceArchive: req.headers['x-starchoir-exact-source-archive'] === '1', bridgeReload: !!nativeIdentity(frame.summary.localId) && req.headers['x-starchoir-bridge-reload'] === '1', sourceArchive: req.headers['x-starchoir-source-archive'] === '1', harnesses: nativeHarness.options.filter(kind => String(req.headers['x-starchoir-harnesses'] ?? '').split(',').includes(kind)), attention: frame.attention === true, sessionFile: req.headers['x-starchoir-session-file'] === '1', ws, machine: frame.machine, runtime: frame.runtime, session: id, seen: Date.now(), connectedAt: Date.now(), peerApprovals: req.headers[PEER_APPROVAL_HEADER] === '1', peers: frame.peers === true, messageChannels: frame.messageChannels === true, advancedControls: frame.advancedControls === true, modelWhileBusy: frame.advancedControls === true && frame.modelWhileBusy === true, resumeSessions: frame.resumeSessions === true, branchSessions: frame.branchSessions === true && frame.content === true && (frame.resumeSessions === true || !!nativeIdentity(frame.summary.localId)), receiptLookup: frame.receiptLookup === true, launchSessions: frame.launchSessions === true && frame.advancedControls === true, launchDirectories: frame.launchSessions === true && frame.launchDirectories === true, linkedSessions: frame.linkedSessions === true, namedLaunchSessions: frame.launchSessions === true && frame.namedLaunchSessions === true, descriptiveTmux: frame.descriptiveTmux === true, migration: frame.migration === true && frame.content === true, cancelTools: frame.cancelTools === true && frame.advancedControls === true, backgroundTools: frame.backgroundTools === true, providerUsage: frame.providerUsage === true, usageProvenance: req.headers[USAGE_PROVENANCE_HEADER] === '1', toolDetails: frame.toolDetails === true && frame.content === true, thinkingControls: frame.thinkingControls === true, thinkingWhileBusy: frame.thinkingControls === true && frame.thinkingWhileBusy === true, modelCatalog: frame.modelCatalog === true, wakeups: frame.wakeups === true, wakeupRepeat: frame.wakeups === true && req.headers['x-starchoir-wakeup-repeat'] === '1', modelRequestedAt: 0, files: frame.files === true && frame.content === true, largeFileReads: frame.files === true && frame.content === true && frame.largeFileReads === true, largeFiles: frame.files === true && frame.content === true && frame.largeFiles === true, localFileImport: frame.files === true && frame.content === true && frame.localFileImport === true, localFileState: frame.localFileState, localSocket: !!localAgentHost && req.headers.host === localAgentHost && (req.socket.remoteAddress === '127.0.0.1' || req.socket.remoteAddress === '::ffff:127.0.0.1'), uploadResume: frame.uploadResume === true && frame.files === true && frame.content === true, folderApproval: frame.folderApproval === true && frame.files === true && frame.content === true, imageThumbnails:req.headers['x-starchoir-image-thumbnails'] === '1' && frame.files === true && frame.content === true, fileVersions:req.headers['x-starchoir-file-versions'] === '1' && frame.files === true && frame.content === true, folderBrowsing: frame.folderBrowsing === true && frame.files === true && frame.content === true, tree: frame.tree === true && frame.content === true, history: frame.history === true && frame.content === true, subagents: frame.subagents === true && frame.content === true, ...(frame.lifecycle ? { lifecycle: frame.lifecycle } : {}), ...(frame.slashCommands ? { slashCommands: frame.slashCommands } : {}), ...(frame.navigation ? { navigation: frame.navigation } : {}) };
+          entry = { profiles: req.headers['x-starchoir-profiles'] === '1', largeCommands: req.headers['x-starchoir-large-commands'] === '1', threads: req.headers['x-starchoir-threads'] === '1' && frame.peers === true, peerPages: req.headers['x-starchoir-peer-pages'] === '1', operatorRelay: req.headers['x-starchoir-operator-relay'] === '1', claudeBusyModes: nativeIdentity(frame.summary.localId)?.harness === 'claude' && req.headers['x-starchoir-claude-busy-modes'] === '1', providerLogin:req.headers['x-starchoir-provider-login'] === '1' ? loginLauncher : undefined, claudeLogin:req.headers['x-starchoir-claude-login'] === '1' ? loginLauncher : undefined, humanBatch: frame.receiptLookup === true && req.headers['x-starchoir-human-batch'] === '1', turnRedirect: req.headers['x-starchoir-turn-redirect'] === '1', agySkipRunning: nativeIdentity(frame.summary.localId)?.harness === 'agy' && (skip === '1' || skip === '0') ? skip === '1' : undefined, piSourceFile: req.headers['x-starchoir-pi-source-file'] === '1', exactSourceArchive: req.headers['x-starchoir-exact-source-archive'] === '1', bridgeReload: !!nativeIdentity(frame.summary.localId) && req.headers['x-starchoir-bridge-reload'] === '1', sourceArchive: req.headers['x-starchoir-source-archive'] === '1', harnesses: nativeHarness.options.filter(kind => String(req.headers['x-starchoir-harnesses'] ?? '').split(',').includes(kind)), attention: frame.attention === true, sessionFile: req.headers['x-starchoir-session-file'] === '1', ws, machine: frame.machine, runtime: frame.runtime, session: id, seen: Date.now(), connectedAt: Date.now(), peerApprovals: req.headers[PEER_APPROVAL_HEADER] === '1', peers: frame.peers === true, messageChannels: frame.messageChannels === true, advancedControls: frame.advancedControls === true, modelWhileBusy: frame.advancedControls === true && frame.modelWhileBusy === true, resumeSessions: frame.resumeSessions === true, branchSessions: frame.branchSessions === true && frame.content === true && (frame.resumeSessions === true || !!nativeIdentity(frame.summary.localId)), receiptLookup: frame.receiptLookup === true, launchSessions: frame.launchSessions === true && frame.advancedControls === true, launchDirectories: frame.launchSessions === true && frame.launchDirectories === true, linkedSessions: frame.linkedSessions === true, namedLaunchSessions: frame.launchSessions === true && frame.namedLaunchSessions === true, descriptiveTmux: frame.descriptiveTmux === true, migration: frame.migration === true && frame.content === true, cancelTools: frame.cancelTools === true && frame.advancedControls === true, backgroundTools: frame.backgroundTools === true, providerUsage: frame.providerUsage === true, usageProvenance: req.headers[USAGE_PROVENANCE_HEADER] === '1', toolDetails: frame.toolDetails === true && frame.content === true, thinkingControls: frame.thinkingControls === true, thinkingWhileBusy: frame.thinkingControls === true && frame.thinkingWhileBusy === true, modelCatalog: frame.modelCatalog === true, wakeups: frame.wakeups === true, wakeupRepeat: frame.wakeups === true && req.headers['x-starchoir-wakeup-repeat'] === '1', modelRequestedAt: 0, files: frame.files === true && frame.content === true, largeFileReads: frame.files === true && frame.content === true && frame.largeFileReads === true, largeFiles: frame.files === true && frame.content === true && frame.largeFiles === true, localFileImport: frame.files === true && frame.content === true && frame.localFileImport === true, localFileState: frame.localFileState, localSocket: !!localAgentHost && req.headers.host === localAgentHost && (req.socket.remoteAddress === '127.0.0.1' || req.socket.remoteAddress === '::ffff:127.0.0.1'), uploadResume: frame.uploadResume === true && frame.files === true && frame.content === true, folderApproval: frame.folderApproval === true && frame.files === true && frame.content === true, imageThumbnails:req.headers['x-starchoir-image-thumbnails'] === '1' && frame.files === true && frame.content === true, fileVersions:req.headers['x-starchoir-file-versions'] === '1' && frame.files === true && frame.content === true, folderBrowsing: frame.folderBrowsing === true && frame.files === true && frame.content === true, tree: frame.tree === true && frame.content === true, history: frame.history === true && frame.content === true, subagents: frame.subagents === true && frame.content === true, ...(frame.lifecycle ? { lifecycle: frame.lifecycle } : {}), ...(frame.slashCommands ? { slashCommands: frame.slashCommands } : {}), ...(frame.navigation ? { navigation: frame.navigation } : {}) };
           if (frame.content && !entry.files && nativeIdentity(frame.summary.localId)?.harness === 'agy') {
             entry.localAgy = legacyAgyRoot(frame.machine, frame.summary.localId, frame.summary.cwd);
           }
@@ -2784,7 +2908,8 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
           if (frame.content && acpHarness(nativeIdentity(frame.summary.localId)?.harness) && req.headers['x-starchoir-content-restore'] === '1') entry.restore = { generation, bytes: 0, rows: [] };
           const stateDir = candidateLocalFileState({ machine: frame.machine } as Session, entry);
           if (stateDir) try { const directory = join(stateDir, 'incoming'); privateDir(directory); const probeId = randomUUID(); const probePath = join(directory, `probe-${probeId}`); const value = secret(); writePrivate(probePath, value, true); const target = entry; const timer = setTimeout(() => clearLocalProbe(target), 15_000); entry.localProbe = { id: probeId, path: probePath, expected: hash(value), timer }; } catch { /* The relay remains available. */ }
-          ws.send(JSON.stringify({ v: 1, type: 'registered', heartbeatMs, ...(req.headers['x-starchoir-records'] === '1' ? { records: true } : {}), ...(req.headers['x-starchoir-claude-modes'] === '1' ? { claudeModes: true } : {}), ...(acpHarness(nativeIdentity(frame.summary.localId)?.harness) && (skip === '1' || skip === '0') ? { agyPolicy: true } : {}), ...(req.headers['x-starchoir-agy-forms'] === '1' ? { agyForms: true } : {}), ...(req.headers['x-starchoir-background-activity'] === '1' ? { backgroundActivity: true } : {}), ...(req.headers['x-starchoir-approval-modes'] === '1' ? { approvalModes: true } : {}), ...(req.headers['x-starchoir-context-settings'] === '1' ? { contextSettings: true } : {}), ...(req.headers['x-starchoir-goals']==='1' && frame.content ? {goals:true} : {}), ...(req.headers['x-starchoir-session-file']==='1' ? {sessionFile:true} : {}), ...(req.headers['x-starchoir-focus']==='1' ? {focus:true} : {}), ...(entry.attention ? { attention: true } : {}), ...(entry.localProbe ? { localFileProbe: entry.localProbe.id } : {}), ...(frame.peers ? { peers: true } : {}), ...(entry.toolDetails ? { toolDetails: true } : {}), ...(entry.wakeups ? { wakeups: true } : {}), ...(entry.wakeupRepeat ? { wakeupRepeat: true } : {}), ...(entry.operatorRelay ? { operatorRelay: true } : {}), ...(entry.threads ? { threads: true } : {}), ...(req.headers[SESSION_ARCHIVE_HEADER] === '1' ? { sessionArchive: true } : {}), ...(req.headers[SESSION_SWITCH_HEADER] === '1' ? { sessionSwitch: true } : {}), ...(req.headers['x-starchoir-secret-forms'] === '1' ? { secretForms: true } : {}), ...(req.headers['x-starchoir-forms'] === '1' ? { forms: true } : {}), ...(frame.content ? { capture: { generation, ...(entry.claudeBusyModes ? { permissionReceipts: true } : {}), ...(req.headers['x-starchoir-approval-tool-ids'] === '1' ? { approvalToolIds: true } : {}), ...(entry.restore ? { restore: true } : {}), ...(req.headers['x-starchoir-message-bodies'] === '1' ? { messageBodies: true } : {}) } } : {}) }));
+          ws.send(JSON.stringify({ v: 1, type: 'registered', heartbeatMs, ...(req.headers['x-starchoir-records'] === '1' ? { records: true } : {}), ...(req.headers['x-starchoir-claude-modes'] === '1' ? { claudeModes: true } : {}), ...(acpHarness(nativeIdentity(frame.summary.localId)?.harness) && (skip === '1' || skip === '0') ? { agyPolicy: true } : {}), ...(req.headers['x-starchoir-agy-forms'] === '1' ? { agyForms: true } : {}), ...(req.headers['x-starchoir-background-activity'] === '1' ? { backgroundActivity: true } : {}), ...(req.headers['x-starchoir-approval-modes'] === '1' ? { approvalModes: true } : {}), ...(req.headers['x-starchoir-context-settings'] === '1' ? { contextSettings: true } : {}), ...(req.headers['x-starchoir-pi-budgets'] === '1' ? { piBudgets: true } : {}), ...(req.headers['x-starchoir-goals']==='1' && frame.content ? {goals:true} : {}), ...(req.headers['x-starchoir-session-file']==='1' ? {sessionFile:true} : {}), ...(req.headers['x-starchoir-focus']==='1' ? {focus:true} : {}), ...(entry.attention ? { attention: true } : {}), ...(entry.localProbe ? { localFileProbe: entry.localProbe.id } : {}), ...(frame.peers ? { peers: true } : {}), ...(entry.toolDetails ? { toolDetails: true } : {}), ...(entry.wakeups ? { wakeups: true } : {}), ...(entry.wakeupRepeat ? { wakeupRepeat: true } : {}), ...(entry.operatorRelay ? { operatorRelay: true } : {}), ...(entry.threads ? { threads: true } : {}), ...(req.headers[SESSION_ARCHIVE_HEADER] === '1' ? { sessionArchive: true } : {}), ...(req.headers[SESSION_SWITCH_HEADER] === '1' ? { sessionSwitch: true } : {}), ...(req.headers['x-starchoir-secret-forms'] === '1' ? { secretForms: true } : {}), ...(req.headers['x-starchoir-forms'] === '1' ? { forms: true } : {}), ...(frame.content ? { capture: { generation, ...(entry.claudeBusyModes ? { permissionReceipts: true } : {}), ...(req.headers['x-starchoir-approval-tool-ids'] === '1' ? { approvalToolIds: true } : {}), ...(entry.restore ? { restore: true } : {}), ...(req.headers['x-starchoir-message-bodies'] === '1' ? { messageBodies: true } : {}) } } : {}) }));
+          if (profiles.revision) sendProfile(entry, conversation);
           if (req.headers['x-starchoir-workflows'] === '1') ws.send(JSON.stringify({ v: 1, type: 'workflows_ready' }));
           if (req.headers['x-starchoir-channels'] === '1') ws.send(JSON.stringify({ v: 1, type: 'channels_ready' }));
           requestUncertainReceipts(entry);
@@ -2817,6 +2942,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
           for(const [id,p] of queuePreviews) if(p.session===entry.session){ if(content.meta(p.session)?.mode!=='live' || Date.now()-p.createdAt>3600000 || (!frame.summary.pending && (p.seenPending || frame.summary.state==='idle' || Date.now()-p.createdAt>30000)))queuePreviews.delete(id); else if(frame.summary.pending)p.seenPending=true; }
           observeCompaction(entry, frame.summary);
           operatorTurns.observe(entry.session, frame.summary);
+          deliverDispatcherResults(entry, frame.summary);
           if (frame.summary.state === 'idle') activity.get(entry.session)?.interrupt();
           const { background, ...persistentSummary } = frame.summary;
           entry.background = background;
@@ -3046,6 +3172,7 @@ const converter = new DocumentConverter(join(options.dir, 'libreoffice-profile')
           const source = store.db.prepare('SELECT machine,localId FROM sessions WHERE id=?').get(entry.session) as Pick<Session, 'machine' | 'localId'>;
           const membership = workspaces.snapshot(); const scope = membership(source);
           try { result = frame.plan.assignments.some(row => membership(row) !== scope) ? { error: 'denied' } : projects.applyPlan(frame.plan); } catch { result = { error: 'invalid' }; }
+          refreshProfiles();
           ws.send(JSON.stringify({ v: 1, type: 'project_apply_response', id: frame.id, result }));
         } else if (frame.type === 'wakeup_request') {
           if (!entry.wakeups) throw new Error('Wake-up capability required');

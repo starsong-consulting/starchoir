@@ -1,5 +1,5 @@
 import { conversationKey } from './conversation-key.ts';
-interface JumpSession { id?: string | number; localId?: string; runtime?: string; machine: string; status?: string; orderAt?: number; summary: { name?: string; cwd: string; createdAt?: number }; }
+interface JumpSession { thread?: { title?: string }; id?: string | number; localId?: string; runtime?: string; machine: string; status?: string; orderAt?: number; summary: { name?: string; cwd: string; createdAt?: number }; }
 interface JumpRanking<T> { now?: number; usage?: (session: T, now: number) => number; connected?: boolean; }
 export interface JumpIdentity { id: string; machine: string; localId: string; runtime: string; lastSeen: number; status: string; controllable: boolean; orderAt?: number; }
 export function jumpConversations<T extends JumpIdentity>(sessions: T[]): T[] {
@@ -47,7 +47,7 @@ export function jumpSessions<T extends JumpSession>(sessions: T[], query: string
   };
   if (!tokens.length) return sessions.map(session => ({ session, rank: priority(session) })).sort((a, b) => b.rank - a.rank).map(item => item.session);
   return sessions.flatMap((session, index) => {
-    const fields = [[session.summary.name ?? '', 40], [session.summary.cwd, 0], [machineLabel(session.machine), 10]] as const;
+    const fields = [[session.thread?.title || session.summary.name || '', 40], [session.summary.cwd, 0], [machineLabel(session.machine), 10]] as const;
     const normalized = fields.map(([value, weight]) => [normalize(value), weight] as const);
     const identifiers = [session.localId, session.runtime, session.id === undefined ? undefined : String(session.id)].filter((value): value is string => !!value).map(normalize);
     let total = 0;

@@ -19,19 +19,24 @@ export const STARCHOIR_USAGE_GUIDANCE = [
   WAKEUP_GUIDANCE,
   'Keep long paths and raw file contents out of prose when a preview link or attachment is available.',
 ].join('\n');
-const block = `\n\n<${STARCHOIR_USAGE_SECTION}>\n${STARCHOIR_USAGE_GUIDANCE}\n</${STARCHOIR_USAGE_SECTION}>`;
-function patch(prompt: string, enabled: boolean) { const base = prompt.replaceAll(block, ''); return enabled ? base + block : base; }
+function patch(prompt: string, enabled: boolean, guidance: string) {
+  const base = prompt.replace(/\n\n<starchoir_usage>\n[\s\S]*?\n<\/starchoir_usage>/g, '');
+  return enabled ? `${base}\n\n<${STARCHOIR_USAGE_SECTION}>\n${guidance}\n</${STARCHOIR_USAGE_SECTION}>` : base;
+}
 
-export function starchoirUsage(pi: Pick<ExtensionAPI, 'on'>, connected: () => boolean) {
+export function starchoirUsage(pi: Pick<ExtensionAPI, 'on'>, connected: () => boolean, profile?: (model?: string) => { text: string; solo: boolean } | undefined) {
   pi.on('before_agent_start', (event, ctx) => {
     const enabled = connected() && ctx.mode === 'tui';
+    const active = enabled ? profile?.(ctx.model && `${ctx.model.provider}/${ctx.model.id}`) : undefined;
+    const guidance = active ? STARCHOIR_USAGE_GUIDANCE.replace(LAUNCH_GUIDANCE, () => active.text) : STARCHOIR_USAGE_GUIDANCE;
+    const apply = (prompt: string) => patch(prompt, enabled, guidance);
     if (event.systemPromptOptions?.sections) {
-      if (enabled) event.systemPromptOptions.sections[STARCHOIR_USAGE_SECTION] = STARCHOIR_USAGE_GUIDANCE;
+      if (enabled) event.systemPromptOptions.sections[STARCHOIR_USAGE_SECTION] = guidance;
       else delete event.systemPromptOptions.sections[STARCHOIR_USAGE_SECTION];
-      if (typeof event.systemPromptOptions.forceSystemPrompt === 'string') event.systemPromptOptions.forceSystemPrompt = patch(event.systemPromptOptions.forceSystemPrompt, enabled);
+      if (typeof event.systemPromptOptions.forceSystemPrompt === 'string') event.systemPromptOptions.forceSystemPrompt = apply(event.systemPromptOptions.forceSystemPrompt);
       return;
     }
-    const systemPrompt = patch(event.systemPrompt, enabled);
+    const systemPrompt = apply(event.systemPrompt);
     if (systemPrompt !== event.systemPrompt) return { systemPrompt };
   });
 }

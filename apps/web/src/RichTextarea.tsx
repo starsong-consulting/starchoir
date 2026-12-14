@@ -24,7 +24,7 @@ export function RichTextarea({ value, onChange, disabled, placeholder, 'aria-lab
 }) {
   const input = React.useRef<HTMLTextAreaElement>(null);
   const files = React.useContext(FileContext);
-  const mentions = useSessionMentionInput(input, value, onChange, disabled);
+  const mentions = useSessionMentionInput(input, value, onChange, disabled, true);
   const latest = React.useRef(value); latest.current = value;
   const picker = React.useRef<HTMLInputElement>(null);
   const [preview, setPreview] = React.useState(false);

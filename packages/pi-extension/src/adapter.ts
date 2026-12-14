@@ -101,7 +101,7 @@ export function getModelCatalog(ctx: ExtensionContext) {
   const models = [...new Set(available.filter(item => control.safeParse({ kind: 'model', provider: item.provider, modelId: item.id }).success).map(item => `${item.provider}/${item.id}`))].sort();
   return { models, omitted: available.filter(item => !control.safeParse({ kind: 'model', provider: item.provider, modelId: item.id }).success).length };
 }
-export function getSummary(pi: Pick<ExtensionAPI, 'getSessionName'> & Partial<Pick<ExtensionAPI, 'getThinkingLevel' | 'setModel'>>, ctx: ExtensionContext, waiting: boolean, compacting = false): Summary {
+export function getSummary(pi: Pick<ExtensionAPI, 'getSessionName'> & Partial<Pick<ExtensionAPI, 'getThinkingLevel' | 'setModel'>>, ctx: ExtensionContext, waiting: boolean, compacting = false, budget?: { standard: number; maximum: number; requested: number | null }): Summary {
   const clean = (value: string) => value.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 256) || '(unnamed)';
   const thinking = thinkingLevel.safeParse(pi.getThinkingLevel?.());
   let context: Summary['context'];
@@ -123,7 +123,8 @@ export function getSummary(pi: Pick<ExtensionAPI, 'getSessionName'> & Partial<Pi
     ...(ctx.modelRegistry ? { models } : {}),
     ...(thinking.success ? { thinking: thinking.data } : {}),
     ...(context ? { context } : {}),
-    ...(choices.length ? { contextSettings: { kind: 'models' as const, choices } } : {}),
+    ...(budget ? { contextSettings: { kind: 'pi' as const, standard: budget.standard, maximum: budget.maximum, requested: budget.requested, choices } }
+      : choices.length ? { contextSettings: { kind: 'models' as const, choices } } : {}),
     ...(gitBranch(ctx.cwd) ? { branch: gitBranch(ctx.cwd)! } : {}),
     state: compacting ? 'compacting' : ctx.isIdle() ? 'idle' : waiting ? 'waiting_for_user' : 'working', pending: ctx.hasPendingMessages() };
 }

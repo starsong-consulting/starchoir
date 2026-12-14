@@ -6,6 +6,7 @@ import { workflowOperation, workflowResult } from './workflows.ts';
 import { channelOperation, channelResult } from './channels.ts';
 import { permissionReceipt } from './claude-receipt.ts';
 import { approvalMode, approvalModes } from './approval-mode.ts';
+import { profileContext } from './agent-profiles.ts';
 import { contextSettings, windowSize } from './context-settings.ts';
 import { bodyRequest, bodyResponse, messageBody } from './message-body.ts';
 import { nativeSessionId, nativeHarness, launchIdentity } from './native-harness.ts';
@@ -88,7 +89,7 @@ export const control = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('branch_session'), target: entryId.optional(), tmuxName: z.string().regex(/^pi-[a-z0-9-]{1,32}-[a-f0-9-]{36}$/) }).strict(),
   z.object({ kind: z.literal('model'), provider: z.string().min(1).max(64).regex(/^[A-Za-z0-9_.-]+$/), modelId: z.string().min(1).max(512).regex(/^[^\x00-\x1f\x7f]*$/) }).strict(),
   z.object({ kind: z.literal('approval_mode'), mode: approvalMode }).strict(),
-  z.object({ kind: z.literal('context_budget'), model: z.string().regex(/^codex\/[\w.-]{1,120}$/), tokens: windowSize.nullable() }).strict(),
+  z.object({ kind: z.literal('context_budget'), model: z.string().regex(/^(?:codex|openai-codex)\/[\w.-]{1,120}$/), tokens: windowSize.nullable() }).strict(),
   z.object({ kind: z.literal('thinking'), level: thinkingLevel }).strict(),
   z.object({ kind: z.literal('rename'), name: sessionName }).strict(),
   z.object({ kind: z.literal('compact') }).strict(),
@@ -192,9 +193,10 @@ export const agentFrame = z.discriminatedUnion('type', [
   }
 });
 export const serverFrame = z.discriminatedUnion('type', [
+  z.object({ v: z.literal(VERSION), type: z.literal('agent_profile'), context: profileContext.nullable() }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('receipt_request'), id: uuid, runtime: uuid, localId: z.string().min(1).max(128), commands: z.array(z.object({ id: uuid, seq: z.number().int().positive().safe() }).strict()).min(1).max(20) }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('challenge'), nonce: z.string().length(64) }).strict(),
-  z.object({ v: z.literal(VERSION), type: z.literal('registered'), records: z.literal(true).optional(), threads: z.literal(true).optional(), sessionArchive: z.literal(true).optional(), sessionSwitch: z.literal(true).optional(), heartbeatMs: z.number().int().positive(), claudeModes:z.literal(true).optional(), agyPolicy:z.literal(true).optional(), agyForms:z.literal(true).optional(), approvalModes:z.literal(true).optional(), backgroundActivity: z.literal(true).optional(), contextSettings: z.literal(true).optional(), goals:z.boolean().optional(), focus: z.literal(true).optional(), sessionFile: z.boolean().optional(), attention: z.boolean().optional(), localFileProbe: uuid.optional(), peers: z.boolean().optional(), toolDetails: z.boolean().optional(), wakeups: z.boolean().optional(), wakeupRepeat: z.literal(true).optional(), operatorRelay: z.literal(true).optional(), secretForms: z.literal(true).optional(), forms: z.literal(true).optional(), capture: z.object({ generation: uuid, restore: z.literal(true).optional(), messageBodies: z.literal(true).optional(), approvalToolIds: z.literal(true).optional(), permissionReceipts: z.literal(true).optional() }).strict().optional() }).strict(),
+  z.object({ v: z.literal(VERSION), type: z.literal('registered'), records: z.literal(true).optional(), threads: z.literal(true).optional(), sessionArchive: z.literal(true).optional(), sessionSwitch: z.literal(true).optional(), heartbeatMs: z.number().int().positive(), claudeModes:z.literal(true).optional(), agyPolicy:z.literal(true).optional(), agyForms:z.literal(true).optional(), approvalModes:z.literal(true).optional(), backgroundActivity: z.literal(true).optional(), contextSettings: z.literal(true).optional(), piBudgets: z.literal(true).optional(), goals:z.boolean().optional(), focus: z.literal(true).optional(), sessionFile: z.boolean().optional(), attention: z.boolean().optional(), localFileProbe: uuid.optional(), peers: z.boolean().optional(), toolDetails: z.boolean().optional(), wakeups: z.boolean().optional(), wakeupRepeat: z.literal(true).optional(), operatorRelay: z.literal(true).optional(), secretForms: z.literal(true).optional(), forms: z.literal(true).optional(), capture: z.object({ generation: uuid, restore: z.literal(true).optional(), messageBodies: z.literal(true).optional(), approvalToolIds: z.literal(true).optional(), permissionReceipts: z.literal(true).optional() }).strict().optional() }).strict(),
   command,
   z.object({ v: z.literal(VERSION), type: z.literal('human_input_batch'), commands: z.array(command).min(2).max(20) }).strict(),
   usageRequestFrame,

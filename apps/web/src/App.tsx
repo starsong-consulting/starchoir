@@ -15,13 +15,14 @@ import { readDataSaver, writeDataSaver } from './data-saver.ts';
 import { SessionLink, SessionRouter, sessionPath, threadParam } from './router.tsx';
 import type { ThreadInfo, ThreadCreate } from '../../../packages/protocol/src/threads.ts';
 import { conversationKey, threadFamilies, threadTitle } from './threads.ts';
-import { canMoveUnder, familyDisplay, familyHolds, familyLatest, familyPinned, familyRows, movePin, pinnedFamilyDisplay, rootPins, threadHidden, threadNeedsAttention, unpinFamily, type FamilyChild, type FamilyRow, type ThreadBranch } from './thread-sidebar.ts';
+import { canMoveUnder, familyTree, familyHolds, familyLatest, familyPinned, familyRows, movePin, rootPins, threadHidden, threadNeedsAttention, unpinFamily, type FamilyRow, type ThreadBranch } from './thread-sidebar.ts';
 import { readFamilyModes, writeFamilyModes, type FamilyMode } from './thread-sidebar.ts';
 import { focusFilter, focusLink, readWindowFocus, writeWindowFocus, type WindowFocus } from './window-focus.ts';
 import { DetachDropBar, SplitPaneMark, ThreadDots, ThreadGroup, ThreadPrefix, sessionDragProps } from './ThreadSidebar.tsx';
 import { MoveUnderDialog, moveThread } from './MoveUnderDialog.tsx';
 import { ThreadAnnouncer } from './ThreadAnnouncer.tsx';
 import { ThreadMenu, useThreadSeen } from './ThreadStrip.tsx';
+import { RenameSession } from './SessionTitle.tsx';
 import { ORGANIZE_GROUP, SessionPaneHeader } from './SessionPaneHeader.tsx';
 import { ThreadPane, ThreadStartupWarning, useThreadDrafts, type ThreadOutbox } from './ThreadPane.tsx';
 import { ThreadCreateDialog, type ThreadCreateRequest, type ThreadHarness } from './ThreadCreate.tsx';
@@ -35,11 +36,14 @@ import { previousConversation as previousFor, switchView, SwitchProgress, switch
 import { HarnessPicker, HandoffReview, type HandoffIntent } from './HarnessPicker.tsx';
 import { LaunchSession } from './LaunchSession.tsx';
 import { MachineFilter } from './MachineFilter.tsx';
+import { AgentProfiles } from './AgentProfiles.tsx';
+import { readVoiceLink, VoiceApproval, VoiceSettings } from './Voice.tsx';
 import { decodeSessionFilters, matchesSessionFilters, readSessionFilters, sessionConnection, SESSION_FILTERS_KEY, type SessionFilters } from './session-filters.ts';
 import { LabelPill, LabelSwatch, type SessionLabelProps } from './SessionLabels.tsx';
 import { labelGroups, readSidebarView, readCollapsedLabels, reconcileLabelInventory, applyLabelState, type LabelState, SIDEBAR_VIEW_KEY, COLLAPSED_LABELS_KEY, type SidebarView } from './session-labels.ts';
 import type { LabelMutation, SessionLabel } from '../../../packages/protocol/src/labels.ts';
 import { FileContext, type FileUploadHandle } from './FileAttachment.tsx';
+import { PreviewComments } from './PreviewComments.tsx';
 import { PreviewSessionContext, FilePreviewHost, TiledFileWorkspace, PreviewTray } from './FilePreviewDialog.tsx';
 import { fileApi } from './files.ts';
 import { uploadQueued } from './background-uploads.ts';
@@ -78,7 +82,7 @@ import { useSelectedSearch } from './useSelectedSearch.ts';
 import { searchStatus } from './search-status.ts';
 import { ExternalSearchResults, SearchMatchMeta } from './ExternalSearchResults.tsx';
 import { parseThreadCommand } from './SlashCommands.tsx';
-import { ConversationHistory } from './SessionTree.tsx';
+import { ConversationHistory, legacyMessageIds, messageNode, readTree, treeIndex } from './SessionTree.tsx';
 import { ControlActivity } from './ControlActivity.tsx';
 import { MigrateSession } from './MigrateSession.tsx';
 import { ResumeSession } from './ResumeSession.tsx';
@@ -127,7 +131,7 @@ import { OpenSessionLink, SessionMessageJump } from './SessionNavigation.tsx';
 import { SessionMentionSource } from './SessionMentionInput.tsx';
 import { parseSessionMentionAddress, projectMentions, rawMentionRange, visibleMentionCaret } from './session-mentions.ts';
 import { jumpConversations } from './jump-search.ts';
-import { MessageQueue, type SubmittedMessage } from './MessageQueue.tsx';
+import { MessageQueue, transcriptEchoes, type SubmittedMessage } from './MessageQueue.tsx';
 import { useComposerSize } from './useComposerSize.ts';
 import { attachTranscriptScroll } from './transcript-scroll.ts';
 import { openPaneActions, useSessionSwipe, useSwipeClose } from './useSessionSwipe.ts';
@@ -139,6 +143,7 @@ import { BackgroundContent } from './background-content.ts';
 import { nextHumanBatch, nextSteering, retryRefused, sameConversation, steeringTarget, type QueuedSteering } from './steering.ts';
 import { chooseSetting, nextSetting, reconcileSettings, SETTING_COALESCE_MS, type PendingSettings, loadSettings, saveSettings } from './settings.ts';
 import { ActivityTimeline, BackgroundTool, Conversation } from './SessionTimeline.tsx';
+import { dispatcherResultHint } from '../../../packages/protocol/src/dispatcher.ts';
 import { DISPATCHER_MODEL, DISPATCHER_NAME, canonicalDispatcher, dispatcherBrief, findDispatcher, isDispatcher } from './dispatcher.ts';
 import { SidebarUsage, USAGE_VIEW_ID, UsagePane } from './SidebarUsage.tsx';
 import { InPageAlerts } from './InPageAlerts.tsx';
@@ -350,6 +355,10 @@ function SessionWorkspace() {
   const conversationRef = new URLSearchParams(locationSearch).get('conversation');
   const [loggedIn, setLoggedIn] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
+  const [voicePair, setVoicePair] = useState(readVoiceLink);
+  useEffect(() => {
+    if (voicePair && window.location.hash.startsWith('#voice=')) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  }, [voicePair]);
   const [authError, setAuthError] = useState(false);
   const [authRetry, setAuthRetry] = useState(0);
   const [signingIn, setSigningIn] = useState(false);
@@ -708,18 +717,26 @@ function SessionWorkspace() {
     return () => { controller.abort(); clearTimeout(timer); };
   }, [loggedIn, query, machine, dataSaver, workspaceFilter]);
   useEffect(() => {
-    const userRows = (view?.content?.rows ?? []).filter(entry => entry.row.kind === 'message' && entry.row.role === 'user');
-    const rows = view?.content ? { ids: new Set(userRows.map(entry => entry.row.id)), texts: userRows.map(entry => ({ text: entry.row.kind === 'message' ? entry.row.text.trim() : '', at: entry.at ?? 0 })) } : undefined;
-    setQueuedHere(previous => previous.flatMap(item => {
-      const current = data.sessions.find(entry => entry.id === item.session);
-      if (!current || current.status !== 'online') return [];
-      const delivery = data.commands.some(command => command.id === item.id && command.status === 'invoked') ? 'invoked' as const : item.delivery;
-      // Keep a handed-over message visible until it shows up in the conversation (by its ID, or by its text where the
-      // harness gives the row its own ID); a compaction or a long turn can hold it back for minutes.
-      if (view?.session === item.session && rows && (rows.ids.has(item.id) || rows.texts.some(row => row.text === item.text.trim() && row.at >= item.createdAt - 5000))) return [];
-      return Date.now() - item.createdAt > 10 * 60_000 ? [] : [{ ...item, delivery, ...(current.summary.pending ? { seenPending: true } : {}) }];
-    }));
-  }, [data.sessions, data.commands, view]);
+    setQueuedHere(previous => {
+      if (!previous.length) return previous;
+      const entries = previous.flatMap(item => {
+        const current = data.sessions.find(entry => entry.id === item.session);
+        if (current?.status !== 'online' || Date.now() - (item.receivedAt ?? item.createdAt) > 10 * 60_000) return [];
+        const command = data.commands.find(c => c.id === item.id && c.session === item.session);
+        const delivery = command?.status === 'invoked' ? 'invoked' as const : item.delivery;
+        return [{ ...item, delivery, createdAt: command?.created ?? item.createdAt }];
+      });
+      // Remember matches across pane changes, compacted transcripts and refreshed queue previews.
+      for (const id of new Set(entries.filter(item => !item.echoId).map(item => item.session))) {
+        const rows = (view?.session === id ? view : contentCache.peek(id))?.content?.rows;
+        if (!rows) continue;
+        const group = entries.filter(item => item.session === id);
+        const echoes = transcriptEchoes(rows, group);
+        for (const item of group) item.echoId = echoes.get(item.id);
+      }
+      return entries;
+    });
+  }, [data.sessions, data.commands, view, contentCache]);
   const session = data.sessions.find(session => session.id === selected);
   const native = session && nativeIdentity(session.localId);
   const destination = switching?.destination && inventory.sessions.find(s => s.id === switching.destination);
@@ -769,27 +786,27 @@ function SessionWorkspace() {
     if(!loggedIn || !selected || !queueRevision || session?.status!=='online' || session.content?.mode!=='live' || session.summary.state==='idle' && !session.summary.pending){setMirrored([]);return;}
     const ctrl=new AbortController();void api('queue-preview',{session:selected},ctrl.signal).then(r=>{if(!ctrl.signal.aborted)setMirrored(r.items??[]);}).catch(()=>{if(!ctrl.signal.aborted)setMirrored([]);});return ()=>ctrl.abort();
   },[loggedIn,selected,queueRevision,session?.status,session?.content?.mode,session?.summary.state,session?.summary.pending]);
-  // A message row carries its command ID, so a send that already appears in the transcript was delivered,
-  // even while its request is still in flight.
-  const shownInputs = React.useMemo(() => {
-    const users = (view?.session === selected ? view?.content?.rows ?? [] : []).filter(entry => entry.row.kind === 'message' && entry.row.role === 'user');
-    const ids = new Set(users.map(entry => entry.row.id));
-    for (const item of [...mirrored, ...queuedHere]) {
-      if (item.session === selected && users.some(entry => entry.row.kind === 'message' && entry.row.text.trim() === item.text.trim() && (entry.at ?? 0) >= item.createdAt - 5000)) ids.add(item.id);
-    }
-    return ids;
-  }, [view, selected, mirrored, queuedHere]);
+  const transcriptRows = liveView?.rows ?? (view?.session === selected ? view?.content?.rows : undefined);
+  const submitted = React.useMemo(() => {
+    const merged = new Map<string, SubmittedMessage>();
+    for (const item of [...mirrored, ...queuedHere]) if (item.session === selected) merged.set(item.id, item);
+    const items = [...merged.values()].sort((a, b) => a.createdAt - b.createdAt);
+    if (!items.length) return items;
+    const echoes = transcriptEchoes(transcriptRows ?? [], items);
+    return items.filter(item => !echoes.has(item.id));
+  }, [transcriptRows, selected, mirrored, queuedHere]);
+  // Only an exact transcript ID can settle an in-flight command here. Text matching above is for previews.
   useEffect(() => {
-    const shown = shownInputs;
+    if (!outboxRef.current.length) return;
+    const shown = new Set((transcriptRows ?? []).filter(({ row }) => row.kind === 'message' && row.role === 'user').map(({ row }) => row.id));
     const delivered = new Set(outboxRef.current.filter(row => (row.state === 'uncertain' || row.state === 'sending') && shown.has(row.id)).map(row => row.id));
     if (!delivered.size) return;
     if (setOutbox(previous => previous.filter(row => !delivered.has(row.id)))) acknowledgeFollowups(delivered, true);
-  }, [shownInputs, outbox]);
+  }, [transcriptRows, outbox]);
   const [seenProviderErrors, setSeenProviderErrors] = useState(readSeenProviderErrors);
   const selectedFailure = session ? providerAttentionKey(session) : '';
   useEffect(() => { if (selectedFailure) setSeenProviderErrors(previous => previous.includes(selectedFailure) ? previous : rememberProviderError(previous, selectedFailure)); }, [selectedFailure]);
   useEffect(() => { if (!loggedIn) setEndedHold(null); else if (endedHold && session && !sameConversation(session, endedHold)) setEndedHold(null); }, [loggedIn, endedHold, session?.machine, session?.localId]);
-  useEffect(() => { if (loggedIn && session) jumpHistory.record(session); }, [loggedIn, session?.machine, session?.localId, jumpHistory]);
   const [composerExpanded, setComposerExpanded] = useState(false);
   const [composerGrown, setComposerGrown] = useState(false);
   const messageInput = useComposerSize(text, session?.id, composerExpanded, setComposerGrown);
@@ -916,7 +933,18 @@ function SessionWorkspace() {
   useEffect(() => {
     if (!pendingNavigation) return;
     const matches = data.sessions.filter(row => row.controllable && row.machine === pendingNavigation.machine && row.navigation?.command === pendingNavigation.id && row.navigation.source === pendingNavigation.source);
-    if (matches.length === 1) { navigate(pendingNavigation.thread && session ? sessionPath(machine, session.id, matches[0].id) : sessionPath(machine, matches[0].id)); setPendingNavigation(undefined); setLifecycleAction(undefined); if (pendingNavigation.prefill && !pendingNavigation.thread && !textRef.current.trim()) setText(pendingNavigation.prefill); setNotice('Conversation navigation confirmed. Workspace files are unchanged.'); }
+    if (matches.length === 1) {
+      const target = matches[0];
+      if (pendingNavigation.thread) {
+        const source = { machine: pendingNavigation.machine, localId: pendingNavigation.source };
+        if (session && threadSession && sameConversation(threadSession, source)) navigate(sessionPath(machine, session.id, target.id));
+        else if (!focusOtherPane(target)) openInPane(target, `session/${conversationKey(source)}`, 'tab');
+      } else {
+        navigate(sessionPath(machine, target.id));
+        if (pendingNavigation.prefill && !textRef.current.trim()) setText(pendingNavigation.prefill);
+      }
+      setPendingNavigation(undefined); setLifecycleAction(undefined); setNotice('Conversation navigation confirmed. Workspace files are unchanged.');
+    }
     else if (now - pendingNavigation.at > 30_000) { setPendingNavigation(undefined); setNotice('Navigation not confirmed. Check the Pi terminal before retrying.'); }
   }, [pendingNavigation, data.sessions, now, machine, navigate]);
   useEffect(() => {
@@ -935,7 +963,7 @@ function SessionWorkspace() {
     if (session?.question && readerAtBottom.current) questionRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
   }, [selected, session?.question?.id]);
   useEffect(() => {
-    if (!session || !readerAtBottom.current || !outbox.some(item => sameConversation(item, session)) && !queuedHere.some(item => item.session === session.id)) return;
+    if (!session || !readerAtBottom.current || !outbox.some(item => sameConversation(item, session)) && !queuedHere.some(item => !item.echoId && item.session === session.id)) return;
     const workspace = workspaceRef.current;
     if (workspace) workspace.scrollTop = workspace.scrollHeight;
   }, [session?.id, outbox.length, queuedHere.length]);
@@ -978,11 +1006,13 @@ function SessionWorkspace() {
   }, [data.sessions, projection.aliases]);
   const focusedExtra = focusedView.startsWith('session/') ? paneSessions.byKey.get(focusedView.slice(8)) : undefined;
   const focusedSession = focusedView === 'main' ? session : focusedView === 'thread' ? threadSession : focusedExtra;
+  useEffect(() => { if (loggedIn && focusedSession) jumpHistory.record(focusedSession); }, [loggedIn, focusedSession?.machine, focusedSession?.localId, jumpHistory]);
   const focusedGroupKey = focusedSession && families.rootOf(focusedSession).id;
   const [focusRequest, requestFocus] = useState<WorkspaceFocusRequest>();
   const [closeRequest, requestClose] = useState<WorkspaceCloseRequest>();
   const [arrangement, setArrangement] = useState<WorkspaceArrangement>();
   const [extraPanes, setExtraPanes] = useState<{ key: string; placement: NonNullable<WorkspaceView['placement']> }[]>(() => restoredWorkspace ? tiles(restoredWorkspace.layout).flatMap(group => group.views.filter(id => id.startsWith('session/')).map(id => ({ key: id.slice(8), placement: { beside: 'main', where: 'tab' as const } }))) : []);
+  const [renaming, setRenaming] = useState<Session>();
   const [panePick, setPanePick] = useState<{ beside: string; where: SessionDestination }>();
   const [paneQuery, setPaneQuery] = useState('');
   // A pane keeps its original key while the handoff chooses which conversation it displays.
@@ -1065,14 +1095,16 @@ function SessionWorkspace() {
     const target = linkedConversation(id);
     if (target && !sending) selectInlineSession(target);
   }
-  const latestMessage = () => { const row = [...liveView?.rows ?? []].reverse().map(entry => entry.row).find(row => row.kind === 'message'); return row?.kind === 'message' ? { marker: row.entryId ?? row.id, text: row.text } : undefined; };
-  function openThreadForm(anchor?: HTMLElement | null, brief?: string, fromComposer = false) {
-    if (!session) return;
+  function openThreadForm(parent: Session | undefined, anchor?: HTMLElement | null, brief?: string, fromComposer = false) {
+    if (!parent) return;
     if (!data.launchSessions || stale) { setNotice('Thread launching is unavailable on this coordinator.'); return; }
     if (fromComposer && attachmentsRef.current.length) { setNotice('Remove the attachments before using this draft as a thread brief.'); return; }
-    const text = textRef.current, reply = replyRef.current, target = session.id;
+    const text = textRef.current, reply = replyRef.current, target = parent.id;
     const done = fromComposer ? () => { if (selectedRef.current === target && textRef.current === text && replyRef.current === reply && !attachmentsRef.current.length) updateComposer('', []); } : undefined;
-    setThreadForm({ anchor, latest: latestMessage(), brief, done, key: Date.now() });
+    const content = parent.id === session?.id ? liveView : contentCache.peek(parent.id)?.content;
+    const row = content?.rows.findLast(entry => entry.row.kind === 'message')?.row;
+    const latest = row?.kind === 'message' ? { marker: row.entryId ?? row.id, text: row.text } : undefined;
+    setThreadForm({ parent, anchor, latest, brief, done, key: Date.now() });
   }
   async function submitThread(request: ThreadCreate) {
     const result = await api('threads/create', request);
@@ -1095,18 +1127,35 @@ function SessionWorkspace() {
     if (!failed.size && !arrived.size) return;
     setPendingThreads(list => list.filter(pending => !failed.has(pending.id) && !arrived.has(pending.id)));
     if (failed.size) setNotice('Could not start the thread. Nothing was changed in this session.');
-    const shown = pendingThreads.filter(pending => arrived.has(pending.id) && pending.parent === selected).at(-1);
+    const shown = pendingThreads.filter(pending => arrived.has(pending.id) && paneRows.some(pane => pane.row.id === pending.parent)).at(-1);
     if (!shown) return;
-    showThread(arrived.get(shown.id)!); setTimeout(() => document.querySelector<HTMLTextAreaElement>('.thread-lane textarea')?.focus({ preventScroll: true }), 150);
+    const child = arrived.get(shown.id)!;
+    if (shown.parent !== selected && shown.parent !== threadSession?.id) {
+      const parent = paneRows.find(pane => pane.row.id === shown.parent)!.row;
+      openInPane(child, conversationView(parent)!, 'tab'); return;
+    }
+    showThread(child); setTimeout(() => document.querySelector<HTMLTextAreaElement>('.thread-lane textarea')?.focus({ preventScroll: true }), 150);
   }, [pendingThreads, data.sessions, data.commands, now]);
-  const threadActions = React.useMemo<ThreadActions>(() => {
+  function actionsForParent(parent: Session): ThreadActions {
     const markers = new Map<string, ThreadMarker[]>();
-    if (session) for (const row of families.descendantsOf(session)) {
-      const info = row.thread; if (!info?.forkPoint || !info.parent || conversationKey(info.parent) !== selectedScope) continue;
+    for (const row of families.descendantsOf(parent)) {
+      const info = row.thread; if (!info?.forkPoint || !info.parent || !sameConversation(info.parent, parent)) continue;
       markers.set(info.forkPoint, [...markers.get(info.forkPoint) ?? [], { session: row.id, title: threadTitle(row), kind: activityFor(row).kind, ended: row.status !== 'online', archived: info.archived }]);
     }
-    return { markers, createFrom: (source, anchor) => setThreadForm({ source, anchor, key: Date.now() }), open: id => threadLatest.current.openConversation(id) };
-  }, [families, selectedScope, stale]);
+    return { markers, open: id => threadLatest.current.openConversation(id), createFrom: async (source, anchor, row) => {
+      // Imported history belongs to another harness, even if its entry IDs overlap this one.
+      const imported = row.id.startsWith('previous:');
+      let target = imported ? undefined : source.target ?? row.entryId;
+      if (!target && !imported && parent.branchSessions && parent.tree && parent.controllable && !stale) {
+        try {
+          const page = await readTree(async offset => treePage.parse((await api('tree', { session: parent.id, offset })).page));
+          if (page) target = messageNode(row, page.nodes, treeIndex(page.nodes, page.leaf).path, await legacyMessageIds(page.nodes))?.id;
+        } catch { setNotice('Could not load the fork point. Try again when history is available.'); return; }
+      }
+      setThreadForm({ parent, source: { ...source, target }, anchor, key: Date.now() });
+    } };
+  }
+  const threadActions = React.useMemo(() => session ? actionsForParent(session) : undefined, [families, session, stale]);
   const threadLatest = useRef({ openConversation }); threadLatest.current = { openConversation };
   const sidebarClock = recentGroups ? Math.floor(now / 10_000) : 0;
   const sidebarData = React.useMemo(() => {
@@ -1294,7 +1343,7 @@ function SessionWorkspace() {
     },
     newThread: (view, anchor) => {
       const pane = view ?? focusedPane.current;
-      if (pane === 'main') { const draft = textRef.current.trim(); openThreadForm(anchor, draft || undefined, !!draft); }
+      if (pane === 'main') { const draft = textRef.current.trim(); openThreadForm(session, anchor, draft || undefined, !!draft); }
       else paneNewThread.current.get(pane)?.(anchor);
     },
     toggleLane: () => { if (threadSession) { closeThread(); return; } const stored = readOpenThread(selectedScope); const row = familyThreads.find(item => conversationKey(item) === stored) ?? familyThreads[0]; if (row) showThread(row); },
@@ -1454,7 +1503,7 @@ function SessionWorkspace() {
     const received = outboxRef.current.flatMap(item => {
       const command = queueCommands.find(command => command.id === item.id && command.status === 'invoked');
       const target = command && (data.sessions.find(session => session.id === command.session) ?? steeringTarget(item, data.sessions));
-      return item.state !== 'queued' && target ? [{ id: item.id, session: target.id, text: item.text, mode: item.expectedTurnId && item.mode === 'prompt' ? 'redirect' : item.mode ?? 'steer', delivery: 'invoked' as const, seenPending: target.summary.pending, createdAt: Date.now() }] : [];
+      return item.state !== 'queued' && target && command ? [{ id: item.id, session: target.id, text: item.text, mode: item.expectedTurnId && item.mode === 'prompt' ? 'redirect' : item.mode ?? 'steer', delivery: 'invoked' as const, seenPending: target.summary.pending, createdAt: command.created ?? serverNow(item.created), receivedAt: Date.now() }] : [];
     });
     if (received.length) setQueuedHere(previous => [...previous, ...received.filter(item => !previous.some(row => row.id === item.id))].slice(-20));
     try { followups?.confirm(new Set(queueCommands.filter(command => command.status === 'invoked').map(command => command.id))); setSavedFollowups([...(followups?.rows ?? [])]); }
@@ -1502,7 +1551,8 @@ function SessionWorkspace() {
     queueDispatching.current = true; setSending(true);
     void (async () => {
       try {
-        const result = batch.length > 1 ? await api('human-input-batch', { session: target.id, requestedAt: serverNow(), inputs: batch.map(({ id, mode, text }) => ({ id, kind: mode, text })) }) : await api('control', { id: item.id, session: target.id, requestedAt: serverNow(), control: { kind: redirect ? 'redirect' : item.mode ?? 'steer', text: item.text, ...(item.expectedTurnId ? { expectedTurnId: item.expectedTurnId } : {}) } });
+        const requestedAt = serverNow();
+        const result = batch.length > 1 ? await api('human-input-batch', { session: target.id, requestedAt, inputs: batch.map(({ id, mode, text }) => ({ id, kind: mode, text })) }) : await api('control', { id: item.id, session: target.id, requestedAt, control: { kind: redirect ? 'redirect' : item.mode ?? 'steer', text: item.text, ...(item.expectedTurnId ? { expectedTurnId: item.expectedTurnId } : {}) } });
         if (epoch !== authEpoch.current) return;
         if (result.status === 'rejected_offline' || result.status === 'rejected_busy') throw Object.assign(new Error(result.status), { status: 409 });
         if (result.status !== 'accepted' && result.status !== 'invoked') throw new Error('Unconfirmed delivery');
@@ -1511,7 +1561,7 @@ function SessionWorkspace() {
         if (!acknowledgeFollowups(ids, result.status === 'invoked')) throw Error('Unconfirmed receipt');
         if (result.status === 'invoked') setOutbox(previous => previous.filter(row => !ids.has(row.id)));
         const live = data.sessions.find(row => row.id === target.id)!;
-        if (result.status === 'invoked') setQueuedHere(previous => [...previous.filter(row => row.id !== item.id).slice(-19), { id: item.id, session: target.id, text: item.text, mode: item.expectedTurnId && item.mode === 'prompt' ? 'redirect' : item.mode ?? 'steer', delivery: result.status, seenPending: live.summary.pending, createdAt: Date.now() }]);
+        if (result.status === 'invoked') setQueuedHere(previous => [...previous.filter(row => row.id !== item.id).slice(-19), { id: item.id, session: target.id, text: item.text, mode: item.expectedTurnId && item.mode === 'prompt' ? 'redirect' : item.mode ?? 'steer', delivery: result.status, seenPending: live.summary.pending, createdAt: requestedAt, receivedAt: Date.now() }]);
         if (selectedRef.current === item.session || selectedRef.current === target.id) setNotice('');
       } catch (error) {
         if (epoch !== authEpoch.current) return;
@@ -1563,7 +1613,7 @@ function SessionWorkspace() {
     const text = textRef.current;
     const { canSend, messageText, slashInput } = prepareMessage(text);
     const threadBrief = parseThreadCommand(text);
-    if (threadBrief !== undefined) { openThreadForm(messageInput.current, threadBrief, true); return; }
+    if (threadBrief !== undefined) { openThreadForm(session, messageInput.current, threadBrief, true); return; }
     if (!session || !canSend || pendingSwitchInput) return;
     if (inSwitch && switching) { void queueSwitchInput(switching, text); return; }
     if (slashInput) {
@@ -1676,8 +1726,8 @@ function SessionWorkspace() {
     catch { setNotice(`Fresh session unconfirmed. Check ${harnessName} before retrying.`); }
     finally { setSending(false); }
   }
-  async function branchHere(target?: string) {
-    if (!session || !available || !session.branchSessions || sending || pendingLaunch) throw new Error('Branching is unavailable.');
+  async function branchHere(session: Session, target?: string) {
+    if (!sessionAvailable(session) || !session.branchSessions || sending || pendingLaunch) throw new Error('Branching is unavailable.');
     const id = crypto.randomUUID(); setPendingLaunch({ id, selected, machine, epoch: selectionEpoch, branch: true }); setSending(true);
     try {
       const result = await api('branch', { id, session: session.id, ...(target ? { target } : {}) });
@@ -1686,12 +1736,15 @@ function SessionWorkspace() {
     } catch (error) { if ((error as { status?: number }).status) setPendingLaunch(undefined); setNotice('Branch request unconfirmed. Check the session list before retrying.'); throw error; }
     finally { setSending(false); }
   }
-  async function navigateHistory(kind: 'navigate' | 'fork', target: string, leaf: string | null) {
-    if (!session || !available || !session.tree || sending || pendingNavigation || session.question || session.summary.state !== 'idle' || session.summary.pending || outbox.some(row => sameConversation(row, session)) || settings.some(row => sameConversation(row, session))) throw new Error('Pi is not ready.');
+  function historyReadyFor(row: Session) {
+    return sessionAvailable(row) && !sending && !pendingNavigation && row.summary.state === 'idle' && !row.summary.pending && !row.question && !outbox.some(item => sameConversation(item, row)) && !settings.some(item => sameConversation(item, row));
+  }
+  async function navigateHistory(session: Session, rows: ContentEntry[], kind: 'navigate' | 'fork', target: string, leaf: string | null) {
+    if (!session.tree || !historyReadyFor(session)) throw new Error('Session is not ready.');
     // A native rewind to a prompt returns that prompt to the composer, as Pi's editor does.
-    const prompt = native && kind === 'navigate' ? liveView?.rows.map(entry => entry.row).find(row => row.kind === 'message' && row.role === 'user' && row.entryId === target) : undefined;
+    const prompt = nativeIdentity(session.localId) && kind === 'navigate' ? rows.map(entry => entry.row).find(row => row.kind === 'message' && row.role === 'user' && row.entryId === target) : undefined;
     const prefill = prompt?.kind === 'message' ? await fullMessageText(session.id, prompt).catch(() => undefined) : undefined;
-    const id = crypto.randomUUID(); setPendingNavigation({ id, machine: session.machine, source: session.localId, at: Date.now(), prefill });
+    const id = crypto.randomUUID(); setPendingNavigation({ id, machine: session.machine, source: session.localId, at: Date.now(), prefill, thread: session.id !== selected });
     const result = await api('control', { id, session: session.id, requestedAt: serverNow(), control: { kind, target, leaf } });
     if (!['accepted', 'invoked'].includes(result.status)) throw new Error('Navigation unconfirmed.');
   }
@@ -1727,11 +1780,11 @@ function SessionWorkspace() {
     try { const fresh:Inventory=await api('inventory'); for(const target of targets){ const row=fresh.sessions.find(x=>x.id===target.id);if(!row || !eligibleInactive(row,fresh.commands)){skipped++;continue;}
       const status=await requestEnd(row);
       if(status==='uncertain')throw Error();if(['accepted','invoked'].includes(status))sent++;else skipped++;
-    }setNotice(`End requested for ${sent} sessions; ${skipped} skipped.`); } catch {setNotice(`Stopped batch after ${sent} confirmed requests. Check Control activity; nothing will be retried.`);}finally{endingBatch.current=false;setBatchActive(false);}
+    }toast(`End requested for ${sent} sessions; ${skipped} skipped.`); } catch {setNotice(`Stopped batch after ${sent} confirmed requests. Check Control activity; nothing will be retried.`);}finally{endingBatch.current=false;setBatchActive(false);}
   }
-  function newThreadEntry(target: Session, primary = false): MenuGroup['entries'][number] {
+  function newThreadEntry(target: Session): MenuGroup['entries'][number] {
     return { id: 'new-thread', label: 'New thread', icon: 'branch', furtherInput: true, disabled: stale || sending,
-      title: 'Start a child thread from this conversation', run: trigger => primary ? openThreadForm(trigger) : setThreadForm({ parent: target, anchor: trigger, key: Date.now() }) };
+      title: 'Start a child thread from this conversation', run: trigger => openThreadForm(target, trigger) };
   }
   /** Limit this browser window to the thread group (or the project) of a session, or open that view in a new window. */
   function focusEntries(target: Session): MenuGroup['entries'] {
@@ -1741,6 +1794,14 @@ function SessionWorkspace() {
     const targets = [{ label: 'Focus this window on this thread group', focus: group }, ...(project ? [{ label: `Focus this window on project ${project.name}`, focus: { kind: 'project', id: project.id } as WindowFocus }] : [])];
     return [...targets.flatMap(item => [{ label: item.label, run: () => setWindowFocus(item.focus) }, { label: item.label.replace('Focus this window on', 'Open a new window on'), run: () => { window.open(focusLink(item.focus), '_blank'); } }]),
       ...(windowFocus ? [{ label: 'Show everything in this window', run: () => setWindowFocus(undefined) }] : [])];
+  }
+  function renameEntry(target: Session) {
+    return { label: 'Rename session', icon: 'rename' as const, furtherInput: true, disabled: stale, run: () => setRenaming(target) };
+  }
+  async function renameSession(target: Session, title: string) {
+    await threadMutation({ action: 'rename', session: target.id, title });
+    // The dashboard title belongs to the conversation. Mirror it to a live root's harness when supported.
+    if (!target.thread?.parent && target.advancedControls && sessionAvailable(target)) void sendControl(target, { kind: 'rename', name: title });
   }
   function pinEntry(target: Session): MenuGroup['entries'][number] {
     const pinned = familyPinned(data.pins ?? [], families, target);
@@ -1762,7 +1823,7 @@ function SessionWorkspace() {
       title: 'Archive this conversation after the host confirms the end. Keep its history.', run: () => {
         if (lifecycleBlocked(target)) return;
         const pane = conversationView(target);
-        void threadMutation({ action: 'end_archive', session: target.id, id: crypto.randomUUID() }).then(() => { setNotice('End requested. The conversation will be archived when its host confirms.'); if (pane) requestClose({ view: pane }); }, error => setNotice(error.message || `Could not end and archive the ${noun}.`));
+        void threadMutation({ action: 'end_archive', session: target.id, id: crypto.randomUUID() }).then(() => { if (pane) requestClose({ view: pane }); }, error => setNotice(error.message || `Could not end and archive the ${noun}.`));
       } }] : [])];
   }
   function lifecycleBlocked(target: Session) {
@@ -1831,7 +1892,8 @@ function SessionWorkspace() {
   }
   // One-off questions and meta requests go to a long-lived Claude session in the home directory, started on first use.
   async function sendToDispatcher(target: Session, text: string) {
-    const result = await api('control', { id: crypto.randomUUID(), session: target.id, requestedAt: serverNow(), control: { kind: target.summary.state === 'idle' ? 'prompt' : 'follow_up', text } });
+    const id = crypto.randomUUID();
+    const result = await api('control', { id, session: target.id, requestedAt: serverNow(), control: { kind: target.summary.state === 'idle' ? 'prompt' : 'follow_up', text: text + dispatcherResultHint(id) } });
     if (!['accepted', 'invoked'].includes(result.status)) throw new Error(result.status);
     noteSent(target);
     toast('Sent to the Dispatcher.', { action: { label: 'Open', run: () => openFromToast(target.id) } });
@@ -1884,7 +1946,7 @@ function SessionWorkspace() {
       if ((result.status === 'accepted' || result.status === 'invoked') && ['prompt', 'steer', 'follow_up'].includes(control.kind)) noteSent(session);
       if (control.kind === 'cancel_tools' && result.status === 'accepted') setCancelRequest({ id: request.id, session: session.id });
       if ('text' in control && control.kind !== 'slash') {
-        if (result.status === 'accepted' || result.status === 'invoked') setQueuedHere(previous => [...previous.slice(-19), { id: request.id, session: session.id, text: control.text, mode: control.kind, delivery: result.status, seenPending: session.summary.pending, createdAt: Date.now() }]);
+        if (result.status === 'accepted' || result.status === 'invoked') setQueuedHere(previous => [...previous.slice(-19), { id: request.id, session: session.id, text: control.text, mode: control.kind, delivery: result.status, seenPending: session.summary.pending, createdAt: request.requestedAt, receivedAt: Date.now() }]);
         updateComposer('', []);
       }
       return result.status === 'accepted' || result.status === 'invoked';
@@ -1912,46 +1974,46 @@ function SessionWorkspace() {
     finally { setSending(false); }
   }
   // Threads appear under their root while the family holds the open conversation, whatever the filters; otherwise only those needing attention do.
-  const familyView = (family: FamilyRow<Session>, pinned: boolean) => {
+  const familyView = (family: FamilyRow<Session>) => {
     const open = familyHolds(family, [session, threadSession, focusedSession]);
     const attention = (row: Session) => threadNeedsAttention(row, activityFor(row).kind);
-    const mode = familyModes.get(conversationKey(family.root));
-    return pinned ? pinnedFamilyDisplay(family, open, attention, families, mode) : { ...familyDisplay(family, open, attention, mode), branches: undefined };
+    return familyTree(family, open, attention, families, familyModes);
   };
   const badgesFor = (s: Session) => <SessionBadges remote={data.localLaunchTarget?.id && data.localLaunchTarget.id !== s.machine ? machineLabel(s.machine) : undefined} attention={s.summary.needsAttention} fresh={newSessions.some(row => sameConversation(row, s))} providerIssue={s.summary.providerIssue?.kind} />;
-  function renderSidebarSession(s: Session, pinned = false, groupedByLabel = false, child?: FamilyChild<Session>, group?: { family: FamilyRow<Session>; view: ReturnType<typeof familyView> }) {
+  function renderSidebarSession(s: Session, pinned = false, groupedByLabel = false, branch?: ThreadBranch<Session>, family?: FamilyRow<Session>) {
+    const child = !family && branch;
+    const expanded = !!branch?.children.length;
     // Thread rows carry no label.
     const label = child ? undefined : data.labels?.find(label => label.id === s.labelId);
     const root = families.parentOf(s) && !threadHidden(s) ? families.rootOf(s) : undefined;
     const lead = child ? child.prefix : root ? threadTitle(root) : undefined;
     const pinnedRow = !query && !child && pinnedSessions.some(row => row.id === s.id);
-    const { family, view } = group ?? {};
     const activity = activityFor(s);
-    const dots = view?.dots.map(row => { const item = activityFor(row); return { key: row.id, kind: item.kind, label: `${threadTitle(row)}: ${item.label}` }; }) ?? [];
+    const dots = branch?.dots.map(row => { const item = activityFor(row); return { key: row.id, kind: item.kind, label: `${threadTitle(row)}: ${item.label}` }; }) ?? [];
     // A collapsed family stands in for its focused member only when that member has no row.
     const current = !!focusedSession && (sameConversation(s, focusedSession)
-      || !!family && !!view && familyHolds(family, [focusedSession]) && !view.shown.some(item => sameConversation(focusedSession, item.session)));
+      || !!branch?.dots.some(item => sameConversation(focusedSession, item)));
     const lastActivity = family ? familyLatest(family) : s.orderAt;
     const side = workspaceMainSide && (s.id === session?.id ? workspaceMainSide : s.id === threadSession?.id ? workspaceMainSide === 'left' ? 'right' : 'left' : undefined);
     const unreadRow = !s.thread?.archived && !isArchived(s) && isSessionUnread(s);
-    return <div key={s.id} className="workspace-session-row"><SessionLink machine={machine} session={s.id} blocked={sending} current={current} {...sessionDragProps({ id: s.id, title: sessionName(s), thread: !!root, accepts: dragged => { const row = data.sessions.find(item => item.id === dragged); return !!row && canMoveUnder(families, row, s); }, move: moveThreadTo, ...(pinnedRow ? { reorder: { accepts: dragged => pinnedSessions.some(row => row.id === dragged), place: (dragged, before) => placePin(dragged, s, before) } } : {}) })} className={`session-row ${label ? 'has-label' : ''} ${current ? 'selected' : ''} ${unreadRow ? 'is-unread' : ''} ${family?.muted || child?.context ? 'thread-context' : ''} ${s.status !== 'online' || stale ? 'disconnected' : ''} ${!pinned && matchBySession.has(s.id) ? 'has-match' : ''} ${newSessions.some(row => sameConversation(row, s)) ? 'new-session' : ''}`} title={`${sessionName(s)} · ${machineLabel(s.machine)} · ${activity.hint}${unreadRow ? ' · Unread completion.' : ''}${lastActivity ? ` Last activity: ${new Date(lastActivity).toLocaleString()}.` : ''}`} key={s.id} onNavigate={() => { selectInlineSession(s); return false; }}>
+    return <div key={s.id} className="workspace-session-row">
+      {branch?.expandable && <button type="button" className="thread-group-toggle icon-button" aria-expanded={expanded} aria-label={`${expanded ? 'Collapse' : 'Expand'} threads of ${sessionName(s)}`} onClick={() => setFamilyMode(s, expanded ? 'collapsed' : 'expanded')}><ActionIcon name="chevron-right" /></button>}
+      <SessionLink machine={machine} session={s.id} blocked={sending} current={current} {...sessionDragProps({ id: s.id, title: sessionName(s), thread: !!root, accepts: dragged => { const row = data.sessions.find(item => item.id === dragged); return !!row && canMoveUnder(families, row, s); }, move: moveThreadTo, ...(pinnedRow ? { reorder: { accepts: dragged => pinnedSessions.some(row => row.id === dragged), place: (dragged, before) => placePin(dragged, s, before) } } : {}) })} className={`session-row ${label ? 'has-label' : ''} ${current ? 'selected' : ''} ${unreadRow ? 'is-unread' : ''} ${branch?.context ? 'thread-context' : ''} ${s.status !== 'online' || stale ? 'disconnected' : ''} ${!pinned && matchBySession.has(s.id) ? 'has-match' : ''} ${newSessions.some(row => sameConversation(row, s)) ? 'new-session' : ''}`} title={`${sessionName(s)} · ${machineLabel(s.machine)} · ${activity.hint}${unreadRow ? ' · Unread completion.' : ''}${lastActivity ? ` Last activity: ${new Date(lastActivity).toLocaleString()}.` : ''}`} key={s.id} onNavigate={() => { selectInlineSession(s); return false; }}>
       <span className="sidebar-row-line"><StatusDot status={activity.kind} title={activity.hint} /><HarnessMark harness={nativeIdentity(s.localId)?.harness} /><strong>{lead && <ThreadPrefix title={lead} />}{sessionName(s)}{outbox.some(item => sameConversation(item, s) && item.uploads?.length && item.uploadStatus === 'attention') && <span className="upload-attention-dot" role="img" aria-label="Upload needs attention" title="Upload needs attention" />}</strong>{side && <SplitPaneMark side={side} />}{dots.length > 0 && <ThreadDots dots={dots} />}{badgesFor(s)}<span className="sr-only">{activity.label} · {machineLabel(s.machine)}{unreadRow && ' · Unread completion'}</span>{label && !groupedByLabel && <span className="session-row-label"><LabelPill label={label} /></span>}</span>
       {!pinned && matchBySession.has(s.id) && <span className="session-match"><span className="search-excerpt">{matchBySession.get(s.id)!.excerpt}</span><SearchMatchMeta title={matchBySession.get(s.id)!.source === 'title'} at={matchBySession.get(s.id)!.at} /></span>}
-    </SessionLink>{family && view && (view.shown.length > 0 || dots.length > 0) && <button type="button" className="thread-group-toggle icon-button" aria-expanded={view.shown.length > 0} aria-label={`${view.shown.length > 0 ? 'Collapse' : 'Expand'} threads of ${sessionName(s)}`} title={view.shown.length > 0 ? 'Collapse the thread group' : 'Show every thread of this group'} onClick={() => setFamilyMode(s, view.shown.length > 0 ? 'collapsed' : 'expanded')}><ActionIcon name="chevron-right" /></button>}<CommandMenu placement="icon" size="sm" align="end" portal label={`Sidebar actions: ${sessionName(s)}`} triggerContent={<ActionIcon name="more" />}
+    </SessionLink><CommandMenu placement="icon" size="sm" align="end" portal label={`Sidebar actions: ${sessionName(s)}`} triggerContent={<ActionIcon name="more" />}
       groups={[{ label: 'Open session', entries: sessionDestinations.map(({ where, label }) => ({ label, run: () => openInPane(s, focusedPane.current, where, true) })) },
-        { label: 'Session', entries: [...(data.launchSessions ? [newThreadEntry(s)] : []), ...(!isDispatcher(s) ? [pinEntry(s)] : []), archiveEntry(s), ...endEntries(s)] },
+        { label: 'Session', entries: [renameEntry(s), ...(data.launchSessions ? [newThreadEntry(s)] : []), ...(!isDispatcher(s) ? [pinEntry(s)] : []), archiveEntry(s), ...endEntries(s)] },
         { label: 'This window', entries: focusEntries(s) }]} /></div>;
   }
   function renderFamily(root: Session, groupedByLabel = false, pinned = false) {
     const known = familyByRoot.get(conversationKey(root)); const family = known?.root.id === root.id ? known : undefined;
-    const view = family && familyView(family, pinned);
+    if (!family) return renderSidebarSession(root, pinned, groupedByLabel);
     const renderBranch = (branch: ThreadBranch<Session>): React.ReactNode => <React.Fragment key={branch.session.id}>
-      {renderSidebarSession(branch.session, pinned, groupedByLabel, branch)}
-      {branch.children.length > 0 && <ThreadGroup rootTitle={threadTitle(branch.session)}>{branch.children.map(renderBranch)}</ThreadGroup>}
+      {renderSidebarSession(branch.session, pinned, groupedByLabel, branch, branch.session === root ? family : undefined)}
+      {branch.children.length > 0 && <ThreadGroup rootTitle={sessionName(branch.session)}>{branch.children.map(renderBranch)}</ThreadGroup>}
     </React.Fragment>;
-    return <React.Fragment key={root.id}>{renderSidebarSession(root, pinned, groupedByLabel, undefined, family && view ? { family, view } : undefined)}
-      {view?.shown.length ? <ThreadGroup rootTitle={sessionName(root)}>{view.branches ? view.branches.map(renderBranch) : view.shown.map(item => renderSidebarSession(item.session, pinned, groupedByLabel, item))}</ThreadGroup> : null}
-    </React.Fragment>;
+    return renderBranch(familyView(family));
   }
   function replyToMessage(entry: ContentEntry) {
     if (!session || selectedRef.current !== session.id || closing) return;
@@ -1961,6 +2023,28 @@ function SessionWorkspace() {
     if (!insertion) return;
     updateComposer(draft, attachmentsRef.current, insertion.text); setNotice('');
     messageInput.current?.focus({ preventScroll: true });
+  }
+  function previewCommentTarget(source: string) {
+    const address = sessionIdentity(source);
+    const target = address ? sessionForAddress(address, data.sessions) : data.sessions.find(row => row.id === source);
+    if (!target && !address) return;
+    return {
+      key: conversationKey(target ?? address!), name: target ? sessionName(target) : 'Original session',
+      send(comments: Map<string, string>) {
+        if (!target || !sessionAvailable(target)) return 'Reconnect the original session to send these comments.';
+        const handoff = projection.handoffFor(target.id);
+        if (handoff && handoff.phase !== 'stopped' && (handoff.phase !== 'complete' || handoff.hold)) return 'Finish the harness switch before sending these comments.';
+        const text = [...comments].map(([file, note]) => `${insertFileReference('', 0, file).text.trimEnd()}\n${note.trim()}`).join('\n\n');
+        const problem = oversize(text, target); if (problem) return problem;
+        const native = nativeIdentity(target.localId);
+        const mode = acpHarness(native?.harness) ? 'prompt' : deliveryModes.read(target, native && native.harness !== 'claude' ? 'prompt' : 'steer');
+        const deliver = delivery(target, mode, sending, true);
+        if (!deliver.ready) return 'This session is busy. Your comments are still here.';
+        if (!queueMessage(target, crypto.randomUUID(), text, deliver.sendMode, [], () => undefined)) return 'Could not save the message. Your comments are still here.';
+        toast(`Comments queued for ${sessionName(target)}.`);
+        return '';
+      },
+    };
   }
   function referenceFile(source: string, path: string): string {
     const input = messageInput.current;
@@ -1975,7 +2059,14 @@ function SessionWorkspace() {
   }
   const timelineActions = useRef({ branchHere, send, navigateHistory, replyToMessage, referenceFile });
   timelineActions.current = { branchHere, send, navigateHistory, replyToMessage, referenceFile };
-  const historyReady = !!session && available && !sending && !pendingNavigation && session.summary.state === 'idle' && !session.summary.pending && !session.question && !outbox.some(row => sameConversation(row, session)) && !settings.some(row => sameConversation(row, session));
+  const historyReady = !!session && historyReadyFor(session);
+  function withHistory(row: Session, rows: ContentEntry[], transcript: React.ReactElement) {
+    const available = sessionAvailable(row);
+    return <ConversationHistory key={transcript.key} session={row.id} version={rows.at(-1)?.row.id} available={available} ready={historyReadyFor(row)} enabled={!!row.tree}
+      branch={row.branchSessions ? target => timelineActions.current.branchHere(row, target) : undefined} branchReady={available && !sending && !pendingLaunch}
+      load={async offset => treePage.parse((await api('tree', { session: row.id, offset })).page)}
+      navigate={(kind, target, leaf) => timelineActions.current.navigateHistory(row, rows, kind, target, leaf)}>{transcript}</ConversationHistory>;
+  }
   const historyConfirmed = available && !!snapshot && Math.abs(Date.now() - snapshot.fetchedAt) <= CONTENT_FRESH_MS && liveView?.rows.length === (contentMeta?.compactRowCount ?? contentMeta?.rowCount);
   const historyBranchReady = available && !sending && !pendingLaunch;
   const agyReaders = React.useMemo(() => new MessageReaders(), [loggedIn]);
@@ -1985,7 +2076,7 @@ function SessionWorkspace() {
   const previousConversation = React.useMemo(() => previousFor(session, inventory.sessions, inventory.harnessSwitches ?? [], api), [session, inventory.sessions, inventory.harnessSwitches]);
   const timeline = React.useMemo(() => {
     if (!session || session.content?.mode !== 'live' || !liveView) return undefined;
-    return <ThreadActionsContext.Provider value={data.launchSessions ? threadActions : undefined}><BackgroundTool.Provider value={session.backgroundTools && !sending ? id => void timelineActions.current.send({ kind: 'background_tool', tool: id }) : undefined}><ReaderContext.Provider value={messageReaders}><FileContext.Provider value={{ session: session.id, available: available && previewSupported, unavailableReason: previewUnavailable, folderApproval: !!session.folderApproval, sessionGrant: native?.harness === 'agy', largeFileReads: !!session.largeFileReads, reference: path => timelineActions.current.referenceFile(session.id,path) }}><ConversationHistory key={`tree/${timelineKey}`} session={session.id} version={liveView.rows.at(-1)?.row.id} available={available} ready={historyReady} enabled={!!session.tree} branch={session.branchSessions ? target => timelineActions.current.branchHere(target) : undefined} branchReady={historyBranchReady} load={async offset => treePage.parse((await api('tree', { session: session.id, offset })).page)} navigate={(kind, target, leaf) => timelineActions.current.navigateHistory(kind, target, leaf)}><Conversation previous={previousConversation} positions={positions} onReply={entry => timelineActions.current.replyToMessage(entry)} historyCache={historyCache} controlsTarget={conversationControls} key={timelineKey} content={liveView} clockOffset={clockOffset} confirmed={!!historyConfirmed} sessionId={session.id} cancelTools={session.cancelTools && !sending ? id => { if (window.confirm('Cancel all tools running in this turn and continue with queued messages? Changes already made remain.')) void timelineActions.current.send({ kind: 'cancel_tools', tool: id }); } : undefined} loadHistory={async (before, signal) => historyPage.parse((await api('history', { session: session.id, before, compact: true }, signal)).page)} /></ConversationHistory></FileContext.Provider></ReaderContext.Provider></BackgroundTool.Provider></ThreadActionsContext.Provider>;
+    return <ThreadActionsContext.Provider value={data.launchSessions ? threadActions : undefined}><BackgroundTool.Provider value={session.backgroundTools && !sending ? id => void timelineActions.current.send({ kind: 'background_tool', tool: id }) : undefined}><ReaderContext.Provider value={messageReaders}><FileContext.Provider value={{ session: session.id, available: available && previewSupported, unavailableReason: previewUnavailable, folderApproval: !!session.folderApproval, sessionGrant: native?.harness === 'agy', largeFileReads: !!session.largeFileReads, reference: path => timelineActions.current.referenceFile(session.id,path) }}>{withHistory(session, liveView.rows, <Conversation previous={previousConversation} positions={positions} onReply={entry => timelineActions.current.replyToMessage(entry)} historyCache={historyCache} controlsTarget={conversationControls} key={timelineKey} content={liveView} clockOffset={clockOffset} confirmed={!!historyConfirmed} sessionId={session.id} cancelTools={session.cancelTools && !sending ? id => { if (window.confirm('Cancel all tools running in this turn and continue with queued messages? Changes already made remain.')) void timelineActions.current.send({ kind: 'cancel_tools', tool: id }); } : undefined} loadHistory={async (before, signal) => historyPage.parse((await api('history', { session: session.id, before, compact: true }, signal)).page)} />)}</FileContext.Provider></ReaderContext.Provider></BackgroundTool.Provider></ThreadActionsContext.Provider>;
   }, [threadActions, data.launchSessions, positions, messageReaders, timelineKey, session, liveView, available, previewSupported, previewUnavailable, historyReady, historyBranchReady, historyConfirmed, historyCache, conversationControls, clockOffset, sending, previousConversation]);
   const savedInputs = React.useMemo(() => <SavedInputs store={drafts} messages={savedFollowups.map(row => ({ ...row, text: outboxRef.current.find(item => item.id === row.id)?.text ?? row.text }))} changed={row => { if (session && row.value.kind === 'composer' && sameConversation(row.scope, logicalScope ?? session)) { for (const item of attachmentsRef.current) uploader.current?.discard(item.id); textRef.current = ''; updateText(''); attachmentsRef.current = []; updateAttachments([]); replyRef.current = undefined; updateReply(undefined); setDraftError(''); } setRecoveryRevision(value => value + 1); }} />, [drafts, savedFollowups, outbox, session?.machine, session?.localId, recoveryRevision]);
   const handoffBlocked = startingSwitch || stale || closing || sending || uploadBusy || !!pendingNavigation || !!pendingLaunch || !!draftError;
@@ -2142,7 +2233,7 @@ function SessionWorkspace() {
     <form className="login-form" aria-busy={signingIn} onSubmit={async e => { e.preventDefault(); if (signingIn) return; const fields = new window.FormData(e.currentTarget); setSigningIn(true); try { await api('login', { token: String(fields.get('token') ?? ''), ...(fields.get('remember') ? { remember: true } : {}) }); authEpoch.current++; setAuthChecked(true); setLoggedIn(true); setNotice(''); } catch { setNotice('Couldn\'t sign in. Check that the token matches this coordinator.'); } finally { setSigningIn(false); } }}>
       <label htmlFor="credential">Admin credential</label><input id="credential" name="token" type="password" autoComplete="current-password" required aria-describedby="credential-help" />
       <p id="credential-help" className="muted">Read the generated admin-token file in the coordinator’s user-local state directory using a local editor, outside any agent session. Paste it only here, never into a prompt or URL.</p><label className="remember-session"><input type="checkbox" name="remember" />Keep me signed in for 30 days on this device</label><button className="primary" disabled={signingIn}>{signingIn ? 'Signing in…' : 'Log in'}</button>
-    </form><p role="alert" className="notice">{notice}</p><footer className="login-footer">Single-user administrative access · Tailnet only<br />Machine authorization happens separately, from a terminal.</footer>
+    </form><p role="alert" className="notice">{notice}</p><footer className="login-footer">Single-user administrative access<br />Connect a computer in Settings &gt; Machines.</footer>
   </div></main>;
   const sharedFiles = session && <SessionFiles access={{ session: session.id, available: available && previewSupported, unavailableReason: previewUnavailable, folderApproval: !!session.folderApproval, sessionGrant: native?.harness === 'agy', largeFileReads: !!session.largeFileReads, reference: path => timelineActions.current.referenceFile(session.id, path) }} content={liveView} online={available} request={api} />;
   const needsYouCount = workSummary.counts.needsYou;
@@ -2228,7 +2319,6 @@ function SessionWorkspace() {
     onCancelWakeup={id => cancelWakeups([id])}
   />;
   const familyActions = {
-    rename: (row: Session, title: string) => threadMutation({ action: 'rename', session: row.id, title }).then(() => true, reason => { setNotice((reason as Error).message || 'Could not rename the thread.'); return false; }),
     openAsMain: (row: Session) => { if (sending) return; prepareSessionSelection(row); navigate(sessionPath(machine, row.id)); },
   };
   function familyOf(row: Session) {
@@ -2247,12 +2337,7 @@ function SessionWorkspace() {
     const { main, threads } = familyOf(row);
     const starting = pendingThreads.some(pending => pending.parent === main.id || threads.some(thread => thread.id === pending.parent));
     if (!threads.length && !starting) return;
-    const primary = view === 'main';
-    function start() {
-      if (primary) openThreadForm();
-      else if (stale) setNotice('Thread launching is unavailable on this coordinator.');
-      else setThreadForm({ parent: row, key: Date.now() });
-    }
+    const start = () => openThreadForm(row);
     return <ThreadMenu main={main} threads={threads} selected={row.id} starting={starting} activity={activityFor} hasDraft={threadDraft}
       onSelect={target => openFamilyTab(target, view)} onNew={data.launchSessions ? start : undefined} />;
   }
@@ -2300,7 +2385,8 @@ function SessionWorkspace() {
     const copy = (what: string, value: string) => () => { void (async () => { try { await navigator.clipboard.writeText(value); toast(`${what} copied.`, { tone: 'success', timeout: 3500 }); } catch { toast(`Unable to copy the ${what.toLowerCase()}.`, { tone: 'danger' }); } })(); };
     return [
       { label: 'Conversation', entries: [
-        ...(data.launchSessions ? [newThreadEntry(t, primary)] : []),
+        renameEntry(t),
+        ...(data.launchSessions ? [newThreadEntry(t)] : []),
         ...(!tNative || t.lifecycle?.newSession ? [{ id: 'clear', label: 'Clear conversation', icon: 'clear' as const, disabled: clearBlocked, title: 'Clear context and start fresh here; old history, terminal and directory are kept', run: () => void newSessionHere(t) }] : []),
         ...(!tNative || compactable ? [{ id: 'compact', label: 'Compact context', icon: 'compact' as const, disabled: !compactable || !!blocked, title: !compactable ? `Compaction is unavailable for ${tHarness}.` : blocked || 'Compact context', run: () => void sendControl(t, { kind: 'compact' }) }] : []),
       ] },
@@ -2351,7 +2437,7 @@ function SessionWorkspace() {
     const rowNative = !!nativeIdentity(row.localId), rowAvailable = sessionAvailable(row) && !sending && !pendingNavigation;
     const latest = (kind: 'reload' | 'restart') => data.reloads?.filter(job => job.session === row.id && (job.kind ?? 'reload') === kind).sort((a, b) => b.created - a.created)[0];
     return <>
-      {primary && !rowNative && <span id="conversation-history-control" className="sheet-history-control" />}
+      {!rowNative && <span id={`conversation-history-control/${row.id}`} className="sheet-history-control" />}
       {!rowNative && <DeferredReload compact key={`reload/${row.id}`} session={row.id} available={rowAvailable && supportsExtensionReload(row.localId, row.advancedControls)} job={latest('reload')} queue={queueReloads} cancel={cancelReloads} />}
       {row.lifecycle?.restart && <DeferredReload compact kind="restart" key={`restart/${row.id}`} session={row.id} available={rowAvailable} job={latest('restart')} queue={queueReloads} cancel={cancelReloads} />}
       {primary && row.files && !rowNative && <button type="button" className="sheet-action" aria-label="Clean unused uploads" disabled={!available || cleaningUploads || !!attachmentIssue} title="Remove unreferenced uploads from this session. Files linked in sent messages or the current draft are kept; unlinked files expire after 24 hours." onClick={() => void cleanUploads()}><ActionIcon name="clean" /><span>{cleaningUploads ? 'Cleaning' : 'Clean uploads'}</span></button>}
@@ -2371,7 +2457,7 @@ function SessionWorkspace() {
     if (handoff && (handoff.phase !== 'complete' || handoff.hold) && handoff.phase !== 'stopped') bound.switching = handoff;
     const { id, thread, placement, close } = config;
     const title = sessionName(row);
-    const rename = row.thread?.parent || row.thread?.title ? familyActions.rename : (target: Session, name: string) => sendControl(target, { kind: 'rename', name });
+    const rename = stale ? undefined : renameEntry(row).run;
     const focus = () => document.getElementById(tabPanelId(id, row.id))?.querySelector('textarea')?.focus({ preventScroll: true });
     const tools = paneTools(row, bound, thread ? () => threadInput.current?.focus({ preventScroll: true }) : focus);
     const pending = settings.find(item => sameConversation(item, row));
@@ -2381,16 +2467,16 @@ function SessionWorkspace() {
       const ref = parent, above = data.sessions.find(item => sameConversation(item, ref)); if (!above) break;
       threadPath.unshift(sessionName(above)); parent = above.thread?.parent;
     }
-    return { id, title, threadPath: threadPath.length ? threadPath : undefined, kind: thread ? 'thread' : 'session', activity: activityFor(row), placement, close, organization: paneOrganization(row),
-      header: <SessionPaneHeader key={conversationKey(row)} className="lane-bar" session={row} title={title} kind={thread ? 'thread' : 'session'} activity={activityFor(row)} badges={badgesFor(row)} rename={name => rename(row, name)} label={labelProps(row)}
+    return { id, title, rename, threadPath: threadPath.length ? threadPath : undefined, kind: thread ? 'thread' : 'session', activity: activityFor(row), placement, close, organization: paneOrganization(row),
+      header: <SessionPaneHeader key={conversationKey(row)} className="lane-bar" session={row} title={title} kind={thread ? 'thread' : 'session'} activity={activityFor(row)} badges={badgesFor(row)} rename={rename} label={labelProps(row)}
         groups={sessionMenu(row, false)} quick={wideActions && !compactPaneHeader}
         details={<SessionPanel key={row.id} info={<SessionFacts session={row} machineName={machineLabel(row.machine)} />} records={<ConversationCards session={row.id} load={requestConversationRecords} />}
           manage={organizeSession(row, sessionAvailable(row))} activity={<SessionActivity session={row} commands={data.commands} available={sessionAvailable(row)} clockOffset={clockOffset} />} maintenance={maintenanceFor(row, false)} />} />,
-      body: <ThreadPane id={id} session={row} previous={previousFor(row, inventory.sessions, inventory.harnessSwitches ?? [], api)} title={title} sessionTab={!thread} swipe={sessionSwipe} outbox={bound} usage={tools.usage} tools={tools.tools} input={thread ? threadInput : undefined} newThreadRef={start => { if (start) paneNewThread.current.set(id, start); else paneNewThread.current.delete(id); }}
+      body: <ThreadActionsContext.Provider value={data.launchSessions ? actionsForParent(row) : undefined}><ThreadPane id={id} session={row} withHistory={(rows, transcript) => withHistory(row, rows, transcript)} previous={previousFor(row, inventory.sessions, inventory.harnessSwitches ?? [], api)} title={title} sessionTab={!thread} swipe={sessionSwipe} outbox={bound} usage={tools.usage} tools={tools.tools} input={thread ? threadInput : undefined} newThreadRef={start => { if (start) paneNewThread.current.set(id, start); else paneNewThread.current.delete(id); }}
         toolbar={mode => <ComposerSettings session={row} threadMenu={familyMenu(row, id)} delivery={mode} stale={stale} closing={endRequests.current.has(row.id)} pending={pending} queueSetting={(kind, value) => queueSetting(row, kind, value)} request={api} commands={data.commands}
           send={control => void sendControl(row, control)} modelLists={data.modelLists} pinnedModels={data.pinnedModels} onPinnedChange={changePinnedModels} stageAgySkip={row.agySkip ? enabled => void stageAgySkip(row, enabled) : undefined} />}
         pendingBar={pending && <PendingSettingsBar session={row} pending={pending} available={row.controllable && !stale} clear={() => clearSettings(row)} />} contentCache={contentCache} historyCache={historyCache} drafts={drafts} request={api} stale={stale} inventoryAt={lastUpdate} clockOffset={clockOffset}
-        onResume={row.resumable ? requestId => api('resume', { id: requestId, session: row.id }) : undefined} machineName={machineLabel(row.machine)} />,
+        onResume={row.resumable ? requestId => api('resume', { id: requestId, session: row.id }) : undefined} machineName={machineLabel(row.machine)} /></ThreadActionsContext.Provider>,
     };
   }
   const conversationPanes: WorkspaceView[] = [];
@@ -2463,11 +2549,12 @@ function SessionWorkspace() {
           ...(data.workspaces ? [{ id: 'workspaces', label: 'Workspaces', icon: 'workspace-settings' as const, content: () => <>{!!data.workspaceApprovalCount && <CommandButton size="sm" aria-haspopup="dialog" onClick={() => window.dispatchEvent(new window.Event(OPEN_APPROVALS))}>Review approval requests ({data.workspaceApprovalCount})</CommandButton>}<WorkspaceSettings spaces={data.workspaces!} rules={data.workspaceRules} create={createWorkspace} setAccess={async (source, target, access) => { await changeWorkspace({ action: 'set_access', source, target, access }); }} /></> }] : []),
           { id: 'projects', label: 'Projects', icon: 'projects', content: () => <ProjectsPanel state={projectState} mutate={changeProjects} bretto={brettoRequest} onNotice={setNotice} /> },
           ...(data.sessionTemplates ? [{ id: 'templates', label: 'Templates', icon: 'templates' as const, content: () => <TemplatesPanel request={mutation => api('session-templates', mutation)} machineLabel={machineLabel} labels={data.labels ?? []} /> }] : []),
+          { id: 'agent-profiles', label: 'Agent profiles', icon: 'profile', content: () => <AgentProfiles key={session?.id} session={session?.id} title={session && sessionName(session)} api={api} /> },
           { id: 'workflows', label: 'Workflows', icon: 'workflow', content: () => <WorkflowLibrary names={{ labels: data.labels ?? [], projects: projectState.projects, workspaces: data.workspaces ?? [], sessions: data.sessions }} current={session && { id: session.id, machine: session.machine, localId: session.localId }} /> },
           { id: 'channels', label: 'Channels', icon: 'notifications', content: () => <ChannelsPanel workspaces={data.workspaces ?? []} sessions={[...new Map(data.sessions.map(row => [`${row.machine}/${row.localId}`, { machine: row.machine, localId: row.localId, name: sessionName(row) }])).values()].sort((a, b) => a.name.localeCompare(b.name))} /> },
           { id: 'links', label: 'Links', icon: 'open', content: () => <LinksPanel /> },
           { id: 'providers', label: 'Providers', icon: 'providers', content: () => <ProviderLoginPanel targets={data.launchTargets} /> },
-          { id: 'machines', label: 'Machines', icon: 'machine', content: () => <PeerSettings machines={data.machines} update={async (machine, enabled) => { await api('peer-machines', { machine, enabled }); setData(previous => ({ ...previous, machines: previous.machines.map(value => value.id === machine ? { ...value, peers: Number(enabled) } : value) })); }} /> },
+          { id: 'machines', label: 'Machines', icon: 'machine', content: () => <><VoiceSettings api={api} /><PeerSettings machines={data.machines} update={async (machine, enabled) => { await api('peer-machines', { machine, enabled }); setData(previous => ({ ...previous, machines: previous.machines.map(value => value.id === machine ? { ...value, peers: Number(enabled) } : value) })); }} /></> },
           { id: 'recovery', label: 'Recovery', icon: 'recovery', warning: !!(storageProblem || draftError || followups?.usage().nearLimit), content: () => <section className="dialog-stack recovery-settings"><h3>Recovery</h3>
               <FooterSection className="followup-storage"><summary>Saved messages{savedFollowups.length ? ` · ${savedFollowups.length}` : ''}</summary><p>Messages stay on this device until the session confirms receipt. Logging out does not erase them. Export important text through Saved inputs before clearing copies.</p>{storageProblem && <p role="status">Browser storage needs attention. Messages will not be sent without saving first.</p>}<CommandButton variant="danger" onClick={clearFollowups}>Clear saved messages</CommandButton></FooterSection>
               {session && <FollowupBackups rows={savedFollowups.filter(row => sameConversation(row, session))} restore={restoreFollowup} forget={forgetFollowup} />}
@@ -2476,9 +2563,9 @@ function SessionWorkspace() {
         ]} />
       </footer>
   );
-  const mainThreadTitle = !!(session?.thread?.parent || session?.thread?.title);
+  const renameMain = session && !stale ? renameEntry(session).run : undefined;
   const mainHeader = session ? <SessionPaneHeader key={conversationKey(session)} session={session} title={sessionName(session)} kind="session" activity={activityFor(session)} badges={badgesFor(session)} label={labelProps(session)}
-      rename={name => mainThreadTitle ? familyActions.rename(session, name) : send({ kind: 'rename', name })} renameDisabled={mainThreadTitle ? stale : !canManage} busy={sending}
+      rename={renameMain}
       groups={sessionMenu(session, true)} quick={wideActions && !compactPaneHeader} files={sharedFiles}
       details={
         <SessionPanel key={session.id} records={<ConversationCards session={session.id} load={requestConversationRecords} />} info={<>{jumpConversations(data.sessions.filter(row => row.machine === session.machine && (row.localId === session.handoffFrom || row.handoffFrom === session.localId))).map(row => <p key={row.id}><SessionLink machine={machine} session={row.id} blocked={sending} onNavigate={() => { selectInlineSession(row); return false; }}>{row.localId === session.handoffFrom ? 'Handoff from' : 'Handoff to'} {harnessLabel(nativeIdentity(row.localId)?.harness)}: {sessionName(row)}</SessionLink>{row.localId === session.handoffFrom && supportsHarnessHandoff(nativeIdentity(row.localId)?.harness ?? 'pi', native?.harness ?? 'pi') && <button type="button" disabled={handoffBlocked || !!handoff || !available} onClick={event => {
@@ -2503,7 +2590,7 @@ function SessionWorkspace() {
         </>} maintenance={maintenanceFor(session, true)} />} /> : data.sessions.length > 0 ? workHeader : <PaneHeading name="Sessions" />;
   const paneMatches = panePick ? [...new Map(data.sessions.slice().reverse().map(row => [conversationKey(row), row])).values()].reverse().filter(row => `${sessionName(row)} ${machineLabel(row.machine)} ${row.summary.cwd}`.toLowerCase().includes(paneQuery.trim().toLowerCase())) : [];
   const jumpCandidates = mentionCandidates;
-  return <OpenSessionLink.Provider value={openLinkStable}><SessionMessageJump.Provider value={messageJump}><SessionMentionSource.Provider value={mentionSource}><SessionHarness.Provider value={native?.harness}><PreviewSessionContext.Provider value={previewSessions}><FilePreviewHost tiled initialPreviews={restoredWorkspace?.previews} restorePreview={(preview, close) => {
+  return <OpenSessionLink.Provider value={openLinkStable}><SessionMessageJump.Provider value={messageJump}><SessionMentionSource.Provider value={mentionSource}><SessionHarness.Provider value={native?.harness}><PreviewSessionContext.Provider value={previewSessions}><PreviewComments target={previewCommentTarget}><FilePreviewHost tiled initialPreviews={restoredWorkspace?.previews} restorePreview={(preview, close) => {
     const address = sessionIdentity(preview.session);
     const row = address ? sessionForAddress(address, data.sessions) : data.sessions.find(item => item.id === preview.session);
     return <RestoredPreview preview={preview} close={close} context={row && { session: row.id, available: row.controllable && !stale && (row.filePreviews ?? !!row.files), folderApproval: !!row.folderApproval, sessionGrant: nativeIdentity(row.localId)?.harness === 'agy', largeFileReads: !!row.largeFileReads, reference: path => timelineActions.current.referenceFile(row.id, path) }} />;
@@ -2512,12 +2599,14 @@ function SessionWorkspace() {
     {handoff && <HandoffReview returnFocus={handoffTrigger} intent={handoff} sessions={data.sessions} commands={data.commands} disabled={handoffBlocked} modelLists={data.modelLists} pinnedModels={data.pinnedModels} onPinnedChange={changePinnedModels}
       available={!!handoffSource && (!!handoff.destination || !!handoffLauncher && (handoff.kind === 'pi' || !!handoffLauncher.harnesses?.includes(handoff.kind)))}
       request={api} open={openHandoff} close={message => { setHandoff(undefined); if (message) setNotice(message); }} />}
+    {renaming && <RenameSession title={sessionName(renaming)} save={title => renameSession(renaming, title)} close={() => setRenaming(undefined)} />}
     {panePick && <CommandDialog title={`Open session: ${sessionDestinations.find(item => item.where === panePick.where)!.label}`} size="md" onClose={() => setPanePick(undefined)}>
       <div className="workspace-session-picker"><CommandInput aria-label="Find a session to open" placeholder="Search by session, host, or directory" data-initial-focus value={paneQuery} onChange={event => setPaneQuery(event.target.value)} />
         <div className="workspace-session-picker-list">{paneMatches.slice(0, 60).map(row => <CommandButton variant="ghost" key={row.id} aria-label={sessionName(row)} onClick={() => openInPane(row, panePick.beside, panePick.where)}>{sessionName(row)}<small>{machineLabel(row.machine)} · {row.summary.cwd}</small></CommandButton>)}</div>
         {!paneMatches.length ? <DialogCopy>No matching sessions.</DialogCopy> : paneMatches.length > 60 && <DialogCopy>Showing 60 of {paneMatches.length} matches. Type to narrow the list.</DialogCopy>}
       </div>
     </CommandDialog>}
+    {voicePair && <VoiceApproval request={voicePair} api={api} close={() => setVoicePair(undefined)} />}
     {searchOpen && <CommandDialog title="Search or ask" size="lg" className="search-dialog" onClose={() => { setSearchOpen(false); setSearchQuery(''); }}>
       <div className="search-field"><label className="sr-only" htmlFor="session-search">Search sessions</label><input id="session-search" data-initial-focus type="search" autoComplete="off" maxLength={160} value={searchQuery} placeholder="Search sessions, or ask the Dispatcher…" aria-keyshortcuts="Meta+Shift+K Control+Shift+K" onKeyDown={event => {
         if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && searchQuery.trim()) { event.preventDefault(); void askFromSearch(); return; }
@@ -2534,7 +2623,10 @@ function SessionWorkspace() {
     {threadForm && threadParent && <ThreadCreateDialog key={threadForm.key} parent={{ session: threadParent.id, harness: threadParentHarness ?? 'pi', model: threadParent.summary.model, branchSessions: !!threadParent.branchSessions && threadParent.controllable && !stale }} request={threadForm} harnesses={threadHarnesses} models={threadModels} catalogSessions={threadCatalogs} thinkingLevels={threadThinking} api={api} pinnedModels={data.pinnedModels} onPinnedChange={changePinnedModels} submit={submitThread} onClose={() => setThreadForm(undefined)} />}
     <ThreadAnnouncer threads={familyThreads} kindOf={row => activityFor(row).kind} visible={[session?.id, threadSession?.id].filter((id): id is string => !!id)} />
     {dispatchOpen && <DispatcherAsk ask={askDispatcher} busy={!!pendingDispatch} close={() => setDispatchOpen(false)} files={dispatcherFiles(findDispatcher(data.sessions, data.localLaunchTarget?.id))} />}
-    {jumpOpen && <JumpDialog sessions={jumpCandidates} current={focusedSession?.id ?? selected} stale={stale} usage={(row, now) => jumpHistory.score(row, now)} activityFor={activityFor} machineLabel={machineLabel} disabled={sending} links={jumpLinkEntries.links} openLink={id => { setJumpOpen(false); jumpLinkEntries.open(id); }} close={() => setJumpOpen(false)} choose={id => { const target = data.sessions.find(session => session.id === id); if (!target || sending) return; jumpSelection.current = selectInlineSession(target); setSearchQuery(''); setJumpOpen(false); }} />}
+    {jumpOpen && <JumpDialog sessions={jumpCandidates} current={focusedSession?.id ?? selected} stale={stale}
+      lastOpened={row => jumpHistory.lastOpened(row)}
+      dispatcher={compactBar ? { ask: askDispatcher, busy: !!pendingDispatch, open: () => { setJumpOpen(false); setDispatchOpen(true); } } : undefined}
+      usage={(row, now) => jumpHistory.score(row, now)} activityFor={activityFor} machineLabel={machineLabel} disabled={sending} links={jumpLinkEntries.links} openLink={id => { setJumpOpen(false); jumpLinkEntries.open(id); }} close={() => setJumpOpen(false)} choose={id => { const target = data.sessions.find(session => session.id === id); if (!target || sending) return; jumpSelection.current = selectInlineSession(target); setSearchQuery(''); setJumpOpen(false); }} />}
     <aside id="session-sidebar" aria-label="Session sidebar" className={`sidebar ${sidebarOpen ? 'is-open' : ''}`} tabIndex={-1} inert={!sidebarOpen || undefined} {...sidebarSwipe}
       onKeyDown={event => { if (mobileSidebar && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); setSidebarOpen(false); } }}>
       <header className="workspace-sidebar-header"><div className="nav-brand command-bar">{sidebarOpen && sidebarToggle}<span className="brand" aria-label={coordinatorName}><img src="/icon.svg" alt="" width={24} height={24} /><span className="brand-label">{coordinatorName}</span></span>{sidebarOpen && jumpButton}</div></header>
@@ -2581,7 +2673,7 @@ function SessionWorkspace() {
         // The count is in the key, so a new request shows the notice again after a dismissal.
         ...(data.workspaceApprovalCount ? [{ key: `approvals:${data.workspaceApprovalCount}`, title: data.workspaceApprovalCount === 1 ? 'A session is waiting for your approval' : `${data.workspaceApprovalCount} requests are waiting for your approval`, action: { label: 'Review', run: () => window.dispatchEvent(new window.Event(OPEN_APPROVALS)) } }] : []),
       ]} />}
-      views={[{ id: 'main', title: session ? sessionName(session) : data.sessions.length ? 'Work' : 'Sessions', kind: session ? 'session' : data.sessions.length ? 'board' : 'session', activity: session && activityFor(session), header: mainHeader, organization: session ? paneOrganization(session) : workOrganization, body: <main id="workspace" className={`workspace lane${session ? ' has-session' : ''}${composerExpanded ? ' composer-expanded' : ''}`} aria-label={session ? `Main session: ${sessionName(session)}` : data.sessions.length ? 'Work overview' : undefined} tabIndex={-1} {...sessionSwipe}>
+      views={[{ id: 'main', rename: renameMain, title: session ? sessionName(session) : data.sessions.length ? 'Work' : 'Sessions', kind: session ? 'session' : data.sessions.length ? 'board' : 'session', activity: session && activityFor(session), header: mainHeader, organization: session ? paneOrganization(session) : workOrganization, body: <main id="workspace" className={`workspace lane${session ? ' has-session' : ''}${composerExpanded ? ' composer-expanded' : ''}`} aria-label={session ? `Main session: ${sessionName(session)}` : data.sessions.length ? 'Work overview' : undefined} tabIndex={-1} {...sessionSwipe}>
       {session && <section className="conversation-dock" aria-label="Conversation context">
         <h1 className="sr-only" ref={sessionHeading} tabIndex={-1}>{sessionName(session)}</h1><div className="connection sr-only"><span className={`status-dot ${available ? 'online' : ''}`} aria-hidden="true" />{available ? `Connected to the ${harnessName} process` : native ? 'Offline. Your draft stays on this device until the bridge reconnects.' : 'Offline — sent messages wait on this device'}</div>
         <div className="conversation-controls">
@@ -2616,7 +2708,7 @@ function SessionWorkspace() {
           }}>Check receipt</button><button type="button" disabled={sending} title="Forget this pending input; the text stays in the composer" onClick={() => { window.sessionStorage.removeItem(`starchoir-switch-input:${switching.id}`); setPendingSwitchInput(undefined); }}>Release</button></span></div>}
         {inventory.harnessSwitches?.filter(s => s.phase === 'stopped' && s.source === selected && s.pending > 0).map(s => <SwitchProgress key={s.id} handoff={s} request={api} />)}
         {longRunningTool && <p className="queue-blocked" role="status">{harnessName} reads your newer messages only after the running {longRunningTool.tool} call finishes ({Math.floor((now - longRunningTool.since) / 60_000) < 1 ? 'under a minute' : `${Math.floor((now - longRunningTool.since) / 60_000)} min`} so far). {session?.backgroundTools && ['Bash', 'PowerShell', 'Agent', 'Task'].includes(longRunningTool.tool) ? 'Move it to the background or cancel it' : 'Cancel that tool call'} to deliver them now.</p>}
-        <MessageQueue local={outbox.filter(item => sameConversation(item, session))} submitted={[...queuedHere,...mirrored.filter(item=>!queuedHere.some(local=>local.id===item.id))].filter(item => item.session === session.id && !shownInputs.has(item.id)).sort((a,b)=>a.createdAt-b.createdAt)} edit={(id, text) => { setOutbox(previous => previous.map(row => row.id === id && row.state === 'queued' ? { ...row, text } : row), true); }} recall={recallQueued} resend={resendUncertain} remove={dismissQueued} />
+        <MessageQueue local={outbox.filter(item => sameConversation(item, session))} submitted={submitted} edit={(id, text) => { setOutbox(previous => previous.map(row => row.id === id && row.state === 'queued' ? { ...row, text } : row), true); }} recall={recallQueued} resend={resendUncertain} remove={dismissQueued} />
         </div></div>
         <div className="composer-area">{switching && inSwitch && <SwitchProgress key={switching.id} handoff={switching} request={api} />}<ThreadStartupWarning model={session.thread?.startupModelError} dismiss={() => void threadMutation({ action: 'dismiss_startup', session: session.id }).catch(() => setNotice('Could not dismiss the warning.'))} />{stale && <p className="warning" role="alert">Waiting for a coordinator update. Messages stay on this device.</p>}<ProviderFailureNotice failure={answeredSince(session.summary.providerIssue, liveView?.rows) ? undefined : session.summary.providerIssue} confirmed={available && !stale} usageBelow={!native} errorText={recordedFailure(session.summary.providerIssue, liveView?.rows)} />{!session.controllable && <ResumeSession key={session.id} cwd={session.summary.cwd} localId={session.localId} sessionFile={session.summary.sessionFile} machine={machineLabel(session.machine)} unavailable={session.resumeUnavailable} onRequest={id => setPendingLaunch({ id, selected, machine, epoch: selectionEpoch })} onResume={session.resumable ? id => api('resume', { id, session: session.id }) : undefined} />}{followups?.usage().nearLimit && <p className="warning" role="status">Recovery storage is nearly full. Export input through Recovery → Saved inputs before explicitly forgetting copies. Nothing is deleted without a confirmed session receipt.</p>}{draftError && <p className="warning" role="alert">{draftError}</p>}<form className={`composer${fileDrop.dragging ? ' file-dragging' : ''}`} {...fileDrop.handlers} onSubmit={e => { e.preventDefault(); if (!buttonOnlyComposer()) submitMessage(); }}>
           <LiveComposer store={liveText.current} render={live => <ComposerInput session={session} harnessName={harnessName} native={!!native} value={{ text: live, attachments, reply }} latest={() => ({ text: textRef.current, attachments: attachmentsRef.current, reply: replyRef.current })} update={updateComposer} notify={setNotice} replyExcerpt={composerReplyExcerpt}
@@ -2625,7 +2717,7 @@ function SessionWorkspace() {
             uploadUnavailable={uploadUnavailableReason(native?.harness, previewSupported, available, session.content?.mode, previewUnavailable)}
             enableUploads={!native && available && !session.files && session.content?.mode === 'live' && !managementDisabledReason && !session.question ? async () => window.confirm('Reload extensions in this idle Pi session to enable file sharing? The terminal stays running.') ? send({ kind: 'reload' }) : false : undefined}
             lead={(composerGrown || composerExpanded) && <button type="button" className="composer-expand icon-button" aria-label={composerExpanded ? 'Restore message input size' : 'Expand message input'} aria-pressed={composerExpanded} title={composerExpanded ? 'Restore message input size' : 'Expand message input'} onPointerDown={event => event.preventDefault()} onClick={() => setComposerExpanded(value => !value)}><ActionIcon name={composerExpanded ? 'restore' : 'expand'} /></button>} submit={() => submitMessage()} escape={() => abort(true)}
-            actions={<><button className="abort-button icon-button" type="button" aria-label="Abort" title="Abort" disabled={!available || sending || !!native && session.summary.state === 'idle'} onClick={() => abort(false)}><ActionIcon name="stop" /></button>{redirectAvailable && <button type="button" className="redirect-button icon-button" disabled={!canRedirect} aria-label="Interrupt and redirect" title="Interrupt and redirect: stop this turn and send the message as a correction" onClick={() => submitMessage(true)}><ActionIcon name="redirect" /></button>}<button type="submit" className="send-button icon-button" onClick={() => { if (buttonOnlyComposer()) submitMessage(); }} aria-label="Send" aria-busy={sending} title={sendTitle} disabled={!canSend && parseThreadCommand(text) === undefined}><ActionIcon name="send" /></button></>}>
+            actions={<><button className="abort-button icon-button" data-running={session.summary.state === 'working' || undefined} type="button" aria-label="Abort" title="Abort" disabled={!available || sending || !!native && session.summary.state === 'idle'} onClick={() => abort(false)}><ActionIcon name="stop" /></button>{redirectAvailable && <button type="button" className="redirect-button icon-button" disabled={!canRedirect} aria-label="Interrupt and redirect" title="Interrupt and redirect: stop this turn and send the message as a correction" onClick={() => submitMessage(true)}><ActionIcon name="redirect" /></button>}<button type="submit" className="send-button icon-button" onClick={() => { if (buttonOnlyComposer()) submitMessage(); }} aria-label="Send" aria-busy={sending} title={sendTitle} disabled={!canSend && parseThreadCommand(text) === undefined}><ActionIcon name="send" /></button></>}>
             {pendingSettings && <PendingSettingsBar session={session} pending={pendingSettings} available={available} clear={() => clearSettings(session)} />}
           </ComposerInput>} />
           {attachmentNotice && <p className="attachment-help" role="status">{attachmentNotice}</p>}
@@ -2637,5 +2729,5 @@ function SessionWorkspace() {
       </> : data.sessions.length > 0 ? workBoardElement : <div className="empty-workspace"><div className="empty-workspace-body"><h1>Your terminal. A little closer.</h1><p className="empty-intro">Connect a machine or start a session to send a prompt.</p><p className="empty-boundary">Pi connects through its coordinator extension. New session starts Pi or an enabled native harness in tmux on the selected host.</p><EnrollmentGuide /></div></div>}
       {!session && !data.sessions.length && <WorkspaceNotices />}
     </main> }, ...conversationPanes]} />
-  </div></FilePreviewHost></PreviewSessionContext.Provider></SessionHarness.Provider></SessionMentionSource.Provider></SessionMessageJump.Provider></OpenSessionLink.Provider>;
+  </div></FilePreviewHost></PreviewComments></PreviewSessionContext.Provider></SessionHarness.Provider></SessionMentionSource.Provider></SessionMessageJump.Provider></OpenSessionLink.Provider>;
 }

@@ -29,8 +29,8 @@ export async function fileApi(session: string, operation: FileOperation, signal?
       if ([408, 409, 429].includes(response.status) || response.status >= 500) throw new FileRetryableError(response.status === 409 ? 'This Pi session is not connected or did not respond.' : `File request failed (${response.status}).`);
       throw new Error(response.status === 401 ? 'File access requires signing in again.' : response.status === 403 ? 'File access denied. This session needs file sharing and your device needs control permission.' : `File request failed (${response.status}).`);
     }
-    const result = fileResult.parse(raw);
-    return result;
+    if (!parsed.success) throw parsed.error;
+    return parsed.data;
   } finally { release(); }
 }
 export async function approveFileFolder(session: string, path: string, signal?: AbortSignal, folder?: string) {
@@ -39,7 +39,11 @@ export async function approveFileFolder(session: string, path: string, signal?: 
   return result.path;
 }
 export function encodeBytes(bytes: Uint8Array) { let value = ''; for (const byte of bytes) value += String.fromCharCode(byte); return btoa(value); }
-export function decodeBytes(value: string) { return Uint8Array.from(atob(value), char => char.charCodeAt(0)); }
+export function decodeBytes(value: string) {
+  const binary = atob(value), bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
 export interface UploadCheckpoint { id: string; offset: number; }
 const MULTIPART_BYTES = 4 * 1024 * 1024;
 async function uploadMultipart(session: string, file: File, id: string, offset: number, length: number, progress: (bytes: number) => void, signal?: AbortSignal): Promise<FileResult> {
@@ -89,9 +93,10 @@ export async function readFile(session: string, path: string, limit = 20 * 1024 
     signal?.throwIfAborted(); const offsets = [offset]; if (offset + chunkSize < wanted) offsets.push(offset + chunkSize);
     const batch = new AbortController(); const batchSignal = signal ? AbortSignal.any([signal, batch.signal]) : batch.signal;
     const results = await Promise.all(offsets.map(async start => {
-      const result = await fileApi(session, { kind: 'read', path, offset: start, version, ...(largeReads ? { length: chunkSize } : {}) }, batchSignal);
+      const length = largeReads ? Math.min(chunkSize, wanted - start) : chunkSize;
+      const result = await fileApi(session, { kind: 'read', path, offset: start, version, ...(largeReads ? { length } : {}) }, batchSignal);
       if (result.total !== total || result.data === undefined || result.version !== version) throw new Error('File changed or invalid response.');
-      const bytes = decodeBytes(result.data); const end = Math.min(start + chunkSize, total);
+      const bytes = decodeBytes(result.data); const end = Math.min(start + length, total);
       if (result.offset !== end || bytes.length !== end - start || result.complete !== (end === total)) throw new Error('Invalid file chunk.');
       return bytes;
     })).catch(error => { batch.abort(); throw error; });

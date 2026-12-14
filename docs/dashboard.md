@@ -98,7 +98,11 @@ Sessions, threads, file previews, Work and Usage open in panes. The **+** in a
 pane's header opens another session as a tab, or splits right or below. Drag a tab or a pane's
 grip onto another pane to group them, or onto an edge to split; drag a divider to
 resize. When space runs out, panes become tabs and split again when it returns.
-The arrangement belongs to the browser tab. **Layout** in the sidebar (Alt+L)
+Each tab keeps its panel arrangement, sizes, session tabs and focus in this
+browser profile. A short `#layout=` key in the address restores it after a
+restart. Another browser opens the session without the layout. The browser
+keeps the last 100 layouts until logout or removal of site data. File paths
+stay in tab history. **Layout** in the sidebar (Alt+L)
 rearranges open panes into columns, rows, an equal grid or one tabbed pane, and
 places a session beside its threads.
 

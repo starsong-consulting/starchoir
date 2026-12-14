@@ -6,6 +6,7 @@ import { CommandButton, CommandDialog, CommandInput, IconButton, Select, toast }
 import type { TreePage } from '../../../packages/protocol/src/tree.ts';
 import type { ContentRow } from '../../../packages/protocol/src/index.ts';
 import { ThreadActionsContext } from './thread-actions.tsx';
+import { WorkspaceViewVisible } from './WorkspaceTiles.tsx';
 type Node = TreePage['nodes'][number];
 type Props = { session: string; available: boolean; ready: boolean; enabled: boolean; branch?: (target?: string) => Promise<void>; branchReady?: boolean; load: (offset: number) => Promise<TreePage>; navigate: (kind: 'navigate' | 'fork', target: string, leaf: string | null) => Promise<void> };
 
@@ -31,12 +32,32 @@ export async function legacyMessageIds(nodes: Node[]) {
   })));
 }
 export function messageNode(row: Extract<ContentRow, { kind: 'message' }>, nodes: Node[], path: Set<string>, legacyIds?: Map<string, string>) {
+  if (row.id.startsWith('previous:')) return undefined;
   const id = row.entryId ?? legacyIds?.get(row.id);
   if (id) return nodes.find(node => node.id === id && path.has(node.id));
   if (row.messageAt === undefined) return undefined;
   const excerpt = row.text.replace(/\s+/g, ' ').slice(0, 200);
   const matches = nodes.filter(node => path.has(node.id) && node.messageAt === row.messageAt && node.type === row.role && node.excerpt === excerpt);
   return matches.length === 1 ? matches[0] : undefined;
+}
+export async function readTree(load: Props['load'], previous?: TreePage, cancelled = () => false) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const first = await load(0);
+    if (cancelled()) return;
+    if (first.offset !== 0 || !first.nodes.length && first.total) throw new Error('History could not be loaded. Refresh to try again.');
+    if (previous && first.revision === previous.revision && first.total === previous.total) return;
+    const nodes = [...first.nodes];
+    while (nodes.length < first.total) {
+      const next = await load(nodes.length);
+      if (cancelled()) return;
+      // Restart rather than combining pages from different revisions.
+      if (next.revision !== first.revision) break;
+      if (next.offset !== nodes.length || !next.nodes.length) throw new Error('History could not be loaded. Refresh to try again.');
+      nodes.push(...next.nodes);
+    }
+    if (nodes.length === first.total) return { ...first, nodes };
+  }
+  throw new Error('History is still updating. Refresh to try again.');
 }
 function useTree(props: Props) {
   const [page, setPage] = React.useState<TreePage>(); const [legacyIds, setLegacyIds] = React.useState(new Map<string, string>());
@@ -47,28 +68,10 @@ function useTree(props: Props) {
     if (!props.available || !props.enabled || running.current) return;
     const current = generation.current; clearTimeout(retryTimer.current); running.current = true; setBusy(true); if (!background) setNotice('');
     try {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const first = await props.load(0);
-        if (current !== generation.current) return;
-        if (first.offset !== 0 || !first.nodes.length && first.total) throw new Error('History could not be loaded. Refresh to try again.');
-        // Tool rows and streaming text do not touch the tree; reloading every page for them is wasted work.
-        if (page && first.revision === page.revision && first.total === page.total) return;
-        const nodes = [...first.nodes];
-        let changed = false;
-        while (nodes.length < first.total) {
-          const next = await props.load(nodes.length);
-          if (current !== generation.current) return;
-          // Never combine pages from different revisions; restart the read instead.
-          if (next.revision !== first.revision) { changed = true; break; }
-          if (next.offset !== nodes.length || !next.nodes.length) throw new Error('History could not be loaded. Refresh to try again.');
-          nodes.push(...next.nodes);
-        }
-        if (changed) continue;
-        const ids = await legacyMessageIds(nodes);
-        if (current === generation.current) { setLegacyIds(ids); setPage({ ...first, nodes }); }
-        return;
-      }
-      throw new Error('History is still updating. Refresh to try again.');
+      const next = await readTree(props.load, page, () => current !== generation.current);
+      if (!next) return;
+      const ids = await legacyMessageIds(next.nodes);
+      if (current === generation.current) { setLegacyIds(ids); setPage(next); }
     } catch (error) {
       if (current === generation.current) {
         const transient = [409, 503].includes((error as { status?: number }).status ?? 0);
@@ -99,13 +102,14 @@ type Tree = ReturnType<typeof useTree>;
 const HistoryContext = React.createContext<{ tree: Tree; open: (query?: string) => void } | undefined>(undefined);
 export function ConversationHistory({ children, version, ...props }: Props & { children: React.ReactNode; version?: string }) {
   const tree = useTree(props); const [open, setOpen] = React.useState(false); const [query, setQuery] = React.useState('');
+  const visible = React.useContext(WorkspaceViewVisible);
   React.useEffect(() => {
-    if (!props.available || !props.enabled || !(props.ready || props.branch && props.available)) return;
+    if (!visible || !props.available || !props.enabled || !(props.ready || props.branch && props.available)) return;
     const timer = setTimeout(() => void tree.refresh(true), 400);
     return () => clearTimeout(timer);
-  }, [props.ready, props.available, props.enabled, version]);
+  }, [visible, props.ready, props.available, props.enabled, version]);
   const show = (value = '') => { setQuery(value); setOpen(true); if (!tree.page) void tree.refresh(); };
-  const target = document.getElementById('conversation-history-control'); const inMenu = target?.classList.contains('sheet-history-control');
+  const target = document.getElementById(`conversation-history-control/${props.session}`); const inMenu = target?.classList.contains('sheet-history-control');
   const trigger = <button className={inMenu ? 'sheet-action' : 'history-trigger'} type="button" aria-label="Conversation tree" title="Conversation tree" aria-expanded={open} onClick={() => show()}><HistoryIcon kind="tree" />{inMenu && <span>History</span>}</button>;
   const native = React.useContext(SessionHarness);
   React.useEffect(() => { if (!open && tree.notice) { toast(tree.notice, { tone: 'danger' }); tree.clearNotice(); } }, [open, tree.notice]);
@@ -135,8 +139,7 @@ export function useMessageHistory(row: Extract<ContentRow, { kind: 'message' }>)
   const tree = context?.tree;
   const complete = row.state === 'complete';
   const node = complete && tree ? messageNode(row, tree.page?.nodes ?? [], tree.path, tree.legacyIds) : undefined;
-  // A thread forks at the tree entry when this session can branch; without one the form starts a thread from a brief.
-  const thread = threads?.createFrom ? { disabled: !complete, title: 'Start a thread from this message; this session keeps running', run: (anchor: HTMLElement | null) => threads.createFrom!({ ...(node && tree?.branch ? { target: node.id } : {}), marker: row.entryId ?? row.id, text: row.text }, anchor) } : undefined;
+  const thread = threads?.createFrom ? { disabled: !complete, title: 'Start a thread from this message; this session keeps running', run: (anchor: HTMLElement | null) => threads.createFrom!({ ...(node && tree?.branch ? { target: node.id } : {}), marker: row.entryId ?? row.id, text: row.text }, anchor, row) } : undefined;
   if (!tree) return thread ? { thread } : undefined;
   const disabled = !complete || !node || !tree.ready || tree.busy;
   // Claude Code and Codex cut at the start of a turn: a reply in the latest turn rewinds to that turn's prompt.

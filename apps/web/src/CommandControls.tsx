@@ -97,15 +97,39 @@ export function DialogCopy({ children }: React.PropsWithChildren) {
 }
 
 /** Keeps a fixed-position surface next to its anchor; fixed positioning escapes scrolling dialog bodies. */
-export function useAnchored(open: boolean, anchor: React.RefObject<HTMLElement | null>, surface: React.RefObject<HTMLElement | null>, align: 'start' | 'end' = 'start', side: 'auto' | 'above' = 'auto') {
+export function useAnchored(open: boolean, anchor: React.RefObject<HTMLElement | null>, surface: React.RefObject<HTMLElement | null>, align: 'start' | 'end' = 'start', side: 'auto' | 'above' | 'suggestions' = 'auto') {
   React.useLayoutEffect(() => {
     if (!open) return;
+    // Escape the trigger's stacking context without changing focus, dismissal or pane ownership.
+    const panel = surface.current;
+    if (panel?.showPopover) {
+      panel.popover = 'manual';
+      panel.showPopover();
+    }
     function place() {
       const a = anchor.current, s = surface.current; if (!a || !s) return;
       const rect = a.getBoundingClientRect(), height = s.offsetHeight, width = s.offsetWidth, gap = 4;
+      if (side === 'suggestions') {
+        const view = window.visualViewport;
+        const top = view?.offsetTop ?? 0, left = view?.offsetLeft ?? 0;
+        const available = view?.width ?? window.innerWidth;
+        const above = rect.top - top - 2 * gap, below = top + (view?.height ?? window.innerHeight) - rect.bottom - 2 * gap;
+        const width = Math.min(rect.width, available - 2 * gap);
+        s.style.width = `${width}px`;
+        s.style.left = `${Math.max(left + gap, Math.min(rect.left, left + available - width - gap))}px`;
+        const up = above >= below;
+        s.style.maxHeight = `${Math.max(0, Math.min(360, up ? above : below))}px`;
+        s.style.top = `${up ? rect.top - gap - s.offsetHeight : rect.bottom + gap}px`;
+        return;
+      }
       const below = window.innerHeight - rect.bottom - gap, above = rect.top - gap;
       const up = height > below && above > below;
-      if (side === 'above') {
+      if (s.getAttribute('role') === 'menu') {
+        // If neither side fits, shift the menu past the trigger before making it scroll.
+        const top = side === 'above' || up ? above - height : rect.bottom + gap;
+        s.style.top = `${Math.max(gap, Math.min(top, window.innerHeight - height - gap))}px`;
+        s.style.bottom = '';
+      } else if (side === 'above') {
         s.style.top = 'auto'; s.style.bottom = `${window.innerHeight - rect.top + gap}px`;
         s.style.maxHeight = `${Math.max(0, Math.min(above, 360))}px`;
       } else {
@@ -117,8 +141,18 @@ export function useAnchored(open: boolean, anchor: React.RefObject<HTMLElement |
       s.style.minWidth = `${rect.width}px`;
     }
     place();
+    const view = side === 'suggestions' ? window.visualViewport : null;
+    const observer = side === 'suggestions' && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : undefined;
+    if (panel) observer?.observe(panel);
+    if (anchor.current) observer?.observe(anchor.current);
+    view?.addEventListener('resize', place); view?.addEventListener('scroll', place);
     window.addEventListener('resize', place); window.addEventListener('scroll', place, true);
-    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
+    return () => {
+      observer?.disconnect();
+      view?.removeEventListener('resize', place); view?.removeEventListener('scroll', place);
+      window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true);
+      if (panel?.isConnected) panel.hidePopover?.();
+    };
   }, [open, anchor, surface, align, side]);
 }
 

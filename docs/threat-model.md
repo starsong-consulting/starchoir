@@ -42,6 +42,13 @@ the ability to run agents, and through them commands, as that machine's user.
 - Ed25519 fresh-challenge machine auth. Only public keys on server. One-use, short-
   lived enrollment capability consumed transactionally. Immediate application
   revocation check before control, plus socket termination within one second.
+- Voice binds dashboard approval to a public key, random nonce, label, expiry
+  and both origins. The terminal and dashboard derive a comparison code from
+  this payload. A link is not proof of ownership: the agent signs the payload
+  and the coordinator checks the approval before enrolling it. An attacker can
+  send a link for their own key, so the administrator must compare the code
+  against a pairing they initiated. An optional machine-only host accepts
+  claims, signed policy requests and agent sockets, never browser APIs.
 - Generated 256-bit admin secret stored 0600, shown once by `starchoir start` on
   the start that created it, only to an interactive terminal, never by `serve`; random session cookie, no browser
   storage token, eight-hour expiry (30 days when the user chooses to stay signed

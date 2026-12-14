@@ -26,6 +26,23 @@ export function weeklyWindow(usage: ProviderUsage) {
  * can draw the whole week and show what one session contributed. An account is told apart by its reset time.
  */
 const accountProvider = (provider: string) => provider === 'anthropic' ? 'claude' : provider;
+const sourceKey = (provider: string, machine: string) => JSON.stringify([provider, machine]);
+type Reading = { provider: string; machine: string; resetsAt: number; at: number; percent: number };
+type Point = { at: number; percent: number };
+type Account = { provider: string; resetsAt: number; points: Point[]; activity: { at: number; total: number }[] };
+
+function hourlyPoints(points: Point[]) {
+  const hourly = new Map(points.map(p => [Math.floor(p.at / BUCKET_MS), p]));
+  return [...new Set([points[0], ...hourly.values()])];
+}
+
+// A bucket crossing an account switch cannot be split from the hourly totals.
+function bucketMatches(series: Reading[], at: number, reset: number) {
+  const last = series.findLastIndex(r => r.at < at + BUCKET_MS);
+  if (last < 0) return false;
+  let first = last; while (first > 0 && series[first].at > at) first--;
+  return series.slice(first, last + 1).every(r => Math.abs(r.resetsAt - reset) <= RESET_TOLERANCE_MS);
+}
 export class UsageHistory {
   private cursors = new Map<string, number>();
   private pruned = 0;
@@ -80,15 +97,21 @@ export class UsageHistory {
   /** The current week of the account this machine last read for the provider, with one conversation's share. */
   view(requested: string, machine: string, localId: string): UsageHistoryView | undefined {
     const provider = accountProvider(requested);
-    const latest = this.store.db.prepare('SELECT resetsAt FROM usage_account_readings WHERE provider=? AND machine=? ORDER BY at DESC LIMIT 1').get(provider, machine) as { resetsAt: number } | undefined;
-    if (!latest) return;
-    const resetsAt = latest.resetsAt; const start = resetsAt - WEEK_MS;
-    const rows = this.store.db.prepare('SELECT machine,at,percent,resetsAt FROM usage_account_readings WHERE provider=? AND at>=? AND resetsAt BETWEEN ? AND ? ORDER BY at').all(provider, start - RESET_TOLERANCE_MS, resetsAt - RESET_TOLERANCE_MS, resetsAt + RESET_TOLERANCE_MS) as { machine: string; at: number; percent: number }[];
-    const machines = [...new Set(rows.map(row => row.machine))];
-    const points: { at: number; percent: number }[] = [];
-    // Several machines can read one account; keep the readings monotonic in time and drop exact repeats.
-    for (const row of rows) { const last = points.at(-1); if (!last || row.at > last.at) points.push({ at: row.at, percent: row.percent }); }
-    const activity = this.store.db.prepare(`SELECT bucket,sum(weight) AS total,sum(CASE WHEN machine=? AND localId=? THEN weight ELSE 0 END) AS mine FROM usage_activity WHERE provider=? AND bucket>=? AND machine IN (${machines.map(() => '?').join(',')}) GROUP BY bucket ORDER BY bucket`).all(machine, localId, provider, Math.floor(start / BUCKET_MS) * BUCKET_MS, ...machines) as { bucket: number; total: number; mine: number }[];
+    const now = this.clock(), { sources, bySource } = this.accountWindows(now);
+    const account = bySource.get(sourceKey(provider, machine));
+    if (!account) return;
+    const { resetsAt, points } = account;
+    const rows = this.store.db.prepare(`SELECT a.machine,a.bucket,sum(a.weight) AS total,sum(CASE WHEN a.machine=? AND a.localId=? THEN a.weight ELSE 0 END) AS mine
+      FROM usage_activity a JOIN machines m ON m.id=a.machine AND NOT m.revoked WHERE a.provider=? AND a.bucket BETWEEN ? AND ?
+      GROUP BY a.machine,a.bucket ORDER BY a.bucket`).all(machine, localId, provider, Math.floor((resetsAt - WEEK_MS) / BUCKET_MS) * BUCKET_MS, now) as { machine: string; bucket: number; total: number; mine: number }[];
+    const activity: { bucket: number; total: number; mine: number }[] = [];
+    for (const row of rows) {
+      const key = sourceKey(provider, row.machine);
+      if (bySource.get(key) !== account || !bucketMatches(sources.get(key)!, row.bucket, resetsAt)) continue;
+      const last = activity.at(-1);
+      if (last?.bucket === row.bucket) { last.total += row.total; last.mine += row.mine; }
+      else activity.push({ bucket: row.bucket, total: row.total, mine: row.mine });
+    }
     // Each rise in the reading is split by the activity share in that interval.
     let share = 0;
     for (let index = 1; index < points.length; index++) {
@@ -97,7 +120,7 @@ export class UsageHistory {
       let total = 0, mine = 0; for (const bucket of activity) if (bucket.bucket >= from && bucket.bucket < to) { total += bucket.total; mine += bucket.mine; }
       if (total > 0) share += rise * mine / total;
     }
-    return { provider, resetsAt, points: points.slice(-400), activity: activity.map(row => ({ at: row.bucket, total: Math.round(row.total), mine: Math.round(row.mine) })), sessionPercent: Math.round(share * 10) / 10 };
+    return { provider, resetsAt, points: hourlyPoints(points), activity: activity.map(row => ({ at: row.bucket, total: Math.round(row.total), mine: Math.round(row.mine) })), sessionPercent: Math.round(share * 10) / 10 };
   }
   /** Cost totals are cumulative per run like token totals; a lower total starts a new run. */
   private spend(machine: string, localId: string, provider: string, cost: number) {
@@ -109,15 +132,13 @@ export class UsageHistory {
       if (delta > 0) this.store.db.prepare('INSERT INTO usage_spend VALUES (?,?,?,?,?) ON CONFLICT(machine,localId,provider,bucket) DO UPDATE SET cost=cost+excluded.cost').run(machine, localId, provider, Math.floor(this.clock() / BUCKET_MS) * BUCKET_MS, delta);
     });
   }
-  overview() {
-    const now = this.clock(), start = now - WEEK_MS;
-    type Reading = { provider: string; machine: string; resetsAt: number; at: number; percent: number };
+  private accountWindows(now: number) {
+    const start = now - WEEK_MS;
     const rows = this.store.db.prepare(`SELECT r.* FROM usage_account_readings r JOIN machines m ON m.id=r.machine AND NOT m.revoked WHERE r.at BETWEEN ? AND ? ORDER BY at`).all(start - RESET_TOLERANCE_MS, now) as Reading[];
     const sources = new Map<string, Reading[]>();
-    const key = (provider: string, machine: string) => JSON.stringify([provider, machine]);
-    for (const r of rows) { const k = key(r.provider, r.machine); if (!sources.has(k)) sources.set(k, []); sources.get(k)!.push(r); }
-    const accounts: { provider: string; resetsAt: number; points: { at: number; percent: number }[]; activity: { at: number; total: number }[] }[] = [];
-    const bySource = new Map<string, typeof accounts[number]>();
+    for (const r of rows) { const k = sourceKey(r.provider, r.machine); if (!sources.has(k)) sources.set(k, []); sources.get(k)!.push(r); }
+    const accounts: Account[] = [];
+    const bySource = new Map<string, Account>();
     for (const [k, series] of sources) {
       const { provider, resetsAt } = series.at(-1)!; if (resetsAt <= now) continue;
       let account = accounts.find(a => a.provider === provider && Math.abs(a.resetsAt - resetsAt) <= RESET_TOLERANCE_MS);
@@ -125,19 +146,24 @@ export class UsageHistory {
       bySource.set(k, account);
       for (const r of series) if (Math.abs(r.resetsAt - resetsAt) <= RESET_TOLERANCE_MS && r.at >= resetsAt - WEEK_MS - RESET_TOLERANCE_MS) account.points.push({ at: r.at, percent: r.percent });
     }
+    for (const account of accounts) {
+      const byTime = new Map(account.points.map(point => [point.at, point]));
+      account.points = [...byTime.values()].sort((a, b) => a.at - b.at);
+    }
+    return { sources, accounts, bySource };
+  }
+  overview() {
+    const now = this.clock(), start = now - WEEK_MS;
+    const { sources, accounts, bySource } = this.accountWindows(now);
     const activity = this.store.db.prepare(`SELECT a.provider,a.machine,a.bucket AS at,sum(a.weight) AS total FROM usage_activity a JOIN machines m ON m.id=a.machine AND NOT m.revoked WHERE a.bucket BETWEEN ? AND ? GROUP BY a.provider,a.machine,a.bucket ORDER BY a.bucket`).all(Math.floor(start / BUCKET_MS) * BUCKET_MS, now) as { provider: string; machine: string; at: number; total: number }[];
     const all = new Map<number, number>();
     for (const b of activity) {
       all.set(b.at, (all.get(b.at) ?? 0) + b.total);
-      const k = key(b.provider,b.machine), account = bySource.get(k); if (!account) continue;
-      // Attribute only buckets whose observed reset window matches this account, including switches within a bucket.
-      const series = sources.get(k)!; const last = series.findLastIndex(r => r.at < b.at + BUCKET_MS);
-      if (last < 0) continue;
-      let first = last; while (first > 0 && series[first].at > b.at) first--;
-      if (series.slice(first,last + 1).some(r => Math.abs(r.resetsAt - account.resetsAt) > RESET_TOLERANCE_MS)) continue;
+      const k = sourceKey(b.provider,b.machine), account = bySource.get(k);
+      if (!account || b.at < Math.floor((account.resetsAt - WEEK_MS) / BUCKET_MS) * BUCKET_MS || !bucketMatches(sources.get(k)!, b.at, account.resetsAt)) continue;
       const bucket = account.activity.at(-1); if (bucket?.at === b.at) bucket.total += b.total; else account.activity.push({ at: b.at, total: b.total });
     }
-    for (const a of accounts) { a.points.sort((x,y) => x.at-y.at); const hourly = new Map(a.points.map(p => [Math.floor(p.at / BUCKET_MS), p])); a.points = [...new Set([a.points[0], ...hourly.values()])]; }
+    for (const a of accounts) a.points = hourlyPoints(a.points);
     const spendRows = this.store.db.prepare(`SELECT s.provider,s.bucket AS at,sum(s.cost) AS cost FROM usage_spend s JOIN machines m ON m.id=s.machine AND NOT m.revoked WHERE s.bucket BETWEEN ? AND ? GROUP BY s.provider,s.bucket ORDER BY s.bucket`).all(Math.floor(start / BUCKET_MS) * BUCKET_MS, now) as { provider: string; at: number; cost: number }[];
     const spend = new Map<string, { provider: string; total: number; points: { at: number; total: number }[] }>();
     for (const row of spendRows) {

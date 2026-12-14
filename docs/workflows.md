@@ -5,6 +5,16 @@ for steps you repeat, goals for work that spans several turns, attention flags
 for things you should look at, and wake-ups for checks at a later time. Pi and
 native sessions get the tools for all of them.
 
+## Agent profiles
+
+Administrators can open **Settings > Agent profiles** with the target session selected. Profiles are off by default. Select a scope and an active profile, check **Effective instructions**, then save. A session setting overrides project, workspace and global settings, in that order. Inherit uses the next broader scope. Off explicitly disables the profile. The shared library, model routes and reusable instruction sets apply across scopes. Keep secrets out of instructions. Older agents need a reload.
+
+Tech Lead plans complex work. In adaptive mode it decides when an authorized task benefits from independent workers. Ask tells it to request permission first. Orchestrator favors splitting work. These are instructions, not a permission system. Solo blocks agent-created Starchoir threads. Profiles do not grant shell access or change approval rules. They do not restrict tools outside Starchoir.
+
+Under **Model roles**, configure a harness, provider/model, optional thinking level and solo profile for implementation, research and review. For models on the compact list, a lead profile is replaced by the implementation profile, including when you change models. A worker always gets its assigned solo profile, even on a large model. Pi applies the profile in the next turn's system instructions. Native hosts prepend it to new turns, so earlier instructions can remain in their transcripts.
+
+A lead can call `thread_create` with `mode=brief`, `role=implementation`, `research` or `review`, and a concrete brief instead of specifying a model. These are visible threads, not forks. The coordinator counts pending launches and online unfinished workers against the lead's parallel limit. It waits for model selection before delivering the brief. Check the thread's startup status if a model is unavailable. Workers report with `thread_report(done=true)` and by default archive after going idle. The lead owns integration and verification.
+
 ## Saved workflows
 
 A workflow is a saved procedure with parameters: a release checklist, a review

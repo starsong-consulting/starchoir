@@ -6,7 +6,7 @@ import { Chip, CommandButton, IconButton, StatusDot } from './CommandControls.ts
 import { HarnessMark } from './HarnessMark.tsx';
 import { canDragSessions } from './ThreadSidebar.tsx';
 import { setSessionDrag } from './thread-sidebar.ts';
-import { conversationKey, sessionTitle, threadTitle, type ConversationRef, type ThreadSession } from './threads.ts';
+import { conversationKey, threadTitle, type ConversationRef, type ThreadSession } from './threads.ts';
 
 export const THREAD_SEEN_KEY = 'starchoir.threads.seen.v1';
 const SEEN_EVENT = 'starchoir-threads-seen';
@@ -100,7 +100,7 @@ function ThreadFamilySheet<T extends ThreadSession>({ main, threads, selected, a
   const [query, setQuery] = React.useState('');
   const search = query.trim().toLowerCase();
   const tree = React.useRef<HTMLUListElement>(null);
-  const names = new Map([main, ...threads].map(row => [conversationKey(row), row === main ? sessionTitle(row) : threadTitle(row)]));
+  const names = new Map([main, ...threads].map(row => [conversationKey(row), threadTitle(row)]));
   const children = new Map<string, T[]>();
   for (const row of threads) {
     const parent = row.thread?.parent && conversationKey(row.thread.parent);
@@ -130,7 +130,7 @@ function ThreadFamilySheet<T extends ThreadSession>({ main, threads, selected, a
   const root = branch(main);
   return createPortal(<div ref={sheet} className="command-dialog thread-family-sheet" role="dialog" aria-labelledby={titleId}
     onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); close(); } }}>
-    <header className="dialog-header"><h2 id={titleId}>Threads in {sessionTitle(main)}</h2>
+    <header className="dialog-header"><h2 id={titleId}>Threads in {threadTitle(main)}</h2>
       {onNew && <CommandButton size="sm" onClick={onNew}><ActionIcon name="branch" />New thread</CommandButton>}
       <IconButton icon="close" label="Close threads" size="sm" onClick={close} />
     </header>

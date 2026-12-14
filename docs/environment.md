@@ -10,6 +10,7 @@ Restart the process after a change.
 | --- | --- | --- |
 | `STARCHOIR_ORIGIN` | `http://localhost:8787` | The exact HTTPS origin browsers and agents use, without path, query or credentials |
 | `STARCHOIR_PORT` | `8787` | Port the coordinator listens on |
+| `STARCHOIR_VOICE_ORIGIN` | Same as `STARCHOIR_ORIGIN` | Optional separate HTTPS origin for [Voice pairing and agent traffic](machines.md#pair-a-local-computer-with-starchoir-voice), never dashboard access |
 | `STARCHOIR_LOCAL_AGENT_ORIGIN` | Off | `http://127.0.0.1:<port>`, a second address for agents on the coordinator host; see [remote access](remote-access.md#agents-on-the-coordinator-host) |
 | `STARCHOIR_STATE_DIR` | `~/.local/state/starchoir` | Database, admin token and lock |
 | `STARCHOIR_LAUNCH_SESSIONS` | Off | `on` lets the dashboard start and resume sessions, threads and the Dispatcher |

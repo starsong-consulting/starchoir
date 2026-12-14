@@ -3,6 +3,7 @@ import { FilmstripItems, FilmstripCaption } from './FilmstripItems.tsx';
 import { CommandMenu } from './CommandMenu.tsx';
 import { FolderApproval } from './FolderApproval.tsx';
 import React from 'react';
+import { usePreviewComments } from './PreviewComments.tsx';
 import type { SavedPreview, PreviewLocation } from './workspace-memory.ts';
 import { useMediaMiniBounds } from './media-mini-bounds.ts';
 import { createPortal } from 'react-dom';
@@ -286,10 +287,12 @@ export function FilePreviewHost({ children, tiled = false, initialPreviews, rest
     const run = runs.at(-1);
     if (run && run[0].source === entry.source) run.push(entry); else runs.push([entry]);
   }
+  // Repeated focus changes must not lift floating previews above alerts and menus.
+  const layers = new Map([...windows].sort((a, b) => a.zIndex - b.zIndex).map((entry, index) => [entry, 81 + index]));
   function renderWindow(entry: PreviewEntry) {
     const layout = layoutOf(entry);
     return <PreviewWindowContext.Provider key={entry.key} value={{
-      tiled: tiled && (inPane(layout) || !!entry.mini), geometry: entry.geometry, zIndex: entry.zIndex, offset: entry.offset, minimized: entry.minimized, mini: !!entry.mini, toggleMini: () => toggleMini(entry),
+      tiled: tiled && (inPane(layout) || !!entry.mini), geometry: entry.geometry, zIndex: layers.get(entry)!, offset: entry.offset, minimized: entry.minimized, mini: !!entry.mini, toggleMini: () => toggleMini(entry),
       savePosition: (position, size) => { const next = current.current.map(item => item.owner === entry.owner ? { ...item, geometry: { ...item.geometry, position, ...(size ? { size } : {}) } } : item); current.current = next; setWindows(next); },
       layout, setLayout: layout => setLayout(entry.owner, layout), canDock: tiled || !!target.current, fixedDock: sheet, hidden: !tiled && tabs.includes(entry) && entry !== pane,
       focus: () => host.focus(entry.owner), minimize: () => host.setMinimized(entry.owner, !entry.minimized),
@@ -395,6 +398,7 @@ export function FilePreviewDialog({ sessionId, reopen, reference, label, modifie
     return () => clearTimeout(timer);
   }, [notice, retry, approveFolder]);
   const resolvedPath = filePath || approvalTarget;
+  const comments = usePreviewComments(sessionId, directory ? undefined : resolvedPath);
   const resolvedName = fileName || (resolvedPath ? resolvedPath.replace(/\/+$/, '').split('/').at(-1) : undefined);
   async function copyMeta(value: string, what: string) {
     try { if (!navigator.clipboard?.writeText) throw new Error(); await navigator.clipboard.writeText(value); toast(`${what} copied.`, { tone: 'success', timeout: 3500 }); }
@@ -490,10 +494,10 @@ export function FilePreviewDialog({ sessionId, reopen, reference, label, modifie
     const previous = document.activeElement as HTMLElement | null; const element = dialog.current!;
     if (typeof element.show === 'function') element.show(); else element.setAttribute('open', '');
     const keys = (event: KeyboardEvent) => {
-      if (!isTopPreview(element)) return;
+      if (!isTopPreview(element) || (document.fullscreenElement && element.contains(document.fullscreenElement))) return;
       // Open selects and popovers inside the preview handle their own Escape and arrow keys.
       const target = event.target as HTMLElement | null;
-      if (target?.closest?.('.command-popover,[aria-expanded="true"],.media-mini')) return;
+      if (target?.closest?.('.command-popover,[aria-expanded="true"],.media-mini,.preview-comments')) return;
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); dismiss.current(); return; }
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
       if (target?.closest?.('input,textarea,select,[contenteditable="true"],[role="combobox"],[role="radio"],[role="slider"]')) return;
@@ -565,7 +569,7 @@ export function FilePreviewDialog({ sessionId, reopen, reference, label, modifie
     </Popover>}
     {copy && <IconButton icon="copy" size="sm" label={copyLabel} disabled={busy || !downloadable} onClick={copy} />}
     {!directory && (downloadHref && downloadable && !busy ? <a className="command-icon-button" data-variant="ghost" data-size="sm" href={downloadHref} download aria-label="Download file" title="Download file"><ActionIcon name="download" /></a> : <IconButton icon="download" size="sm" label="Download file" disabled={busy || !downloadable} onClick={download} />)}
-    {reference && <IconButton icon="reply" size="sm" label="Reply" title="Reply to this file in your draft" onClick={replyToFile} />}
+    {comments?.button ?? (reference && <IconButton icon="reply" size="sm" label="Reply" title="Reply to this file in your draft" onClick={replyToFile} />)}
   </div>;
   const hasStrip = !!(navigation?.items && navigation.items.length > 1);
   const list = !mini && hasStrip && files === 'list';
@@ -603,6 +607,7 @@ export function FilePreviewDialog({ sessionId, reopen, reference, label, modifie
     {!mini && hasStrip && strip && <div className="filmstrip-area"><FilmstripCaption item={navigation!.items![peek ?? navigation!.index - 1]} /><div ref={filmstrip} className="file-filmstrip" role="list" aria-label="Message files"><FilmstripItems items={navigation!.items!} index={navigation!.index} rail={filmstrip} peek={setPeek} /></div></div>}
     {!mini && <footer className="file-preview-footer" aria-label="Preview controls">
       {hasStrip && <CommandMenu placement="icon" size="sm" side="above" label="Files of this group" title="Show the files below, beside the preview, or not at all" triggerContent={<ActionIcon name="list" />} groups={[{ label: 'Files', entries: ([['strip', 'Filmstrip below'], ['list', 'List beside'], ['off', 'Hidden']] as const).map(([value, label]) => ({ id: value, label, checked: files === value, run: () => { chooseFiles(value); writeFilesView(value); } })) }]} />}
+      {comments?.editor}
       {formatControls}{actions}
     </footer>}
   </dialog>

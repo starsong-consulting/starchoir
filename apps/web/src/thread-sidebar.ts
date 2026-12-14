@@ -4,7 +4,7 @@ import { conversationKey, threadTitle, type ConversationRef, type ThreadFamilies
 export const threadHidden = (row: ThreadSession) => !!row.thread?.archived && row.status !== 'online';
 
 export interface FamilyChild<T> { session: T; /** Title of the direct parent when it is not shown directly above the thread. */ prefix?: string; context?: boolean }
-export interface ThreadBranch<T> extends FamilyChild<T> { children: ThreadBranch<T>[] }
+export interface ThreadBranch<T> extends FamilyChild<T> { children: ThreadBranch<T>[]; dots: T[]; expandable: boolean }
 export interface FamilyRow<T> {
   root: T;
   /** The root does not pass the filters itself and is shown as context for its matching threads. */
@@ -73,31 +73,38 @@ export function familyDisplay<T extends ThreadSession>(row: FamilyRow<T>, open: 
   return { shown, dots: row.threads.filter(thread => !thread.thread?.archived && !listed.has(conversationKey(thread))) };
 }
 
-/** Pins show the thread tree, with enough parent rows to locate an attention item even while the family is closed. */
-export function pinnedFamilyDisplay<T extends ThreadSession>(row: FamilyRow<T>, open: boolean, attention: (thread: T) => boolean, families: ThreadFamilies<T>, mode?: FamilyMode) {
-  const { shown, dots } = familyDisplay(row, open, attention, mode);
-  const listed = new Set(row.children.map(child => conversationKey(child.session)));
-  const active = new Set(shown.map(child => conversationKey(child.session)));
-  const visible = new Set(active);
-  for (const child of shown) for (const ancestor of families.ancestorsOf(child.session)) {
-    const key = conversationKey(ancestor);
-    if (listed.has(key)) visible.add(key);
-  }
+/** Keep attention paths visible unless the operator closed a branch. Hidden rows contribute dots once. */
+export function familyTree<T extends ThreadSession>(row: FamilyRow<T>, open: boolean, attention: (thread: T) => boolean, families: ThreadFamilies<T>, modes: ReadonlyMap<string, FamilyMode>) {
+  const root: ThreadBranch<T> = { session: row.root, context: row.muted, children: [], dots: [], expandable: false };
   const nodes = new Map<string, ThreadBranch<T>>();
-  for (const child of row.children) {
-    const key = conversationKey(child.session);
-    if (visible.has(key)) nodes.set(key, { ...child, context: !active.has(key), children: [] });
-  }
-  const branches: ThreadBranch<T>[] = [];
+  for (const child of row.children) nodes.set(conversationKey(child.session), { ...child, children: [], dots: [], expandable: false });
   for (const node of nodes.values()) {
     const ancestors = families.ancestorsOf(node.session);
     const parent = ancestors.find(ancestor => nodes.has(conversationKey(ancestor)));
-    if (parent) {
-      if (parent === ancestors[0]) node.prefix = undefined;
-      nodes.get(conversationKey(parent))!.children.push(node);
-    } else branches.push(node);
+    if (parent && parent === ancestors[0]) node.prefix = undefined;
+    (parent ? nodes.get(conversationKey(parent))! : root).children.push(node);
   }
-  return { shown, branches, dots: dots.filter(thread => !visible.has(conversationKey(thread))) };
+  const mode = modes.get(conversationKey(row.root));
+  const { shown } = familyDisplay(row, open, attention, mode);
+  const active = new Set(shown.map(child => conversationKey(child.session)));
+  const visible = new Set(active);
+  for (const child of shown) for (const ancestor of families.ancestorsOf(child.session)) visible.add(conversationKey(ancestor));
+  function visit(node: ThreadBranch<T>, expanded: boolean, hiddenBy?: ThreadBranch<T>) {
+    const choice = modes.get(conversationKey(node.session));
+    node.expandable = node.children.length > 0;
+    const all = expanded || choice === 'expanded';
+    node.children = node.children.filter(child => {
+      const key = conversationKey(child.session);
+      const owner = hiddenBy ?? (choice === 'collapsed' ? node : !all && !visible.has(key) ? root : undefined);
+      if (owner && !child.session.thread?.archived) owner.dots.push(child.session);
+      child.context = !all && !active.has(key);
+      visit(child, all, owner);
+      return !owner;
+    });
+  }
+  visit(root, open);
+  root.dots.push(...row.threads.filter(thread => !thread.thread?.archived && !nodes.has(conversationKey(thread))));
+  return root;
 }
 
 const pinRef = (row: ConversationRef): ConversationRef => ({ machine: row.machine, localId: row.localId });

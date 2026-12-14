@@ -55,9 +55,17 @@ test('tmux launch uses literal argv, durable deduplication, bounded requests and
     assert.deepEqual(args.slice(-3), ['--', '/usr/bin/env', pi]);
     assert.ok(args.includes(`STARCHOIR_LAUNCH_ID=${request.id}`)); assert.ok(args.includes('STARCHOIR_LAUNCH_SESSION='));
     assert.equal((await h.request('/api/launch', { ...request, cwd: dir })).status, 409);
-    for (let n = 0; n < 4; n++) assert.equal((await h.request('/api/launch', { id: randomUUID(), cwd })).status, 202);
-    assert.equal((await h.request('/api/launch', { id: randomUUID(), cwd })).status, 429);
-    assert.equal(readFileSync(output, 'utf8').trim().split('\n').length, 5);
+    const launch = async () => (await h.request('/api/launch', { id: randomUUID(), cwd })).status;
+    assert.equal(await launch(), 429);
+    const db = h.app.store.db;
+    db.prepare('UPDATE launches SET created=? WHERE id=?').run(Date.now() - 5_000, request.id);
+    for (let i = 2; i <= 24; i++) db.prepare('INSERT INTO launches VALUES (?,?,?,?,?)').run(randomUUID(), 'x', `prior-${i}`, Date.now() - i * 5_000, 'launched');
+    assert.equal(await launch(), 202);
+    db.exec('UPDATE launches SET created=created-5000');
+    assert.equal(await launch(), 429);
+    db.prepare('UPDATE launches SET created=? WHERE tmuxSession=?').run(Date.now() - 180_000, 'prior-24');
+    assert.equal(await launch(), 202);
+    assert.equal(readFileSync(output, 'utf8').trim().split('\n').length, 3);
     assert.deepEqual(await (await h.request('/api/launch-paths')).json(), { paths: [cwd] });
     const reopened = new Store(h.dir); try { assert.equal((reopened.db.prepare('SELECT count(*) AS n FROM launch_paths').get() as { n: number }).n, 1); } finally { reopened.close(); }
   } finally { await h.close(); rmSync(dir, { recursive: true, force: true }); }
@@ -171,6 +179,7 @@ test('directory and missing executable failures are definitive without replay', 
       const request = { id: randomUUID(), cwd };
       assert.equal((await (await h.request('/api/launch', request)).json()).status, expected);
       assert.equal((await h.request('/api/launch', request)).status, 200);
+      h.app.store.db.prepare('UPDATE launches SET created=created-5000 WHERE id=?').run(request.id);
     }
     assert.equal(h.app.store.db.prepare("SELECT count(*) AS n FROM launches WHERE status='uncertain'").get()?.n, 0);
   } finally { await h.close(); }

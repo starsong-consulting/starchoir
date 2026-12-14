@@ -31,19 +31,21 @@ const Curves = React.memo(function Curves({ all, now, activity, selected, height
   const end = Math.max(now, ...accounts.map(a => a.resetsAt));
   const x = (t: number) => Math.max(0, Math.min(290, 290 * (t - start) / (end - start)));
   const base = height - (activity ? 30 : 5), y = (pct: number) => base - Math.min(100, Math.max(0, pct)) * (base - 5) / 100;
-  const peak = Math.max(1, ...(activity ?? []).map(b => b.total));
+  const visibleActivity = activity?.filter(b => b.at >= start);
+  const peak = Math.max(1, ...(visibleActivity ?? []).map(b => b.total));
   return <><svg viewBox={`-4 0 300 ${height}`} role="img" aria-label="Weekly allowance: measured usage, forecast and uncertainty band">
     {[0,50,100].map(level => <line key={level} x2="290" y1={y(level)} y2={y(level)} stroke="var(--line)" />)}
     {/* Each account's week boundaries as faint vertical lines. */}
     {[...new Set(accounts.flatMap(a => [a.resetsAt - WEEK, a.resetsAt]))].filter(at => at > start && at < end).map(at => <line key={`reset-${at}`} x1={x(at)} x2={x(at)} y1="3" y2={base + 1} stroke="var(--line)" strokeWidth="0.8"><title>Reset {resetTime(at)}</title></line>)}
     <line x1={x(now)} x2={x(now)} y1="3" y2={base + 1} stroke="var(--muted)" strokeDasharray="1 2"><title>Now</title></line>
-    {accounts.map((a,i) => { const last = a.points.at(-1), pace = projectPace(a.points,a.resetsAt,now); if (!last) return null;
+    {accounts.map((a,index) => { const i = selected ? all.indexOf(a) : index;
+      const last = a.points.at(-1), pace = projectPace(a.points,a.resetsAt,now); if (!last) return null;
       return <g key={id(a)} stroke={colors[i % colors.length]} fill="none"><title>{a.provider}: {last.percent}% used, resets {resetTime(a.resetsAt)}</title>
         {pace && <><polygon points={forecastBand(last, a.resetsAt, pace).map(p => `${x(p.at)},${y(p.percent)}`).join(' ')} fill={colors[i % colors.length]} fillOpacity=".23" stroke="none"><title>{forecast(pace, now)}</title></polygon>
           <line strokeDasharray="3 2" x1={x(last.at)} y1={y(last.percent)} x2={x(pace.runOutAt ?? a.resetsAt)} y2={y(pace.atReset)} /></>}
         <polyline strokeWidth="1.6" points={a.points.map(p => `${x(p.at)},${y(p.percent)}`).join(' ')} />
         <path d={`M${x(a.resetsAt)-2},${base + 2}h4l-2,-3z`} /><circle cx={x(last.at)} cy={y(last.percent)} r="2.8" fill={colors[i % colors.length]} stroke="var(--surface)" strokeWidth="0.8" /></g>; })}
-    {activity?.map(b => <rect key={b.at} fill="var(--muted)" x={x(b.at)} y={height-2-22*b.total/peak} width={Math.max(1, x(b.at+3600000)-x(b.at))} height={22*b.total/peak}><title>{resetTime(b.at)}: {Math.round(b.total).toLocaleString()} weighted tokens</title></rect>)}
+    {visibleActivity?.map(b => <rect key={b.at} fill="var(--muted)" x={x(b.at)} y={height-2-22*b.total/peak} width={Math.max(1, x(b.at+3600000)-x(b.at))} height={22*b.total/peak}><title>{resetTime(b.at)}: {Math.round(b.total).toLocaleString()} weighted tokens</title></rect>)}
   </svg></>;
 });
 /** Overview: one meter per account with the used share, the projected share at reset, and when it runs out. */
@@ -73,15 +75,15 @@ function FillingCurves(props: React.ComponentProps<typeof Curves>) {
   }, [!!props.activity]);
   return <div ref={box} className="usage-fill"><Curves {...props} height={height} /></div>;
 }
-function ObservedUsage({ points }: { points: PacePoint[] }) {
+function ObservedUsage({ points, color }: { points: PacePoint[]; color: string }) {
   const first = points[0], last = points.at(-1)!;
   const ceiling = Math.max(10, Math.ceil(Math.max(...points.map(p => p.percent)) / 10) * 10);
   const x = (at: number) => first.at === last.at ? 145 : 4 + 282 * (at-first.at)/(last.at-first.at);
   const y = (v: number) => 32 - 28*v/ceiling;
   return <div><small>Measured · 0–{ceiling}% · {resetTime(first.at)}{first.at !== last.at && ` to ${resetTime(last.at)}`}</small>
     <svg viewBox="0 0 290 36" role="img" aria-label={`Measured usage: ${first.percent}% to ${last.percent}%`}>
-      <path d="M4 32h282" stroke="var(--line)" /><polyline points={points.map(p => `${x(p.at)},${y(p.percent)}`).join(' ')} stroke="var(--accent)" strokeWidth="2" fill="none" />
-      <circle cx={x(last.at)} cy={y(last.percent)} r="3" fill="var(--accent)" />
+      <path d="M4 32h282" stroke="var(--line)" /><polyline points={points.map(p => `${x(p.at)},${y(p.percent)}`).join(' ')} stroke={color} strokeWidth="2" fill="none" />
+      <circle cx={x(last.at)} cy={y(last.percent)} r="3" fill={color} />
     </svg></div>;
 }
 export const SidebarUsage = React.memo(function SidebarUsage({ visible, load, busy, online, openPane }: { visible: boolean; load: (signal: AbortSignal) => Promise<Snapshot>; busy: number; online: number; openPane?: () => void }) {
@@ -144,9 +146,9 @@ export const SidebarUsage = React.memo(function SidebarUsage({ visible, load, bu
               <div className="usage-caption"><strong>{title}</strong>{!i && <small>{busy}/{online} sessions active</small>}</div>
               {/* Charts render only near the visible slide; their boxes keep a fixed height so every slide is as tall as the tallest. */}
               {key === 'spend' ? <><div className="usage-chart">{Math.abs(i-index) <= 1 && <SpendCurves spend={spend} now={data.at} />}</div><div className="usage-legend">{spend.map((item, j) => <span key={item.provider}><i style={{ background:colors[j%colors.length] }} />{providerLabel(item.provider)} {dollars(item.total)}</span>)}</div></> : !accounts.length ? <small>No current weekly allowance readings.</small> : <div className="usage-chart" data-tall={key === 'curves' || undefined} data-overview={!i || undefined}>{!i ? <Meters accounts={accounts} now={data.at} label={label} /> : Math.abs(i-index) <= 1 && (key === 'curves' ? <FillingCurves all={accounts} now={data.at} activity={data.activity} /> : <Curves all={accounts} selected={selected} now={data.at} activity={selected ? selected.activity : data.activity} />)}</div>}
-              {selected && <div className="usage-observed">{Math.abs(i-index) <= 1 && selected.points.length > 0 && <ObservedUsage points={selected.points} />}</div>}
+              {selected && <div className="usage-observed">{Math.abs(i-index) <= 1 && selected.points.length > 0 && <ObservedUsage points={selected.points} color={colors[accounts.indexOf(selected) % colors.length]} />}</div>}
               {/* The combined curves use a compact legend so the chart gets the room. */}
-              {!i ? null : key === 'curves' ? <div className="usage-legend">{accounts.map((a,j) => <span key={id(a)} title={`${label(a)}: resets ${resetTime(a.resetsAt)}`}><i style={{ background:colors[j%colors.length] }} />{label(a)} {a.points.at(-1)?.percent.toFixed(0)}%</span>)}</div> : shown.map((a,j) => { const last = a.points.at(-1), pace = projectPace(a.points,a.resetsAt,data.at); return <div key={id(a)}><i style={{ background:colors[j%colors.length] }} />{label(a)}: {last?.percent.toFixed(1)}% · resets {resetTime(a.resetsAt)}{pace && <small>{forecast(pace,data.at)}</small>}</div>; })}
+              {!i ? null : key === 'curves' ? <div className="usage-legend">{accounts.map((a,j) => <span key={id(a)} title={`${label(a)}: resets ${resetTime(a.resetsAt)}`}><i style={{ background:colors[j%colors.length] }} />{label(a)} {a.points.at(-1)?.percent.toFixed(0)}%</span>)}</div> : shown.map(a => { const last = a.points.at(-1), pace = projectPace(a.points,a.resetsAt,data.at); return <div key={id(a)}><i style={{ background:colors[accounts.indexOf(a) % colors.length] }} />{label(a)}: {last?.percent.toFixed(1)}% · resets {resetTime(a.resetsAt)}{pace && <small>{forecast(pace,data.at)}</small>}</div>; })}
             </div>;
           })}
         </div>

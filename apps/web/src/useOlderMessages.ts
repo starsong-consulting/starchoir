@@ -2,7 +2,7 @@ import React from 'react';
 import { historyPage, type ContentEntry, type HistoryPage } from '../../../packages/protocol/src/index.ts';
 import type { HistoryCache } from './content-cache.ts';
 
-export function useOlderMessages(scroller: () => HTMLElement | null, enabled: boolean, following: React.RefObject<boolean>, load?: (before: string | null, signal: AbortSignal) => Promise<HistoryPage>, autoFill = false, cache?: HistoryCache, cacheKey?: string) {
+export function useOlderMessages(scroller: () => HTMLElement | null, enabled: boolean, following: React.RefObject<boolean>, load?: (before: string | null, signal: AbortSignal) => Promise<HistoryPage>, autoFill = false, cache?: HistoryCache, cacheKey?: string, needsMessage = false) {
   const [initial] = React.useState(() => cacheKey ? cache?.get(cacheKey) : undefined);
   const [rows, setRows] = React.useState<ContentEntry[]>(initial?.rows ?? []); const [busy, setBusy] = React.useState(false); const [more, setMore] = React.useState(initial?.more ?? true); const [notice, setNotice] = React.useState('');
   const state = React.useRef({ rows, more, notice, enabled, load }); state.current = { rows, more, notice, enabled, load };
@@ -44,13 +44,14 @@ export function useOlderMessages(scroller: () => HTMLElement | null, enabled: bo
   }, [scroller, fetchPage, following]);
   React.useEffect(() => {
     if (!autoFill || busy || !enabled || !load || !more || notice || autoStopped.current || autoPages.current >= 10) return;
-    const pane = scroller(); if (!pane || !pane.clientHeight || pane.scrollHeight > pane.clientHeight + 2) return;
+    const seekMessage = needsMessage && !rows.some(entry => entry.row.kind === 'message');
+    const pane = scroller(); if (!pane || !pane.clientHeight || !seekMessage && pane.scrollHeight > pane.clientHeight + 2) return;
     const timer = setTimeout(() => {
       const current = scroller(); const latest = state.current;
-      if (!alive.current || !latestAutoFill.current || autoStopped.current || !following.current || !current || !current.clientHeight || current.scrollHeight > current.clientHeight + 2 || !latest.enabled || !latest.more || latest.notice || pending.current) return;
+      if (!alive.current || !latestAutoFill.current || autoStopped.current || !following.current || !current || !current.clientHeight || !seekMessage && current.scrollHeight > current.clientHeight + 2 || !latest.enabled || !latest.more || latest.notice || pending.current) return;
       autoPages.current++; void fetchPage();
     }, 50);
     return () => clearTimeout(timer);
-  }, [autoFill, busy, enabled, load, more, notice, rows, scroller, following, fetchPage]);
+  }, [autoFill, busy, enabled, load, more, notice, rows, scroller, following, fetchPage, needsMessage]);
   return { rows, busy, more, notice, fetchPage };
 }

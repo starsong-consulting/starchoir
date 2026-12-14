@@ -36,10 +36,18 @@ test('real Pi delivers browser-queued steers after compaction, reloads, and fork
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
     response.end(`data: ${JSON.stringify({ id: 'fixture', object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant', content: 'Fixture answer' }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
   }
+  mkdirSync(join(dir, '.codex'));
+  writeFileSync(join(dir, '.codex', 'models_cache.json'), JSON.stringify({ models: [{ slug: 'fixture-budget', context_window: 500000, max_context_window: 872000 }] }));
   const helper = join(dir, 'provider.ts'); const sessionFiles = join(dir, 'session-files.jsonl');
   writeFileSync(helper, `import { appendFileSync } from 'node:fs';
   export default function(pi) {
     pi.on('session_start', (event, ctx) => appendFileSync(${JSON.stringify(sessionFiles)}, JSON.stringify({ id: ctx.sessionManager.getSessionId(), file: ctx.sessionManager.getSessionFile(), reason: event.reason }) + '\\n')); 
+    // No turns run on this model. Exercise Pi's actual model selection and context meter offline.
+    pi.registerProvider('openai-codex', {
+      baseUrl: 'https://chatgpt.com/backend-api', api: 'openai-codex-responses', apiKey: 'fixture-key',
+      models: [{ id:'fixture-budget', name:'Budget fixture', reasoning:true, input:['text'],
+        cost:{input:0,output:0,cacheRead:0,cacheWrite:0}, contextWindow:500000, maxTokens:128000 }]
+    });
     pi.registerProvider('fixture', {
       baseUrl: 'http://127.0.0.1:${port}/v1', api: 'openai-completions', apiKey: 'fixture-key',
       models: ['one', 'two'].map(id => ({ id, name: id, reasoning: true, input: ['text'], compat: { supportsReasoningEffort: true },
@@ -71,6 +79,18 @@ test('real Pi delivers browser-queued steers after compaction, reloads, and fork
     await control({ kind: 'thinking', level: 'low' });
     await until(() => h.app.inventory().sessions.find(session => session.id === first.id)?.summary.thinking === 'low');
     assert.deepEqual(h.app.inventory().sessions.find(s => s.id === first.id)?.summary.contextSettings, {kind: 'models', choices: [{model: 'fixture/two', capacity: 16384}]});
+    const current = () => h.app.inventory().sessions.find(s => s.id === first.id)?.summary;
+    await control({ kind: 'model', provider: 'openai-codex', modelId: 'fixture-budget' });
+    await until(() => current()?.contextSettings?.kind === 'pi');
+    const budget = { kind: 'context_budget', model: 'openai-codex/fixture-budget' };
+    await control({ ...budget, tokens: 872000 });
+    await until(() => current()?.context?.contextWindow === 872000);
+    await control({ kind: 'model', provider: 'fixture', modelId: 'one' });
+    await until(() => current()?.context?.contextWindow === 8192);
+    await control({ kind: 'model', provider: 'openai-codex', modelId: 'fixture-budget' });
+    await until(() => current()?.context?.contextWindow === 872000);
+    await control({ ...budget, tokens: null });
+    await until(() => current()?.context?.contextWindow === 500000);
     await control({ kind: 'model', provider: 'fixture', modelId: 'two' });
     await until(() => h.app.inventory().sessions.find(session => session.id === first.id)?.summary.model === 'fixture/two');
     assert.equal(requests.length, 0);

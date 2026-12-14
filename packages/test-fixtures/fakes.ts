@@ -13,7 +13,7 @@ export async function until(predicate: () => boolean | Promise<boolean>, timeout
   while (!(await predicate())) { if (Date.now() - start > timeout) throw new Error('Condition timed out'); await sleep(10); }
 }
 export function temp() { return mkdtempSync(join(tmpdir(), 'starchoir-test-')); }
-export async function harness(heartbeatMs = 500, options: { launchSessions?: boolean; localLaunchSessions?: boolean; localAgentDir?: string; tmuxExecutable?: string; piExecutable?: string; localAgentLoopback?: boolean; pushSender?: typeof import('web-push').sendNotification; ccrider?: import('../../apps/coordinator/src/ccrider.ts').CcriderOptions } = {}) {
+export async function harness(heartbeatMs = 500, options: { launchSessions?: boolean; localLaunchSessions?: boolean; localAgentDir?: string; tmuxExecutable?: string; piExecutable?: string; localAgentLoopback?: boolean; voiceOrigin?: string; pushSender?: typeof import('web-push').sendNotification; ccrider?: import('../../apps/coordinator/src/ccrider.ts').CcriderOptions } = {}) {
   const reservation = createServer();
   await new Promise<void>(resolve => reservation.listen(0, '127.0.0.1', resolve));
   const port = (reservation.address() as { port: number }).port;

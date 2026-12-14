@@ -81,7 +81,8 @@ textarea.command-field { display:block; width:100%; margin-top:var(--s-1); paddi
   border:1px solid var(--line-strong); border-radius:var(--r-2); background:var(--surface-raised); color:var(--text);
   box-shadow:var(--shadow-pop); font-size:var(--t-sm);
 }
-.command-popover { position:fixed; z-index:1000; max-width:min(28rem,calc(100vw - 8px)); }
+.command-popover { position:fixed; inset:auto; margin:0; z-index:var(--layer-menu); max-width:min(28rem,calc(100vw - 8px)); }
+.command-popover[role=menu] { max-height:calc(100dvh - 8px); }
 .command-popover-root { position:relative; display:inline-flex; min-width:0; }
 .command-popover-panel { padding:var(--s-3); }
 .command-listbox [role=option] {
@@ -210,7 +211,7 @@ textarea.command-field { display:block; width:100%; margin-top:var(--s-1); paddi
 
 /* Toast */
 /* Top center under the top bar: it covers the oldest visible transcript lines, never the composer, the sidebar or a docked preview's tabs. */
-.command-toasts { position:fixed; top:calc(var(--bar-h) + var(--s-2)); left:50%; transform:translateX(-50%); z-index:1100; display:grid; gap:var(--s-2); width:min(22rem,calc(100vw - 2 * var(--s-5))); pointer-events:none; }
+.command-toasts { position:fixed; top:calc(var(--bar-h) + var(--s-2)); left:50%; transform:translateX(-50%); z-index:var(--layer-alert); display:grid; gap:var(--s-2); width:min(22rem,calc(100vw - 2 * var(--s-5))); pointer-events:none; }
 .command-toast {
   display:flex; align-items:center; gap:var(--s-2); min-height:var(--h-lg); padding:var(--s-1) var(--s-1) var(--s-1) var(--s-3);
   border:1px solid color-mix(in srgb,var(--tone,var(--accent)) 45%,var(--line)); border-radius:var(--r-2);

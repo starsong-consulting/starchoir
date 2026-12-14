@@ -1,6 +1,6 @@
 {
   "name": "@starsong/starchoir-agent",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Starchoir agent: connects Pi sessions, and native Claude Code, Codex, Gemini CLI, Mistral Vibe and Antigravity sessions it launches, to a Starchoir coordinator.",
   "license": "AGPL-3.0-or-later",
   "type": "module",
@@ -27,7 +27,8 @@
   },
   "bin": {
     "starchoir-enroll": "./dist/enroll.js",
-    "starchoir-launcher": "./dist/launcher.js"
+    "starchoir-launcher": "./dist/launcher.js",
+    "starchoir-voice": "./dist/voice.js"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

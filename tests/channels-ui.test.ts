@@ -57,5 +57,10 @@ test('the channels panel shows the feed, opens an event and issues a source toke
     assert.deepEqual(posts.at(-1), { action: 'create_source', channelId: overview.channels[1].id, name: 'alertmanager', adapter: 'alertmanager' });
     assert.match(ui.baseElement.textContent!, /POST to https:\/\/coordinator\.example\/api\/channels\/summit-monitoring\/events/);
     assert.equal(ui.getAllByRole('button', { name: 'Delete' }).length, 1, 'the built-in channel cannot be deleted');
-  } finally { cleanup(); Object.assign(globalThis, original); }
+  } finally {
+    cleanup();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    dom.window.close();
+    Object.assign(globalThis, original);
+  }
 });

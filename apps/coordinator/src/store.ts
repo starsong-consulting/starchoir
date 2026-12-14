@@ -20,6 +20,9 @@ export class Store {
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS machines(id TEXT PRIMARY KEY,label TEXT NOT NULL,publicKey TEXT NOT NULL,revoked INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS enrollments(hash TEXT PRIMARY KEY,expires INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS voice_machines(machine TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS profile_library(id INTEGER PRIMARY KEY,revision INTEGER NOT NULL,library TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS profile_assignments(scope TEXT PRIMARY KEY,profile TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS peer_machines(machine TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS peer_restrictions(machine TEXT PRIMARY KEY,followUpOnly INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS linked_bridges(machine TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0,origin TEXT NOT NULL);
@@ -27,6 +30,8 @@ CREATE TABLE IF NOT EXISTS service_conversations(machine TEXT NOT NULL,localId T
       CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,machine TEXT NOT NULL,runtime TEXT NOT NULL,localId TEXT NOT NULL,summary TEXT NOT NULL,lastSeen INTEGER NOT NULL,status TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS commands(id TEXT PRIMARY KEY,session TEXT NOT NULL,runtime TEXT NOT NULL,seq INTEGER NOT NULL,kind TEXT NOT NULL,contentHash TEXT NOT NULL,length INTEGER NOT NULL,created INTEGER NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL,requestHash TEXT NOT NULL,owner TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS peer_routes(id TEXT PRIMARY KEY,sender TEXT NOT NULL,recipient TEXT NOT NULL,threadId TEXT NOT NULL,replyTo TEXT);
+      CREATE TABLE IF NOT EXISTS dispatcher_requests(command TEXT PRIMARY KEY,session TEXT NOT NULL,at INTEGER NOT NULL,outcome TEXT,text TEXT,turn TEXT);
+      CREATE INDEX IF NOT EXISTS dispatcher_session ON dispatcher_requests(session);
       CREATE TABLE IF NOT EXISTS operator_inputs(command TEXT PRIMARY KEY,session TEXT NOT NULL,user TEXT NOT NULL,at INTEGER NOT NULL,excerpt TEXT,active INTEGER NOT NULL DEFAULT 0,turn TEXT);
       CREATE TABLE IF NOT EXISTS agy_skip_approvals(machine TEXT NOT NULL,localId TEXT NOT NULL,PRIMARY KEY(machine,localId));
       CREATE TABLE IF NOT EXISTS peer_grants(machine TEXT NOT NULL,localId TEXT NOT NULL,target TEXT NOT NULL,kind TEXT NOT NULL,PRIMARY KEY(machine,localId,target,kind));
@@ -161,8 +166,13 @@ CREATE TABLE IF NOT EXISTS service_conversations(machine TEXT NOT NULL,localId T
       this.db.exec('DELETE FROM session_todos WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.machine=session_todos.machine AND sessions.localId=session_todos.localId)');
       this.db.exec('DELETE FROM session_reviews WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.machine=session_reviews.machine AND sessions.localId=session_reviews.localId)');
       this.db.exec('DELETE FROM session_suggestions WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.machine=session_suggestions.machine AND sessions.localId=session_suggestions.localId)');
-      this.db.exec('DELETE FROM archive_search_rows WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.machine=archive_search_rows.machine AND sessions.localId=archive_search_rows.localId)');
-      this.db.exec('DELETE FROM archive_search_state WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.machine=archive_search_state.machine AND sessions.localId=archive_search_state.localId)');
+      // ArchiveIndex writes one state row per conversation in the same transaction as its entries.
+      // Find expired conversations there, then use the (machine,localId,entryId) index instead of scanning every message body.
+      const expired = this.db.prepare(`DELETE FROM archive_search_state WHERE NOT EXISTS (
+        SELECT 1 FROM sessions WHERE sessions.machine=archive_search_state.machine AND sessions.localId=archive_search_state.localId
+      ) RETURNING machine,localId`).all() as { machine: string; localId: string }[];
+      const removeEntries = this.db.prepare('DELETE FROM archive_search_rows WHERE machine=? AND localId=?');
+      for (const { machine, localId } of expired) removeEntries.run(machine, localId);
       this.db.prepare('DELETE FROM commands WHERE created<? AND id NOT IN (SELECT pointer FROM harness_switches UNION SELECT ending FROM harness_switches UNION SELECT modelCommand FROM harness_switches WHERE modelCommand IS NOT NULL UNION SELECT command FROM switch_inputs)').run(now - 90 * 86400_000);
       // A refused background attempt cannot run again, but the queue may still need it to settle its job.
       const cutoff = now - RELOAD_REFUSAL_RETENTION_MS;
@@ -170,6 +180,7 @@ CREATE TABLE IF NOT EXISTS service_conversations(machine TEXT NOT NULL,localId T
         AND status IN ('rejected_busy','rejected_offline','rejected_expired')
         AND id NOT IN (SELECT command FROM reload_jobs WHERE command IS NOT NULL)`).run(cutoff, cutoff, `${DEFERRED_RELOAD_OWNER_PREFIX}%`);
       this.db.exec('DELETE FROM peer_routes WHERE id NOT IN (SELECT id FROM commands)');
+      this.db.prepare('DELETE FROM dispatcher_requests WHERE at<?').run(now - 86400_000);
       this.db.exec('DELETE FROM operator_inputs WHERE command NOT IN (SELECT id FROM commands) OR session NOT IN (SELECT id FROM sessions)');
       this.db.prepare('DELETE FROM launches WHERE created<? AND id NOT IN (SELECT id FROM harness_switches)').run(now - 90 * 86400_000);
       this.db.exec('DELETE FROM launch_labels WHERE id NOT IN (SELECT id FROM launches)');
@@ -177,8 +188,11 @@ CREATE TABLE IF NOT EXISTS service_conversations(machine TEXT NOT NULL,localId T
       this.db.prepare('DELETE FROM reload_batches WHERE created<?').run(now - 90 * 86400_000);
       this.db.prepare('DELETE FROM migrations WHERE created<?').run(now - 90 * 86400_000);
       this.db.exec('DELETE FROM counters WHERE runtime NOT IN (SELECT runtime FROM sessions) AND runtime NOT IN (SELECT runtime FROM commands)');
-      this.db.prepare('DELETE FROM content_lineage WHERE lineage NOT IN (SELECT lineage FROM content_lineage ORDER BY updated DESC LIMIT ?)').run(PERSISTED_LINEAGES);
-      this.db.prepare('DELETE FROM content_tool_lineage WHERE lineage NOT IN (SELECT lineage FROM content_tool_lineage ORDER BY updated DESC LIMIT ?)').run(PERSISTED_LINEAGES);
+      for (const table of ['content_lineage', 'content_tool_lineage']) {
+        if (this.db.prepare(`SELECT 1 FROM ${table} LIMIT 1 OFFSET ?`).get(PERSISTED_LINEAGES)) {
+          this.db.prepare(`DELETE FROM ${table} WHERE lineage NOT IN (SELECT lineage FROM ${table} ORDER BY updated DESC LIMIT ?)`).run(PERSISTED_LINEAGES);
+        }
+      }
     });
   }
   /** Bounded display history: the last PERSISTED_ROWS entries of a session conversation. */

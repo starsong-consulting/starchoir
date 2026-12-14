@@ -20,13 +20,17 @@ test('recent launch paths are bounded, deduplicated and exclude uncertain launch
   const h = await harness(500, { launchSessions: true, tmuxExecutable: executable });
   try {
     await h.login();
+    const launch = async (cwd: string) => {
+      h.app.store.db.exec('UPDATE launches SET created=created-5000');
+      return (await (await h.request('/api/launch', { id: randomUUID(), cwd })).json()).status;
+    };
     for (let n = 0; n < 11; n++) {
-      h.app.store.db.exec('DELETE FROM launches'); const cwd = join(dir, String(n)); mkdirSync(cwd);
-      assert.equal((await (await h.request('/api/launch', { id: randomUUID(), cwd })).json()).status, 'launched');
+      const cwd = join(dir, String(n)); mkdirSync(cwd);
+      assert.equal(await launch(cwd), 'launched');
     }
     const recent = async () => (await (await h.request('/api/launch-paths')).json()) as { paths: string[] };
     assert.deepEqual((await recent()).paths, Array.from({ length: 10 }, (_, n) => join(dir, String(10 - n))));
-    await h.request('/api/launch', { id: randomUUID(), cwd: join(dir, 'missing') }); assert.equal((await recent()).paths.length, 10);
-    await h.request('/api/launch', { id: randomUUID(), cwd: join(dir, '1') }); assert.equal((await recent()).paths[0], join(dir, '1')); assert.equal((await recent()).paths.length, 10);
+    assert.equal(await launch(join(dir, 'missing')), 'rejected_directory'); assert.equal((await recent()).paths.length, 10);
+    assert.equal(await launch(join(dir, '1')), 'launched'); assert.equal((await recent()).paths[0], join(dir, '1')); assert.equal((await recent()).paths.length, 10);
   } finally { await h.close(); rmSync(dir, { recursive: true, force: true }); }
 });

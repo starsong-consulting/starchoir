@@ -16,7 +16,8 @@ export function UsageWeekChart({ history, projection, now }: { history: UsageHis
   const [hover, setHover] = React.useState<number>();
   const points = history.points.filter(point => point.at >= start);
   const last = points.at(-1);
-  const peak = Math.max(1, ...history.activity.map(bucket => bucket.total));
+  const activity = history.activity.filter(bucket => bucket.at >= start);
+  const peak = Math.max(1, ...activity.map(bucket => bucket.total));
   const projectionEnd = last && projection ? Math.min(projection.runOutAt ?? history.resetsAt, history.resetsAt) : undefined;
   const days = Array.from({ length: 7 }, (_, index) => start + index * 86_400_000);
   const nearest = (at: number) => points.reduce((best, point, index) => Math.abs(point.at - at) < Math.abs(points[best].at - at) ? index : best, 0);
@@ -26,7 +27,7 @@ export function UsageWeekChart({ history, projection, now }: { history: UsageHis
     setHover(nearest(start + (event.clientX - box.left) / box.width * WEEK));
   }
   const focus = hover === undefined ? undefined : points[hover];
-  const mine = history.activity.reduce((sum, bucket) => sum + bucket.mine, 0), total = history.activity.reduce((sum, bucket) => sum + bucket.total, 0);
+  const mine = activity.reduce((sum, bucket) => sum + bucket.mine, 0), total = activity.reduce((sum, bucket) => sum + bucket.total, 0);
   return <figure className="usage-week-chart">
     <figcaption><span>This week</span><output aria-live="polite">{focus ? `${when(focus.at)} · ${focus.percent.toFixed(1)}%` : last ? `Now ${last.percent.toFixed(1)}%` : 'No readings yet'}</output></figcaption>
     <svg className="usage-week-line" viewBox={`0 0 ${W} ${LINE_H}`} preserveAspectRatio="none" role="img" aria-label={`Weekly allowance used, ${points.length} readings${last ? `, now ${last.percent.toFixed(1)}%` : ''}`} onPointerMove={track} onPointerLeave={() => setHover(undefined)}>
@@ -40,7 +41,7 @@ export function UsageWeekChart({ history, projection, now }: { history: UsageHis
       {focus && <line className="usage-crosshair" x1={x(focus.at)} x2={x(focus.at)} y1="0" y2={LINE_H} vectorEffect="non-scaling-stroke" />}
     </svg>
     <svg className="usage-week-bars" viewBox={`0 0 ${W} ${BAR_H}`} preserveAspectRatio="none" role="img" aria-label="Hourly token activity on this account, this session highlighted">
-      {history.activity.filter(bucket => bucket.at >= start).map(bucket => {
+      {activity.map(bucket => {
         const left = x(bucket.at), width = Math.max(0.6, W * HOUR / WEEK - 0.4); const height = bucket.total / peak * BAR_H; const own = bucket.mine / peak * BAR_H;
         return <g key={bucket.at}><title>{`${when(bucket.at)}: ${compact(bucket.total)} weighted tokens${bucket.mine ? `, this session ${compact(bucket.mine)}` : ''}`}</title><rect className="usage-bar-all" x={left} width={width} y={BAR_H - height} height={height} />{own > 0 && <rect className="usage-bar-mine" x={left} width={width} y={BAR_H - own} height={own} />}</g>;
       })}

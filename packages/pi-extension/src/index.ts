@@ -44,6 +44,7 @@ export { coordinatorPeers, requestPeer } from './peers.ts';
 import type { Control } from '../../protocol/src/index.ts';
 import type { Command } from '../../protocol/src/index.ts';
 import { Ledger } from './ledger.ts';
+import { PiBudgets } from './context-budget.ts';
 import { refreshModelCatalog, getSummary, invokeControl } from './adapter.ts';
 import { ToolActivityTracker } from './tool-activity.ts';
 import { ToolCancellation, toolCancellationSupported } from './tool-cancellation.ts';
@@ -71,12 +72,13 @@ export default function remoteAgent(pi: ExtensionAPI) {
   let peerUnsubscribe: (() => void) | undefined;
   peerTools(pi, (operation, signal) => client?.peer(operation, signal) ?? Promise.resolve({ kind: 'error', error: 'unavailable' }));
   let ledger: Ledger | undefined;
+  let budgets: PiBudgets | undefined;
   let files: SessionFiles | undefined;
   let migration: SessionMigration | undefined;
   fileTools(pi, () => files);
   plotGraphTool(pi);
   filePresentation(pi, () => client?.isStopped === false ? files : undefined);
-  starchoirUsage(pi, () => !managedRpc && client?.isStopped === false);
+  starchoirUsage(pi, () => !managedRpc && client?.isStopped === false, model => client?.agentProfile(model));
   let subagents: SubagentMonitor | undefined;
   let current: ExtensionContext | undefined;
   let runtime = '';
@@ -129,7 +131,7 @@ export default function remoteAgent(pi: ExtensionAPI) {
   function navigationPath(file: string) { return join(stateDir, `navigation-${createHash('sha256').update(file).digest('hex')}.json`); }
   function show(value: string) { status = value; if (current?.hasUI) current.ui.setStatus('starchoir', `Remote: ${value}`); }
   let releaseSessionLock: (() => void) | undefined;
-  function stop() { releaseSessionLock?.(); releaseSessionLock = undefined; toolCancellation.dispose(); secrets.cancel(); forms.cancel(); terminalUi = undefined; nativeDialogs?.dispose(); nativeDialogs = undefined; compaction.finish(); subagents?.stop(); subagents = undefined; clearTimeout(lifecycleTimer); lifecycleTimer = undefined; lifecyclePending = false; clearTimeout(navigationTimer); navigationTimer = undefined; pendingNavigation = undefined; pendingNew = undefined; if (reloadTimer) clearTimeout(reloadTimer); reloadTimer = undefined; reloadPending = false; client?.stop(); client = undefined; files?.dispose(); files = undefined; void migration?.dispose(); migration = undefined; pendingQuestion = undefined; ledger?.close(); ledger = undefined; }
+  function stop() { releaseSessionLock?.(); releaseSessionLock = undefined; toolCancellation.dispose(); secrets.cancel(); forms.cancel(); terminalUi = undefined; nativeDialogs?.dispose(); nativeDialogs = undefined; compaction.finish(); subagents?.stop(); subagents = undefined; clearTimeout(lifecycleTimer); lifecycleTimer = undefined; lifecyclePending = false; clearTimeout(navigationTimer); navigationTimer = undefined; pendingNavigation = undefined; pendingNew = undefined; if (reloadTimer) clearTimeout(reloadTimer); reloadTimer = undefined; reloadPending = false; client?.stop(); client = undefined; files?.dispose(); files = undefined; void migration?.dispose(); migration = undefined; pendingQuestion = undefined; budgets = undefined; ledger?.close(); ledger = undefined; }
   function scheduleReload() {
     if (!reloadPending || reloadTimer) return;
     const generation = runtime; const localId = current?.sessionManager.getSessionId();
@@ -151,10 +153,11 @@ export default function remoteAgent(pi: ExtensionAPI) {
       const generation = runtime;
       const localId = context.sessionManager.getSessionId();
       if (!managedRpc) { releaseSessionLock?.(); releaseSessionLock = acquireSessionLock(stateDir, localId); }
+      if (!managedRpc) budgets = new PiBudgets(pi, ledger.db, localId);
       const history = new HistoryReader();
       if (!managedRpc && canResumeSessions() && contentEnabled) migration = new SessionMigration(join(stateDir, 'migrations'), () => current, { stateDir });
       if (contentEnabled && !managedRpc) { try { files = new SessionFiles(stateDir, context.cwd, localId, () => referencedUploadPaths(context.sessionManager.getEntries())); } catch { files = undefined; } }
-      client = new AgentClient({ config, runtime, ...(!managedRpc && canResumeSessions() ? {providerLogin:new ProviderLogin(), claudeLogin:new ClaudeLogin()} : {}), sourceArchive: !managedRpc, exactSourceArchive: !managedRpc, version: VERSION, receipts: commands => current && runtime === generation && current.sessionManager.getSessionId() === localId ? ledger?.receipts(runtime, commands) ?? [] : [], peers: true, harnesses: !managedRpc && canResumeSessions() ? configuredHarnesses() : [], messageChannels: typeof pi.sendMessage === 'function', resumeSessions: !managedRpc && canResumeSessions(), branchSessions: !managedRpc && contentEnabled && context.hasUI && canResumeSessions(), ...(!managedRpc ? { launchDirectories: inspectLaunchDirectory } : {}), namedLaunchSessions: !managedRpc && canResumeSessions(), descriptiveTmux: !managedRpc && canResumeSessions(), cancelTools: toolCancellationSupported(), redirect: !managedRpc, summary: () => { const target = current ?? context; const sessionFile = client?.supportsSessionFile ? target.sessionManager.getSessionFile() : undefined; return { ...getSummary(pi, target, waitingForInput || !!pendingQuestion, compaction.active), ...(running && turnId ? { activeTurnId: turnId } : {}), ...(client?.supportsBackgroundActivity ? { background: background?.snapshot(target.sessionManager.getSessionId()) } : {}), ...(sessionFile ? { sessionFile } : {}), ...(contentEnabled && client?.supportsGoals ? {goal:currentGoal()} : {}), ...(attention.active ? { needsAttention: true } : {}), ...(focus.current ? { focus: focus.current } : {}), ...(terminalUi ? { terminalUi } : {}), ...usage.summary(target) }; }, providerUsage: signal => usage.account(current ?? context, signal), models: signal => refreshModelCatalog(current ?? context, signal), status: show,
+      client = new AgentClient({ config, runtime, ...(!managedRpc && canResumeSessions() ? {providerLogin:new ProviderLogin(), claudeLogin:new ClaudeLogin()} : {}), sourceArchive: !managedRpc, exactSourceArchive: !managedRpc, version: VERSION, receipts: commands => current && runtime === generation && current.sessionManager.getSessionId() === localId ? ledger?.receipts(runtime, commands) ?? [] : [], peers: true, harnesses: !managedRpc && canResumeSessions() ? configuredHarnesses() : [], messageChannels: typeof pi.sendMessage === 'function', resumeSessions: !managedRpc && canResumeSessions(), branchSessions: !managedRpc && contentEnabled && context.hasUI && canResumeSessions(), ...(!managedRpc ? { launchDirectories: inspectLaunchDirectory } : {}), namedLaunchSessions: !managedRpc && canResumeSessions(), descriptiveTmux: !managedRpc && canResumeSessions(), cancelTools: toolCancellationSupported(), redirect: !managedRpc, summary: () => { const target = current ?? context; const sessionFile = client?.supportsSessionFile ? target.sessionManager.getSessionFile() : undefined; return { ...getSummary(pi, target, waitingForInput || !!pendingQuestion, compaction.active, client?.supportsPiBudgets ? budgets?.settings(target) : undefined), ...(running && turnId ? { activeTurnId: turnId } : {}), ...(client?.supportsBackgroundActivity ? { background: background?.snapshot(target.sessionManager.getSessionId()) } : {}), ...(sessionFile ? { sessionFile } : {}), ...(contentEnabled && client?.supportsGoals ? {goal:currentGoal()} : {}), ...(attention.active ? { needsAttention: true } : {}), ...(focus.current ? { focus: focus.current } : {}), ...(terminalUi ? { terminalUi } : {}), ...usage.summary(target) }; }, providerUsage: signal => usage.account(current ?? context, signal), models: signal => refreshModelCatalog(current ?? context, signal), status: show,
         ...(migration ? { migration: (operation: import('../../protocol/src/migration.ts').MigrationOperation) => {
           if (!current || runtime !== generation || current.sessionManager.getSessionId() !== localId) return Promise.resolve({ error: 'denied' as const });
           if (['prepare', 'check'].includes(operation.kind) && (terminalUi || pendingQuestion || compaction.active || lifecyclePending || reloadPending || pendingNavigation || pendingNew)) return Promise.resolve({ error: 'busy' as const });
@@ -193,6 +196,15 @@ export default function remoteAgent(pi: ExtensionAPI) {
           if (managedRpc && frame.control.kind !== 'clear_attention' && !managedControlAllowed(frame.control.kind)) return 'rejected_scope';
           if (frame.control.kind === 'branch_session') return contentEnabled ? branchSession(frame, current, { runtime, localId, stateDir }) : 'rejected_scope';
           if (frame.control.kind === 'launch_session' || frame.control.kind === 'resume_session') return resumeSession(frame, { runtime, localId, machine: config.machine, stateDir });
+          if (frame.control.kind === 'context_budget') {
+            const { model, tokens } = frame.control;
+            return ledger!.executeAsync(frame, runtime, localId, async () => {
+              if (!budgets || !current || !client?.supportsPiBudgets) return 'rejected_scope';
+              if (lifecyclePending || running || compaction.active || pendingQuestion) return 'rejected_busy';
+              const result = await budgets.change(current, model, tokens);
+              client?.refresh(); return result;
+            });
+          }
           if (frame.control.kind === 'redirect') {
             const { expectedTurnId, text } = frame.control;
             return ledger!.executeAsync(frame, runtime, localId, async () => {
@@ -263,9 +275,20 @@ export default function remoteAgent(pi: ExtensionAPI) {
               const force = kind === 'end' && !!control.force;
               if (kind === 'end' && !force && (!current!.isIdle() || current!.hasPendingMessages() || waiting || pendingQuestion || reloadPending || pendingNavigation)) return 'rejected_busy';
               if (force) {
-                // Shut down at once, mid-turn if need be; queued input is dropped with the session.
-                const session = current!;
-                setImmediate(() => { try { session.abort?.(); } catch { /* the shutdown below still ends it */ } try { session.shutdown!(); } catch { session.ui.notify('Remote force quit did not complete. Check the terminal.', 'warning'); } });
+                // Pi can wait indefinitely for an aborted shell stuck in kernel I/O.
+                // Only an explicit force quit may terminate the TUI without settling the turn.
+                lifecyclePending = true;
+                const sameSession = () => current?.mode === 'tui' && runtime === generation && current.sessionManager.getSessionId() === localId;
+                lifecycleTimer = setTimeout(() => {
+                  if (sameSession()) process.exit(1);
+                }, 3000);
+                lifecycleTimer.unref();
+                setImmediate(() => {
+                  if (!sameSession()) return;
+                  const session = current!;
+                  try { session.abort?.(); } catch { /* still request shutdown */ }
+                  try { session.shutdown!(); } catch { /* force quit timer remains armed */ }
+                });
                 return 'invoked';
               }
               lifecyclePending = true;
@@ -333,6 +356,7 @@ export default function remoteAgent(pi: ExtensionAPI) {
         pendingQuestion = request; client.question(request); client.refresh(); return true;
       }, id => { if (pendingQuestion?.id === id) { pendingQuestion = undefined; client?.question(null); client?.refresh(); } });
       client.start();
+      return budgets?.selected(context).then(() => client?.refresh());
     } catch { stop(); show('not configured or local state invalid; use enrollment CLI'); }
   }
   pi.on('session_start', (event, ctx) => {
@@ -347,7 +371,7 @@ export default function remoteAgent(pi: ExtensionAPI) {
       try { const saved = JSON.parse(readPrivate(path)); if (saved.expires > Date.now()) navigation = navigationReceipt.parse(saved.receipt); rmSync(path); } catch { /* no pending remote fork */ }
     }
     stop(); current = ctx; usage.seed(ctx); runtime = randomUUID(); waiting = false; waitingForInput = false; tools = new ToolActivityTracker(); background = new BackgroundActivity(ctx.sessionManager.getSessionId(), pi.events);
-    if (remoteModeAllowed(ctx.mode, managedRpc)) { if (ctx.mode === 'tui') bindLaunch(ctx.sessionManager.getSessionId()); connect(); } else show('disabled outside TUI or managed RPC mode');
+    if (remoteModeAllowed(ctx.mode, managedRpc)) { if (ctx.mode === 'tui') bindLaunch(ctx.sessionManager.getSessionId()); return connect(); } else show('disabled outside TUI or managed RPC mode');
   });
   pi.on('session_shutdown', () => { running = false; turnId = undefined; releaseSettleWaiters(); peerUnsubscribe?.(); peerUnsubscribe = undefined; stop(); current = undefined; runtime = ''; tools = undefined; background = undefined; capture = undefined; });
   // Lifecycle metadata and explicit text snapshots only. Never dump raw messages or thinking deltas.
@@ -379,7 +403,7 @@ export default function remoteAgent(pi: ExtensionAPI) {
     if (tool?.phase === 'ended') { toolCancellation.end(tool.id); client?.event('tool_ended', tool); capture?.toolUpdate(tool.id, event.result, tool); }
     client?.refresh();
   });
-  pi.on('session_tree', (_event, ctx) => { stop(); current = ctx; usage.seed(ctx); runtime = randomUUID(); waiting = false; waitingForInput = false; tools = new ToolActivityTracker(); background = new BackgroundActivity(ctx.sessionManager.getSessionId(), pi.events); connect(); });
+  pi.on('session_tree', (_event, ctx) => { stop(); current = ctx; usage.seed(ctx); runtime = randomUUID(); waiting = false; waitingForInput = false; tools = new ToolActivityTracker(); background = new BackgroundActivity(ctx.sessionManager.getSessionId(), pi.events); return connect(); });
   pi.on('session_before_compact', (event, ctx) => { current = ctx; compaction.begin(event.signal); client?.refresh(); });
   pi.on('session_compact', (event, ctx) => { compaction.finish(); report('compacted')(event, ctx); });
   pi.on('session_compact_failed', (_event, ctx) => { current = ctx; compaction.finish(); client?.refresh(); });
@@ -398,7 +422,7 @@ export default function remoteAgent(pi: ExtensionAPI) {
   });
   pi.on('ui_prompt_start', event => { terminalUi = { kind: event.kind ?? 'custom', since: Date.now() }; waiting = true; waitingForInput = requiresUserInput(event.kind); if (waitingForInput) client?.event('waiting_for_user'); client?.refresh(); });
   pi.on('ui_prompt_end', () => { terminalUi = undefined; waiting = false; waitingForInput = false; client?.event('user_ready'); client?.refresh(); });
-  pi.on('model_select', (_event, ctx) => { current = ctx; usage.selected(ctx); client?.refresh(); });
+  pi.on('model_select', async (_event, ctx) => { current = ctx; usage.selected(ctx); await budgets?.selected(ctx); client?.refresh(); });
   pi.on('thinking_level_select', (_event, ctx) => { current = ctx; client?.refresh(); });
   pi.on('session_info_changed', () => client?.refresh());
   pi.registerCommand('starchoir-history', { description: 'Apply a pending remote conversation navigation', handler: async (_args, ctx) => {

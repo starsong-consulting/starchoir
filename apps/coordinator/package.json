@@ -1,6 +1,6 @@
 {
   "name": "@starsong/starchoir",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Starchoir coordinator: a loopback web dashboard and control plane for Pi, Claude Code, Codex, Gemini CLI, Mistral Vibe, Antigravity and OpenClaw agent sessions.",
   "license": "AGPL-3.0-or-later",
   "type": "module",

@@ -24,8 +24,7 @@ async function fixture(enabled = true, extra: Parameters<typeof harness>[1] = {}
   const localId = randomUUID(); const runtime = randomUUID(); const session = sessionKey(config.machine, runtime, localId);
   const summary = { localId, cwd: dir, state: 'idle' as const, pending: false };
   h.app.store.db.prepare('INSERT INTO sessions VALUES (?,?,?,?,?,?,?)').run(session, config.machine, runtime, localId, JSON.stringify(summary), Date.now(), 'offline');
-  // Five launches in the last minute reach the dashboard launch rate.
-  const fillLaunchRate = () => { for (let i = 0; i < 5; i++) h.app.store.db.prepare('INSERT INTO launches VALUES (?,?,?,?,?)').run(randomUUID(), 'x', `other-${i}`, Date.now(), 'launched'); };
+  const fillLaunchRate = () => { for (let i = 1; i <= 25; i++) h.app.store.db.prepare('INSERT INTO launches VALUES (?,?,?,?,?)').run(randomUUID(), 'x', `other-${i}`, Date.now() - i * 5_000, 'launched'); };
   return { h, dir, agentDir, output, tmux, config, localId, session, summary, fillLaunchRate, async close() { await h.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
 
@@ -69,6 +68,7 @@ test('readable resume names remain stable across renames and refuse an existing 
     await f.h.login(); f.h.app.store.db.prepare('UPDATE sessions SET summary=? WHERE id=?').run(JSON.stringify({ ...f.summary, name: 'Scooter repairs' }), f.session);
     writeFileSync(join(f.dir, 'legacy-exists'), 'yes'); const first = { id: randomUUID(), session: f.session };
     const blocked = await (await f.h.request('/api/resume', first)).json(); assert.equal(blocked.status, 'rejected_existing'); assert.match(blocked.tmuxSession, /^pi-scooter-repairs-[a-f0-9]{32}$/); assert.equal((await (await f.h.request('/api/resume', first)).json()).tmuxSession, blocked.tmuxSession);
+    f.h.app.store.db.prepare('UPDATE launches SET created=created-5000 WHERE id=?').run(first.id);
     rmSync(join(f.dir, 'legacy-exists')); f.h.app.store.db.prepare('UPDATE sessions SET summary=? WHERE id=?').run(JSON.stringify({ ...f.summary, name: 'Renamed project', cwd: f.dir }), f.session);
     const next = await (await f.h.request('/api/resume', { id: randomUUID(), session: f.session })).json(); assert.equal(next.status, 'launched'); assert.equal(next.tmuxSession, blocked.tmuxSession); const args = JSON.parse(readFileSync(f.output, 'utf8').trim()); assert.equal(args[3], next.tmuxSession);
   } finally { await f.close(); }

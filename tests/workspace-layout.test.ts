@@ -4,6 +4,37 @@ import { applyPlacement, arrangeViews, equalizeSplits, placeView, placeViewEvenl
 
 const viewport = { x: 0, y: 0, width: 1200, height: 600 };
 
+test('short layout keys survive a browser restart and fork when an independent tab edits the layout', async () => {
+  const { JSDOM } = await import('jsdom');
+  const { readTabWorkspace, writeTabWorkspace } = await import('../apps/web/src/workspace-memory.ts');
+  const original = globalThis.window;
+  const first = new JSDOM('', { url: 'https://coordinator.example/s/root' });
+  Object.assign(globalThis, { window: first.window });
+  const value = { route: '/s/root', layout: placeView(tile('main'), 'thread', 'main', 'right'), focus: 'thread', previews: [] };
+  try {
+    writeTabWorkspace(value);
+    const url = first.window.location.href;
+    assert.match(first.window.location.hash, /^#layout=[\w-]{12}$/);
+    const other = new JSDOM('', { url });
+    try {
+      Object.assign(globalThis, { window: other.window });
+      assert.equal(readTabWorkspace(), undefined);
+      Object.defineProperty(other.window, 'localStorage', { value: first.window.localStorage });
+      const restored = readTabWorkspace()!;
+      assert.equal(restored.focus, 'thread');
+      writeTabWorkspace(restored);
+      assert.equal(other.window.location.href, url);
+      writeTabWorkspace({ ...restored, focus: 'main' });
+      assert.notEqual(other.window.location.href, url);
+      Object.assign(globalThis, { window: first.window });
+      first.window.sessionStorage.clear();
+      assert.equal(readTabWorkspace()?.focus, 'thread');
+      writeTabWorkspace(undefined);
+      assert.equal(first.window.localStorage.length, 0);
+    } finally { other.window.close(); }
+  } finally { Object.assign(globalThis, { window: original }); first.window.close(); }
+});
+
 test('a workspace can mix side-by-side panes, stacked panes and tabs', () => {
   const side = placeView(tile('main'), 'thread', 'main', 'right');
   const stacked = placeView(side, 'preview', 'thread', 'below');

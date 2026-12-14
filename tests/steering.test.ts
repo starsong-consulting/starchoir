@@ -67,7 +67,7 @@ test('offline steering stays editable, removes locally, and sends in order to a 
   } finally { cleanup(); await new Promise(resolve => setTimeout(resolve, 50)); Object.assign(globalThis, original); dom.window.close(); }
 });
 
-test('coordinator acceptance keeps a steer queued until Pi invokes it or rejects it', async () => {
+test('a late receipt keeps a steer visible only until the Pi-assigned transcript row arrives', async () => {
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://coordinator.example/s/s', pretendToBeVisual: true });
   const original = { window: globalThis.window, document: globalThis.document, fetch: globalThis.fetch };
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement });
@@ -75,6 +75,7 @@ test('coordinator acceptance keeps a steer queued until Pi invokes it or rejects
   const { render, fireEvent, waitFor, cleanup } = await import('@testing-library/react');
   const { App } = await import('../apps/web/src/App.tsx');
   const requests: any[] = []; const outcomes = new Map<string, string>(); let pending = false;
+  const created = Date.now() - 45_000;
   globalThis.fetch = async (path, init) => {
     if (String(path).endsWith('/control')) {
       const request = JSON.parse(String(init?.body)); requests.push(request);
@@ -82,8 +83,11 @@ test('coordinator acceptance keeps a steer queued until Pi invokes it or rejects
       else { outcomes.set(request.id, 'invoked'); pending = true; }
       return Response.json({ status: 'accepted' }, { status: 202 });
     }
-    if (String(path).includes('/content?')) return echoedSteers(pending ? [] : requests.filter(request => outcomes.get(request.id) === 'invoked'));
-    return Response.json({ sessions: [{ id: 's', machine: 'm', localId: 'l', summary: { cwd: '/work', state: 'working', pending }, status: 'online', controllable: true, lastSeen: Date.now(), activity: [] }], machines: [], commands: [...outcomes].map(([id, status]) => ({ id, session: 's', kind: 'steer', status, created: Date.now() })) });
+    if (String(path).includes('/content?')) {
+      const rows = pending ? [] : requests.filter(request => outcomes.get(request.id) === 'invoked').map(request => ({ at: created + 520, row: { id: 'pi-transcript-uuid', kind: 'message', role: 'user', text: request.control.text, state: 'complete', truncated: false } }));
+      return Response.json({ content: { generation: 'g', since: 0, mode: 'live', connected: true, gaps: 0, evicted: 0, rows } });
+    }
+    return Response.json({ sessions: [{ id: 's', machine: 'm', localId: 'l', summary: { cwd: '/work', state: 'working', pending }, status: 'online', controllable: true, lastSeen: Date.now(), activity: [] }], machines: [], commands: [...outcomes].map(([id, status]) => ({ id, session: 's', kind: 'steer', status, created })) });
   };
   try {
     const ui = render(React.createElement(App));
@@ -96,6 +100,7 @@ test('coordinator acceptance keeps a steer queued until Pi invokes it or rejects
     await waitFor(() => assert.ok(ui.getByText('Steer · In Pi')), { timeout: 6000 });
     pending = false;
     await waitFor(() => assert.ok(!ui.queryByRole('region', { name: 'Message queue' })), { timeout: 6000 });
+    assert.equal(requests.length, 2, 'the transcript echo never sends another command');
   } finally { cleanup(); await new Promise(resolve => setTimeout(resolve, 50)); Object.assign(globalThis, original); dom.window.close(); }
 });
 

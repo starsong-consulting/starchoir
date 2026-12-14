@@ -19,7 +19,7 @@ import { FileContext, type FileUploadHandle } from './FileAttachment.tsx';
 import { inventoryPollDelay } from './inventory-fetch.ts';
 import { MessageReaders, ReaderContext } from './message-body.ts';
 import { insertMessageReply, parseMessageReply, replyPreviewExcerpt, withReplyContext } from './message-reply.ts';
-import { MessageQueue, type SubmittedMessage } from './MessageQueue.tsx';
+import { MessageQueue, transcriptEchoes, type SubmittedMessage } from './MessageQueue.tsx';
 import { NativeDialog, TerminalUiNotice } from './NativeDialog.tsx';
 import { answeredSince, ProviderFailureNotice, recordedFailure } from './ProviderUsage.tsx';
 import { ResumeSession } from './ResumeSession.tsx';
@@ -271,7 +271,7 @@ function ThreadComposer({ session, title, sessionTab, available, stale, drafts, 
         lead={(grown || expanded) && <button type="button" className="composer-expand icon-button" aria-label={expandLabel} title={expandLabel} aria-pressed={expanded} onPointerDown={event => event.preventDefault()} onClick={() => setExpanded(value => !value)}><ActionIcon name={expanded ? 'restore' : 'expand'} /></button>}
         submit={() => submit()} escape={() => void abort(true)}
         actions={<>
-          <button type="button" className="abort-button icon-button" aria-label="Abort" title="Abort" disabled={!available || !!native && session.summary.state === 'idle'} onClick={() => void abort(false)}><ActionIcon name="stop" /></button>
+          <button type="button" className="abort-button icon-button" data-running={session.summary.state === 'working' || undefined} aria-label="Abort" title="Abort" disabled={!available || !!native && session.summary.state === 'idle'} onClick={() => void abort(false)}><ActionIcon name="stop" /></button>
           {redirectAvailable && <button type="button" className="redirect-button icon-button" disabled={!canRedirect} aria-label="Interrupt and redirect" title="Interrupt and redirect: stop this turn and send the message as a correction" onClick={() => submit(true)}><ActionIcon name="redirect" /></button>}
           <button type="button" className="send-button icon-button" aria-label="Send" title={waitingForForm ? `Queue until the pending ${harnessName} question is answered` : `Send to thread: ${title}`} aria-busy={outbox.sending} disabled={!canSend && parseThreadCommand(text) === undefined} onClick={() => submit()}><ActionIcon name="send" /></button>
         </>}>
@@ -285,6 +285,7 @@ function ThreadComposer({ session, title, sessionTab, available, stale, drafts, 
 
 export interface ThreadPaneProps {
   previous?: PreviousConversation;
+  withHistory?: (rows: ContentEntry[], transcript: React.ReactElement) => React.ReactElement;
   /** Workspace view ID, used to focus the lane's composer. */
   id: string;
   session: ThreadPaneSession;
@@ -326,7 +327,7 @@ export function ThreadStartupWarning({ model, dismiss }: { model?: string; /** A
   return model ? <p className="warning" role="alert">Could not set the requested model ({model}). The startup brief or handoff was not sent.{dismiss && <> <button type="button" className="warning-dismiss" onClick={dismiss}>Dismiss</button></>}</p> : null;
 }
 
-export function ThreadPane({ id, session, previous, title = threadTitle(session), sessionTab = false, header, usage, tools, input: inputRef, newThreadRef, contentCache, historyCache, drafts, request, loadContent = fetchContent, stale = false, inventoryAt, clockOffset = 0, focused, visible = true, onActivate, onResume, machineName, outbox, swipe, toolbar, pendingBar }: ThreadPaneProps) {
+export function ThreadPane({ id, session, previous, withHistory = (_, transcript) => transcript, title = threadTitle(session), sessionTab = false, header, usage, tools, input: inputRef, newThreadRef, contentCache, historyCache, drafts, request, loadContent = fetchContent, stale = false, inventoryAt, clockOffset = 0, focused, visible = true, onActivate, onResume, machineName, outbox, swipe, toolbar, pendingBar }: ThreadPaneProps) {
   const uid = React.useId();
   const [startupDismissed, setStartupDismissed] = React.useState(false);
   const paneVisible = React.useContext(WorkspaceViewVisible);
@@ -380,9 +381,10 @@ export function ThreadPane({ id, session, previous, title = threadTitle(session)
   const rows = liveView?.rows;
   // A message that shows up in the transcript, by command ID or text, leaves the queue.
   const queue = React.useMemo(() => {
-    const users = (rows ?? []).filter(entry => entry.row.kind === 'message' && entry.row.role === 'user');
-    const ids = new Set(users.map(entry => entry.row.id));
-    return outbox.submitted.filter(item => item.session === session.id && !ids.has(item.id) && !users.some(entry => entry.row.kind === 'message' && entry.row.text.trim() === item.text.trim() && (entry.at ?? 0) >= item.createdAt - 5000));
+    const items = outbox.submitted.filter(item => item.session === session.id);
+    if (!items.length) return items;
+    const echoes = transcriptEchoes(rows ?? [], items);
+    return items.filter(item => !echoes.has(item.id));
   }, [rows, outbox.submitted, session.id]);
   const replyRows = React.useMemo(() => [...(liveView && historyCache?.get(`${session.id}/${liveView.generation}`)?.rows) || [], ...(rows ?? [])], [rows, liveView?.generation, historyCache, session.id]);
 
@@ -410,10 +412,10 @@ export function ThreadPane({ id, session, previous, title = threadTitle(session)
     <div className="session-scroll" ref={scrollPane}><div className="session-body"><section className="activity-section" aria-labelledby={`${uid}-activity`}><h2 id={`${uid}-activity`} className="sr-only">{sessionTab ? 'Session' : 'Thread'}: {title}</h2>
       {live
         ? liveView ? <BackgroundTool.Provider value={backgroundTool}><ReaderContext.Provider value={readers}><FileContext.Provider value={files}>
-          <Conversation previous={previous} key={harness ? session.id : `${session.id}/${liveView.generation}`} content={liveView} confirmed={confirmed} sessionId={session.id} clockOffset={clockOffset} historyCache={historyCache}
+          {withHistory(liveView.rows, <Conversation previous={previous} key={harness ? session.id : `${session.id}/${liveView.generation}`} content={liveView} confirmed={confirmed} sessionId={session.id} clockOffset={clockOffset} historyCache={historyCache}
             onReply={entry => composer.current?.reply(entry)} controlsTarget={filters}
             cancelTools={session.cancelTools && available ? tool => { if (window.confirm('Cancel all tools running in this turn and continue with queued messages? Changes already made remain.')) control({ kind: 'cancel_tools', tool }); } : undefined}
-            loadHistory={async (before, signal) => historyPage.parse((await request('history', { session: session.id, before, compact: true }, signal)).page)} />
+            loadHistory={async (before, signal) => historyPage.parse((await request('history', { session: session.id, before, compact: true }, signal)).page)} />)}
         </FileContext.Provider></ReaderContext.Provider></BackgroundTool.Provider> : <p className="activity-empty">Loading thread content...</p>
         : session.activity?.length ? <ActivityTimeline key={session.runtime} rows={session.activity} confirmed={available} clockOffset={clockOffset} /> : null}
     </section>

@@ -21,6 +21,7 @@ export class Ledger {
       for (const sql of [
         'PRAGMA journal_mode=WAL',
         'PRAGMA synchronous=FULL',
+        'CREATE TABLE IF NOT EXISTS pi_context(session TEXT NOT NULL,model TEXT NOT NULL,tokens INTEGER NOT NULL,PRIMARY KEY(session,model))',
         'CREATE TABLE IF NOT EXISTS runtimes(id TEXT PRIMARY KEY,high INTEGER NOT NULL,seen INTEGER NOT NULL)',
         'CREATE TABLE IF NOT EXISTS ledger(runtime TEXT NOT NULL,id TEXT NOT NULL,seq INTEGER NOT NULL,hash TEXT NOT NULL,outcome TEXT,PRIMARY KEY(runtime,id))',
       ]) {

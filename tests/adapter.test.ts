@@ -165,6 +165,19 @@ test('extension factory stays passive; original fake Pi TUI registers, controls,
     assert.equal((await send('end', active.id)).status, 'invoked'); idle = false;
     await new Promise(resolve => setTimeout(resolve, 300)); assert.equal(shutdowns, 0);
     idle = true; await fire('agent_settled'); assert.equal((await send('end', active.id)).status, 'invoked'); await until(() => shutdowns === 1);
+    // The fake TUI never emits shutdown: model a tool that ignores cancellation.
+    idle = false; await fire('agent_start');
+    const forceId = randomUUID(); const beforeAbort = aborts;
+    const originalExit = process.exit; let exited = false;
+    try {
+      process.exit = (() => { exited = true; }) as typeof process.exit;
+      assert.equal((await h.request('/api/control', { id: forceId, session: active.id, requestedAt: Date.now(), control: { kind: 'end', force: true } })).status, 202);
+      await until(() => shutdowns === 2 && aborts > beforeAbort);
+      assert.equal(exited, false);
+      await until(() => h.app.inventory().commands.some(c => c.id === forceId && c.status === 'invoked'));
+      await new Promise(resolve => setTimeout(resolve, 3100));
+      assert.equal(exited, true);
+    } finally { process.exit = originalExit; }
   } finally { await fire('session_shutdown'); if (originalDir === undefined) delete process.env.STARCHOIR_AGENT_DIR; else process.env.STARCHOIR_AGENT_DIR = originalDir; await h.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
