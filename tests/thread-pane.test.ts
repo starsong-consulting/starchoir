@@ -10,7 +10,7 @@ visibleWindow(dom.window as unknown as Window & typeof globalThis);
 const original = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement };
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement });
 const React = await import('react');
-const { render, fireEvent, waitFor, cleanup, act } = await import('@testing-library/react');
+const { render, fireEvent, waitFor, cleanup, act, within } = await import('@testing-library/react');
 const { ThreadPane, threadHasDraft } = await import('../apps/web/src/ThreadPane.tsx');
 const { ThreadMenu, markThreadSeen } = await import('../apps/web/src/ThreadStrip.tsx');
 const { ContentCache } = await import('../apps/web/src/content-cache.ts');
@@ -46,7 +46,8 @@ test('opening Jump shows more than fifty online conversations ordered by last us
 
 test('the child lane has its own transcript pane and its composer sends to the thread session', async () => {
   const queued: Queued[] = [];
-  const props = { id: 'threads', session: thread('t1', 'Flaky upload test'), contentCache: new ContentCache(), request: async () => ({ status: 'accepted' }), loadContent, inventoryAt: Date.now(), machineName: 'build box' };
+  const opened: string[] = [];
+  const props = { id: 'threads', family: { menu: React.createElement('button', { type: 'button', 'aria-label': 'Threads' }), path: ['Release work', 'Uploads'].map(title => ({ title, open: () => opened.push(title) })) }, session: thread('t1', 'Flaky upload test'), contentCache: new ContentCache(), request: async () => ({ status: 'accepted' }), loadContent, inventoryAt: Date.now(), machineName: 'build box' };
   const page = (lane: ThreadOutbox) => React.createElement('div', null,
     React.createElement('main', { id: 'workspace', className: 'workspace' }, React.createElement('div', { className: 'session-scroll', id: 'main-scroll' })),
     React.createElement(ThreadPane, { ...props, outbox: lane }));
@@ -59,7 +60,16 @@ test('the child lane has its own transcript pane and its composer sends to the t
   assert.ok(scroll.querySelector(':scope > .session-body')!.contains(row));
   assert.notEqual(scroll.id, 'main-scroll');
   const input = ui.getByLabelText('Message thread Flaky upload test') as HTMLTextAreaElement;
-  assert.equal(input.placeholder, 'Message thread: Flaky upload test');
+  assert.equal(input.placeholder, 'Message…');
+  // The thread's place in its family sits above the composer instead of in the placeholder.
+  const path = lane.querySelector<HTMLElement>('.composer-path')!;
+  // The family menu leads the line, and each session above is a link.
+  assert.equal(path.firstElementChild?.getAttribute('aria-label'), 'Threads');
+  const trail = path.querySelector<HTMLElement>('nav[aria-label="Thread path"]')!;
+  assert.equal(trail.title, 'Release work / Uploads / Flaky upload test');
+  assert.equal(trail.textContent, 'Release work/Uploads/Flaky upload test');
+  fireEvent.click(within(trail).getByRole('button', { name: 'Uploads' }));
+  assert.deepEqual(opened, ['Uploads']);
   assert.equal(scroll.contains(input), false); assert.ok(lane.contains(input));
   for (const id of ['message', 'activity-heading', 'composer-attachments', 'conversation-history-control']) assert.equal(lane.querySelector(`[id="${id}"]`), null);
   assert.notEqual(document.activeElement, input);
@@ -144,7 +154,7 @@ test('the thread menu carries state, report, unread and draft indicators', () =>
   assert.ok(trigger.hasAttribute('data-unread')); fireEvent.click(trigger);
   const first = ui.getByRole('button', { name: 'Flaky upload test, waiting for input, report pending' });
   assert.equal(first.getAttribute('aria-current'), 'page');
-  assert.equal(first.title, 'Started by Upload pipeline rework');
+  assert.equal(first.title, 'Flaky upload test\nPi · waiting for input\nStarted by Upload pipeline rework');
   assert.equal(first.querySelector('.status-dot.waiting')!.getAttribute('aria-hidden'), 'true');
   assert.match(first.textContent!, /Report/);
   const second = ui.getByRole('button', { name: 'Retry logic, unread' });

@@ -2,6 +2,7 @@ import { claudeReceipt } from '../../../packages/protocol/src/claude-receipt.ts'
 import { hash } from '../../../packages/protocol/src/local.ts';
 import { randomUUID } from 'node:crypto';
 import { PLOT_TOOL } from '../../../packages/protocol/src/plot.ts';
+import { isFileTool, toolArgumentPreview } from '../../../packages/protocol/src/tool-preview.ts';
 import { z } from 'zod';
 import { contentRow, MAX_CONTENT_ROWS, MAX_SESSION_CONTENT, MAX_GLOBAL_CONTENT, MAX_MEDIA_PER_SESSION, MAX_MEDIA_GLOBAL, MAX_HISTORY_ROWS, mediaMime, isCoordinationTool, type HistoryPage, type ContentEntry, type ContentRow, type LiveContent, type MediaEntry } from '../../../packages/protocol/src/index.ts';
 
@@ -24,13 +25,11 @@ const MAX_GLOBAL_EVICTED_IDS = 20_000;
 const size = (entry: ContentEntry) => Buffer.byteLength(JSON.stringify(entry), 'utf8');
 const readingBody = ({ row }: ContentEntry) => row.kind === 'message' && row.body && row.state === 'streaming';
 const active = (row: ContentRow) => row.state === 'running' || row.state === 'streaming';
-function previewLine(value: string) { const line = value.split(/\r?\n/, 1)[0].replace(/\s+/g, ' ').trim(); return line ? line.slice(0, 160) : undefined; }
 function toolPreview(row: ToolRow) {
-  try {
-    const input = JSON.parse(row.input) as Record<string, unknown>;
-    if (input && typeof input === 'object') for (const key of ['command', 'path', 'pattern', 'query', 'url', 'to', 'action']) { const value = input[key]; if (typeof value === 'string') { const line = previewLine(value); if (line) return line; } }
-  } catch { /* Non-JSON arguments have no safe preview. */ }
-  return undefined;
+  // Older agents may have sent just the first 160 characters of a path.
+  if (!row.input || (row.preview && (row.preview.length !== 160 || !isFileTool(row.name)))) return row.preview;
+  try { return toolArgumentPreview(row.name, JSON.parse(row.input)) ?? row.preview; }
+  catch { return row.preview; }
 }
 export interface ContentMeta { mode: LiveContent['mode']; connected: boolean; generation: string; since: number; gaps: number; evicted: number; rowCount: number; compactRowCount?: number; revision?: string; }
 /** Persisted display history per conversation lineage, bounded in rows and bytes. */
@@ -294,7 +293,7 @@ export class LiveContentStore {
     const rows = capture ? (capture.historyGroups.get(group)?.rows ?? capture.view.rows.filter(entry => entry.group === group && entry.row.kind === 'tool' && !entry.row.groupId)).map(enrich)
       : this.persistedTools(session).filter(entry => entry.group === group).map(entry => {
         if (entry.row.kind !== 'tool') return entry;
-        const preview = entry.row.preview ?? (entry.row.input ? toolPreview(entry.row) : undefined);
+        const preview = toolPreview(entry.row);
         return { ...entry, row: { ...entry.row, input: '', output: '', details: '', ...(preview ? { preview } : {}) } };
       });
     return rows.length ? rows : undefined;
@@ -330,7 +329,7 @@ export class LiveContentStore {
       group ??= randomUUID(); if (!lazy) this.rememberDetail(session, item.row);
       this.options.onTool?.(session, item.row, item.at ?? Date.now());
       const { input, output, details, ...metadata } = item.row;
-      const preview = item.row.preview ?? toolPreview(item.row);
+      const preview = toolPreview(item.row);
       const entry: ContentEntry = { ...item, group, row: { ...metadata, input: '', output: '', details: '', ...(preview ? { preview } : {}) } };
       entries.push(entry);
       const members = groups.get(group) ?? []; members.push(entry); groups.set(group, members);
@@ -384,7 +383,7 @@ export class LiveContentStore {
     if (full) {
       if (full.groupId || full.groupCount !== undefined) throw new Error('Agent cannot publish tool groups');
       this.options.onTool?.(session, full, options.at ?? Date.now());
-      const preview = full.preview ?? toolPreview(full);
+      const preview = toolPreview(full);
       row = { ...full, input: '', output: '', details: '', ...(preview ? { preview } : {}) };
     }
     const previous = capture.view.rows.find(entry => entry.row.id === row.id);

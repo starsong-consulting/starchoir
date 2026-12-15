@@ -937,12 +937,41 @@ request can trigger `ctx.reload()`; it starts a fresh runtime. Normal prompt rej
 commands, skills and templates is explicitly false. Abort calls `ctx.abort()` and
 does not undo tool effects or promise clearing queued inputs.
 
-Prompt, steer and follow-up reject with `rejected_busy` during compaction, before
-calling Pi's message API. Remote compaction marks its guard before Pi's preparation
-starts, including the built-in `/compact` command. The coordinator also holds
-message dispatch while that compact request is in flight. Once dispatch is no
-longer `accepted`, the first non-compacting state after active compaction releases
-the guard. Pi may resume work directly without reporting idle. The browser retains
+A prompt rejects with `rejected_busy` during compaction, before calling Pi's
+message API. Agents that advertise `x-starchoir-compaction-hold` accept steer and
+follow-up during compaction instead. Pi can queue input into an active run.
+Outside a run the extension holds input in arrival order. It always holds peer
+messages through compaction, including automatic compaction inside a run. The
+session reports pending input. Before a held command expires, the coordinator
+asks the agent's ledger. A reservation without an outcome extends the deadline,
+keeping the command `accepted` while the connected runtime holds it. Disconnect
+changes outstanding commands to `uncertain`. A late result can still settle them.
+
+### Peer recovery after a Pi restart
+
+For peer messages the Pi extension saves the frame and reservation in one local
+SQLite transaction. An agent advertising `x-starchoir-peer-recovery` can resume
+these holds after a restart. On authenticated registration the coordinator sends
+`resume_peers` batches of up to 20 unresolved peer routes for the same machine
+and local conversation, oldest first. Each reference names the original runtime,
+command ID and sequence. The coordinator never resends the text. The agent checks
+the stored frame, its hash and recipient, then atomically marks the start of the
+handoff before calling Pi. Only an unstarted hold can run. The agent returns
+outcomes in a matching `receipt_response`. A missing frame or an interrupted
+handoff without a known result does not authorize another call. Confirmed outcomes
+remove the saved frame. Recovery requires the original agent state and a retained
+coordinator route. It does not cover messages that never reached the local ledger.
+
+### Dispatch and receipts
+
+Native harness hosts queue follow-ups behind compaction and reject steering
+with `rejected_busy` until it ends. They do not advertise Pi's peer recovery.
+Agents without the hold capability reject all three input kinds. Remote
+compaction marks its guard before Pi's preparation starts, including the built-in
+`/compact` command. The coordinator also holds prompt dispatch, and all message
+dispatch to agents without the capability, while that compact request is in
+flight. Once dispatch is no longer `accepted`, the first non-compacting state
+after active compaction releases the guard. Pi may resume work directly without reporting idle. The browser retains
 accepted messages as Sending until `invoked`, then displays busy native messages
 as In Pi. Known busy/offline rejections get fresh command IDs after newer inventory;
 their FIFO position survives browser reloads. Uncertain messages are never retried
@@ -960,13 +989,14 @@ After transport failure the UI must inspect history, not generate automatic retr
 The agent's SQLite transaction records command hash + intent and advances its
 sequence high-water mark before invoking Pi. It stores fixed outcomes afterwards.
 Duplicate frames return the stored original outcome; unfinished intent returns
-`uncertain`. Eviction keeps at most 1000 rows per runtime while the high-water mark
+`uncertain`. Eviction keeps the latest 1000 rows per runtime plus unresolved
+local peer holds. The high-water mark
 continues rejecting any unseen older/equal sequence. Unseen expired commands reject,
 even after ledger retirement. Out-of-order new commands below the high-water mark
 are intentionally rejected rather than risk replay. Frames live at most 30 seconds
 with a five-second future clock tolerance; keep hosts' clocks synchronized.
 
-Results are authorized against the same live machine/runtime/session/sequence and
+Ordinary results require the same live machine, runtime, session, sequence and
 an existing command. Duplicate identical terminal results are harmless; conflicting
 or unsolicited results terminate the connection. Accepted commands become uncertain
 on disconnect, timeout or server restart. An original matching agent result can
@@ -1071,8 +1101,9 @@ requests are denied without persisting bodies; no raw error objects are logged.
 - WS: max 200 sockets, max 600 incoming frames/minute/socket; outbound buffering
   above 64 KiB terminates the connection. Very active sessions may hit the frame
   rate limit and require local reconnect; no unbounded content buffering.
-- Agent ledger: max 1000 runtime records, max 1000 commands each. Retired runtime
-  records age out after 30 days without commands; UUIDs must never be reused.
+- Agent ledger: the latest 1000 commands per runtime plus unresolved peer holds.
+  Retired runtimes without holds age out after 30 days without commands. Runtime
+  UUIDs must never be reused.
 
 Capacity checks fail closed; deleting live ledgers to bypass limits is unsafe.
 Pruning runs once a minute and deletes rows, not necessarily forensic remnants in

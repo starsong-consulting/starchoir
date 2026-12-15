@@ -21,12 +21,12 @@ import { focusFilter, focusLink, readWindowFocus, writeWindowFocus, type WindowF
 import { DetachDropBar, SplitPaneMark, ThreadDots, ThreadGroup, ThreadPrefix, sessionDragProps } from './ThreadSidebar.tsx';
 import { MoveUnderDialog, moveThread } from './MoveUnderDialog.tsx';
 import { ThreadAnnouncer } from './ThreadAnnouncer.tsx';
-import { ThreadMenu, useThreadSeen } from './ThreadStrip.tsx';
+import { ThreadMenu, threadStateName, useThreadSeen } from './ThreadStrip.tsx';
 import { RenameSession } from './SessionTitle.tsx';
 import { ORGANIZE_GROUP, SessionPaneHeader } from './SessionPaneHeader.tsx';
-import { ThreadPane, ThreadStartupWarning, useThreadDrafts, type ThreadOutbox } from './ThreadPane.tsx';
+import { ComposerPath, ThreadPane, ThreadStartupWarning, useThreadDrafts, type ThreadOutbox } from './ThreadPane.tsx';
 import { ThreadCreateDialog, type ThreadCreateRequest, type ThreadHarness } from './ThreadCreate.tsx';
-import { ThreadActionsContext, type ThreadActions, type ThreadMarker } from './thread-actions.tsx';
+import { ThreadActionsContext, type ThreadActions, type ThreadMarker, type ThreadStart } from './thread-actions.tsx';
 import { readOpenThread, writeOpenThread } from './lanes.ts';
 import { SessionActionsHere, sessionDestinations, WorkspaceNotices, type PaneOrganization, type SessionDestination, type WorkspaceArrangement, type WorkspaceCloseRequest, type WorkspaceFocusRequest, type WorkspaceView } from './WorkspaceTiles.tsx';
 import { tiles, type Placement } from './workspace-layout.ts';
@@ -45,6 +45,8 @@ import type { LabelMutation, SessionLabel } from '../../../packages/protocol/src
 import { FileContext, type FileUploadHandle } from './FileAttachment.tsx';
 import { PreviewComments } from './PreviewComments.tsx';
 import { PreviewSessionContext, FilePreviewHost, TiledFileWorkspace, PreviewTray } from './FilePreviewDialog.tsx';
+import { FileChangesContext, type FileChange } from './file-changes.ts';
+import { canPopIn, popIn, popOut, usePopIn } from './popout.ts';
 import { fileApi } from './files.ts';
 import { uploadQueued } from './background-uploads.ts';
 import { expandUploads, uploadProblem, type UploadAttachment } from './upload-draft.ts';
@@ -90,6 +92,9 @@ import { draftAttachments } from './DraftAttachments.tsx';
 import { ComposerInput, insertFileReference, uploadUnavailableReason } from './ComposerInput.tsx';
 import { SessionFiles } from './SharedFiles.tsx';
 import { ConversationGoal } from './ConversationGoal.tsx';
+import { useAgentMail } from './AgentMail.tsx';
+import { MailCardsContext, mailCards } from './mail-cards.tsx';
+import { SessionMail } from './SessionMail.tsx';
 import { PushSettings, disablePush } from './PushSettings.tsx';
 import { treePage } from '../../../packages/protocol/src/tree.ts';
 import { CommandMenu, type MenuGroup } from './CommandMenu.tsx';
@@ -120,6 +125,7 @@ import { Segmented } from './CommandControls.tsx';
 import { SidebarGroupHeader } from './SidebarGroupHeader.tsx';
 import { ConversationCards } from './ConversationCards.tsx';
 import { SessionPanel } from './SessionPanel.tsx';
+import { Scratchpad } from './Scratchpad.tsx';
 import { PaneHeading } from './PaneHeading.tsx';
 import { WorkflowBoard } from './WorkflowBoard.tsx';
 import { WorkflowLibrary } from './WorkflowLibrary.tsx';
@@ -154,7 +160,7 @@ import { historyPage, slashText } from '../../../packages/protocol/src/index.ts'
 import { Select } from './CommandControls.tsx';
 import { serverNow, setServerClockOffset } from './server-clock.ts';
 import { requestFailure } from './network.ts';
-interface Session { tags?: Record<string, string>; thread?: ThreadInfo; commandBytes?: number; claudeBusyModes?: boolean; humanBatch?: boolean; turnRedirect?: boolean; agySkip?: { requested: boolean; running?: boolean }; filePreviews?: boolean; bridgeReload?: boolean; handoffFrom?: string; id: string; machine: string; runtime: string; localId: string; workspaceId?: string; labelId?: string; summary: Summary; lastSeen: number; status: string; orderAt?: number; controllable: boolean; messageChannels?: boolean; resumable?: boolean; migration?: boolean; resumeUnavailable?: string; advancedControls?: boolean; cancelTools?: boolean; backgroundTools?: boolean; modelWhileBusy?: boolean; thinkingControls?: boolean; thinkingWhileBusy?: boolean; files?: boolean; largeFileReads?: boolean; largeFiles?: boolean; uploadResume?: boolean; folderApproval?: boolean; tree?: boolean; branchSessions?: boolean; providerUsage?: boolean; subagentSupport?: boolean; subagents?: import('../../../packages/protocol/src/subagents.ts').SubagentMeta & { confirmedAt?: number }; slashCommands?: import('zod').infer<typeof import('../../../packages/protocol/src/index.ts').slashDescriptor>[]; lifecycle?: { detach: boolean; end: boolean; newSession?: boolean; restart?: boolean; compact?: boolean }; navigation?: { command: string; source: string }; activity: ActivityEntry[]; content?: ContentMeta; question?: QuestionRequest; todos?: TodoTask[]; review?: SessionReviewState; }
+interface Session { scratchpad?: boolean; tags?: Record<string, string>; thread?: ThreadInfo; commandBytes?: number; claudeBusyModes?: boolean; humanBatch?: boolean; turnRedirect?: boolean; agySkip?: { requested: boolean; running?: boolean }; filePreviews?: boolean; bridgeReload?: boolean; handoffFrom?: string; id: string; machine: string; runtime: string; localId: string; workspaceId?: string; labelId?: string; summary: Summary; lastSeen: number; status: string; orderAt?: number; controllable: boolean; messageChannels?: boolean; resumable?: boolean; migration?: boolean; resumeUnavailable?: string; advancedControls?: boolean; cancelTools?: boolean; backgroundTools?: boolean; modelWhileBusy?: boolean; thinkingControls?: boolean; thinkingWhileBusy?: boolean; files?: boolean; largeFileReads?: boolean; largeFiles?: boolean; uploadResume?: boolean; folderApproval?: boolean; tree?: boolean; branchSessions?: boolean; providerUsage?: boolean; subagentSupport?: boolean; subagents?: import('../../../packages/protocol/src/subagents.ts').SubagentMeta & { confirmedAt?: number }; slashCommands?: import('zod').infer<typeof import('../../../packages/protocol/src/index.ts').slashDescriptor>[]; lifecycle?: { detach: boolean; end: boolean; newSession?: boolean; clearContext?: boolean; restart?: boolean; compact?: boolean }; navigation?: { command: string; source: string }; activity: ActivityEntry[]; content?: ContentMeta; question?: QuestionRequest; todos?: TodoTask[]; review?: SessionReviewState; }
 interface ContentMeta { mode: LiveContent['mode']; connected: boolean; generation: string; since: number; gaps: number; evicted: number; rowCount: number; compactRowCount?: number; revision?: string; }
 type EndedHold = { id: string; machine: string; localId: string; index: number; row: Session };
 function holdEndedSession(list: Session[], all: Session[], hold: EndedHold | null, machine: string): Session[] {
@@ -171,10 +177,13 @@ function freezeEndedSession<T extends Session>(list: T[], hold: EndedHold | null
   const next = [...list]; const [row] = next.splice(current, 1); next.splice(target, 0, row); return next;
 }
 const pinKey = conversationKey;
-interface Inventory { dashboardRequests?: { id: string; action: 'open' | 'resume' | 'notify'; session: string; at: number; launched?: true; show?: 'notify'; text?: string }[]; threadResumeOffers?: ThreadResumeOffer[]; familyEnds?: FamilyEnd[]; pins?: { machine: string; localId: string }[]; modelLists?: Record<string, string[]>; harnessSwitches?: HarnessSwitch[]; harnessHandoff?: boolean; workspaces?: Workspace[]; workspaceRules?: WorkspaceRule[]; workspaceApprovalCount?: number; projectState?: ProjectState; multipartUploads?: boolean; sessionTemplates?: boolean; commandReceipts?: boolean; pinnedModels?: string[]; pinnedModelsRevision?: number; labels?: SessionLabel[]; labelsVersion?: number; reloads?: ReloadJob[]; wakeups?: Wakeup[]; suggestions?: SessionSuggestion[]; serverTime?: number; launchSessions?: boolean; localLaunchSessions?: boolean; localLaunchTarget?: { id?: string; label: string; harnesses?: NativeHarness[] }; launchTargets?: { harnesses?: NativeHarness[]; id: string; label: string; named?: boolean; migration?: boolean }[]; sessions: Session[]; machines: { id: string; label: string; revoked: number; peers?: number }[]; commands: { id: string; session: string; kind: string; status: string; created: number }[]; }
+const NO_FILE_CHANGES: FileChange[] = [];
+interface Inventory { fileChanges?: FileChange[]; mailVersion?: number; dashboardRequests?: { id: string; action: 'open' | 'resume' | 'notify'; session: string; at: number; launched?: true; show?: 'notify'; text?: string }[]; threadResumeOffers?: ThreadResumeOffer[]; familyEnds?: FamilyEnd[]; pins?: { machine: string; localId: string }[]; modelLists?: Record<string, string[]>; harnessSwitches?: HarnessSwitch[]; harnessHandoff?: boolean; workspaces?: Workspace[]; workspaceRules?: WorkspaceRule[]; workspaceApprovalCount?: number; projectState?: ProjectState; multipartUploads?: boolean; sessionTemplates?: boolean; commandReceipts?: boolean; pinnedModels?: string[]; pinnedModelsRevision?: number; labels?: SessionLabel[]; labelsVersion?: number; reloads?: ReloadJob[]; wakeups?: Wakeup[]; suggestions?: SessionSuggestion[]; serverTime?: number; launchSessions?: boolean; localLaunchSessions?: boolean; localLaunchTarget?: { id?: string; label: string; harnesses?: NativeHarness[] }; launchTargets?: { harnesses?: NativeHarness[]; id: string; label: string; named?: boolean; migration?: boolean }[]; sessions: Session[]; machines: { id: string; label: string; revoked: number; peers?: number }[]; commands: { id: string; session: string; kind: string; status: string; created: number }[]; }
 const loadSidebarUsage = (signal: AbortSignal) => api('usage-overview', undefined, signal);
 async function api(path: string, body?: unknown, signal?: AbortSignal) {
-  const response = await fetch(`/api/${path}`, { method: body === undefined ? 'GET' : 'POST', headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), credentials: 'same-origin', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000) });
+  // A mail decision or a direct-send grant can take the bridge's 45s plus the queue reads (5s each).
+  const timeout = AbortSignal.timeout(path === 'agent-mail/decide' || path === 'agent-mail/session' ? 60_000 : 20_000);
+  const response = await fetch(`/api/${path}`, { method: body === undefined ? 'GET' : 'POST', headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), credentials: 'same-origin', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   const result = await response.json().catch(() => { if (response.ok) throw new Error('The coordinator sent an unreadable response.'); return {}; });
   if (!response.ok) throw Object.assign(new Error(requestFailure(response.status, result)), { status: response.status });
   return result;
@@ -364,6 +373,10 @@ function SessionWorkspace() {
   const [signingIn, setSigningIn] = useState(false);
   const [restoredWorkspace, setRestoredWorkspace] = useState(readTabWorkspace);
   const [inventory, setData] = useState<Inventory>({ sessions: [], machines: [], commands: [] });
+  const mail = useAgentMail(loggedIn ? inventory.mailVersion : undefined, api);
+  const showMail = useRef(mail.show); showMail.current = mail.show;
+  const mailByConversation = React.useMemo(() => mailCards(mail.inbox, item => showMail.current(item)), [mail.inbox]);
+  const mailCardsFor = React.useCallback((conversation: string) => mailByConversation.get(conversation) ?? [], [mailByConversation]);
   const addressedSession = React.useMemo(() => {
     const address = conversationRef && parseSessionMentionAddress(conversationRef);
     return address ? sessionForAddress(address, inventory.sessions) : undefined;
@@ -393,6 +406,7 @@ function SessionWorkspace() {
   const linkedCount = workspaceFilter ? 0 : allLinkedCount;
   const linkedMachines = workspaceFilter ? [] : allLinkedMachines;
   const [dispatchOpen, setDispatchOpen] = useState(false);
+  const [dispatchDraft, setDispatchDraft] = useState('');
   const [jumpOpen, setJumpOpen] = useState(false); const jumpLinkEntries = useJumpLinks();
   const [boardOpen, setBoardOpen] = useState(() => !!restoredWorkspace && tiles(restoredWorkspace.layout).some(group => group.views.includes(WORK_BOARD_VIEW_ID)));
   const [usageOpen, setUsageOpen] = useState(() => !!restoredWorkspace && tiles(restoredWorkspace.layout).some(group => group.views.includes(USAGE_VIEW_ID)));
@@ -418,7 +432,6 @@ function SessionWorkspace() {
   const [selectionEpoch, setSelectionEpoch] = useState(0);
   // `conversation`: an existing Dispatcher being resumed; otherwise `id` is the launch of a new one.
   const [pendingDispatch, setPendingDispatch] = useState<{ id: string; text: string; draft: string; conversation?: { machine: string; localId: string } }>();
-  const [dispatchDraft, setDispatchDraft] = useState('');
   const [pendingLaunch, setPendingLaunch] = useState<{ id: string; selected: string; machine: string; epoch: number; fresh?: boolean; branch?: boolean }>();
   const [startingSwitch,setStartingSwitch] = useState(false);
   const handoffTrigger = useRef<HTMLElement | null>(null);
@@ -482,7 +495,7 @@ function SessionWorkspace() {
   }
   const [lifecycleAction, setLifecycleAction] = useState<{ id: string; session: string; machine: string; localId: string; at: number }>();
   // `thread`: the navigation replaces the thread open in the child lane, which follows it.
-  const [pendingNavigation, setPendingNavigation] = useState<{ id: string; machine: string; source: string; at: number; prefill?: string; thread?: boolean }>();
+  const [pendingNavigation, setPendingNavigation] = useState<{ id: string; machine: string; source: string; at: number; prefill?: string; thread?: boolean; clear?: boolean }>();
   const [notice, setNotice] = useState('');
   const [cancelRequest, setCancelRequest] = useState<{ id: string; session: string }>();
   const [lastUpdate, setLastUpdate] = useState(0);
@@ -928,11 +941,19 @@ function SessionWorkspace() {
         catch (error) { if ((error as Error).message !== 'rejected_busy' || attempt >= 30) throw error; }
         await new Promise(resolve => setTimeout(resolve, 1000));
       }
-    })().catch(() => { setDispatchDraft(previous => previous || pendingDispatch.draft); setNotice('The Dispatcher started but did not take the first request. It is back in the input; send it again.'); });
+    })().catch(() => { setDispatchDraft(pendingDispatch.draft); setDispatchOpen(true); setNotice('The Dispatcher started but did not take the first request. It is back in the input; send it again.'); });
   }, [pendingDispatch, data.sessions]);
   useEffect(() => {
     if (!pendingNavigation) return;
     const matches = data.sessions.filter(row => row.controllable && row.machine === pendingNavigation.machine && row.navigation?.command === pendingNavigation.id && row.navigation.source === pendingNavigation.source);
+    if (pendingNavigation.clear) {
+      const rejected = data.commands.find(command => command.id === pendingNavigation.id && (command.status.startsWith('rejected') || command.status === 'failed'));
+      if (matches.length === 1 && matches[0].localId === pendingNavigation.source) setNotice('Context cleared.');
+      else if (rejected) setNotice('Context not cleared. The session must be idle and have a conversation to clear.');
+      else if (now - pendingNavigation.at > 30_000) setNotice('Context reset unconfirmed. Check the session before retrying.');
+      else return;
+      setPendingNavigation(undefined); setLifecycleAction(undefined); return;
+    }
     if (matches.length === 1) {
       const target = matches[0];
       if (pendingNavigation.thread) {
@@ -946,7 +967,7 @@ function SessionWorkspace() {
       setPendingNavigation(undefined); setLifecycleAction(undefined); setNotice('Conversation navigation confirmed. Workspace files are unchanged.');
     }
     else if (now - pendingNavigation.at > 30_000) { setPendingNavigation(undefined); setNotice('Navigation not confirmed. Check the Pi terminal before retrying.'); }
-  }, [pendingNavigation, data.sessions, now, machine, navigate]);
+  }, [pendingNavigation, data.sessions, data.commands, now, machine, navigate]);
   useEffect(() => {
     const workspace = workspaceRef.current;
     if (!workspace) return;
@@ -1049,6 +1070,12 @@ function SessionWorkspace() {
     const threads = familyThreads.map(row => threadSession && sameConversation(threadSession, row) ? 'thread' : conversationView(row) ?? addConversationPane(row, { beside: 'main', where: 'right' }));
     setArrangement({ id, mode, family: { parent: 'main', threads } });
   }
+  // A window popped out of this one hands its session back as a tab beside the focused pane.
+  const poppedOut = canPopIn();
+  usePopIn('session', message => {
+    const row = message.kind === 'session' && data.sessions.find(item => item.id === message.session);
+    if (row) openInPane(row, focusedPane.current, 'tab');
+  });
   function openInPane(row: Session, beside: string, where: Placement | 'window', even = false) {
     if (where === 'window') window.open(sessionPath(machine === row.machine ? machine : '', row.id), '_blank', 'noopener,noreferrer');
     else {
@@ -1137,12 +1164,17 @@ function SessionWorkspace() {
     showThread(child); setTimeout(() => document.querySelector<HTMLTextAreaElement>('.thread-lane textarea')?.focus({ preventScroll: true }), 150);
   }, [pendingThreads, data.sessions, data.commands, now]);
   function actionsForParent(parent: Session): ThreadActions {
-    const markers = new Map<string, ThreadMarker[]>();
+    const markers = new Map<string, ThreadMarker[]>(), starts: ThreadStart[] = [];
     for (const row of families.descendantsOf(parent)) {
-      const info = row.thread; if (!info?.forkPoint || !info.parent || !sameConversation(info.parent, parent)) continue;
-      markers.set(info.forkPoint, [...markers.get(info.forkPoint) ?? [], { session: row.id, title: threadTitle(row), kind: activityFor(row).kind, ended: row.status !== 'online', archived: info.archived }]);
+      const info = row.thread; if (!info?.parent || !sameConversation(info.parent, parent)) continue;
+      const kind = activityFor(row).kind, ended = row.status !== 'online';
+      const state = info.startupModelError || (info.done ? 'Done' : ended ? 'Offline' : threadStateName(kind));
+      const details = [harnessLabel(nativeIdentity(row.localId)?.harness), row.summary.model, row.summary.thinking && `Thinking: ${row.summary.thinking}`, state, info.archived && 'Archived'].filter(Boolean).join(' · ');
+      const start = { session: row.id, title: threadTitle(row), kind, ended, archived: info.archived, details, at: info.createdAt, forkPoint: info.forkPoint };
+      starts.push(start);
+      if (info.forkPoint) markers.set(info.forkPoint, [...markers.get(info.forkPoint) ?? [], start]);
     }
-    return { markers, open: id => threadLatest.current.openConversation(id), createFrom: async (source, anchor, row) => {
+    return { markers, starts, open: id => threadLatest.current.openConversation(id), createFrom: !data.launchSessions ? undefined : async (source, anchor, row) => {
       // Imported history belongs to another harness, even if its entry IDs overlap this one.
       const imported = row.id.startsWith('previous:');
       let target = imported ? undefined : source.target ?? row.entryId;
@@ -1155,7 +1187,7 @@ function SessionWorkspace() {
       setThreadForm({ parent, source: { ...source, target }, anchor, key: Date.now() });
     } };
   }
-  const threadActions = React.useMemo(() => session ? actionsForParent(session) : undefined, [families, session, stale]);
+  const threadActions = React.useMemo(() => session ? actionsForParent(session) : undefined, [families, session, stale, data.launchSessions, activityFor]);
   const threadLatest = useRef({ openConversation }); threadLatest.current = { openConversation };
   const sidebarClock = recentGroups ? Math.floor(now / 10_000) : 0;
   const sidebarData = React.useMemo(() => {
@@ -1171,7 +1203,6 @@ function SessionWorkspace() {
   const conversations = jumpConversations(data.sessions);
   const pinnedSessions = query ? [] : pinnedRoots.map(pin => conversations.find(row => sameConversation(row, pin))).filter((row): row is Session => !!row && (!machine || row.machine === machine) && inFocus(row) && (!workspaceFilter || (row.workspaceId ?? DEFAULT_WORKSPACE) === workspaceFilter));
   const pinnedFamilies = familyRows(pinnedSessions.flatMap(root => [root, ...families.descendantsOf(root).filter(row => !threadHidden(row) && !isArchived(row))]), families);
-  const dispatcherSession = query ? undefined : findDispatcher(data.sessions, data.localLaunchTarget?.id);
   const allSessions = hold && Number.isFinite(hold.orderAt) && data.sessions.some(row => sameConversation(row, hold) && row.orderAt !== hold.orderAt) ? sessionOrder.sort(data.sessions.map(row => sameConversation(row, hold) ? { ...row, orderAt: hold.orderAt } : row)) : data.sessions;
   const basedSessions = query ? matches.map(match => data.sessions.find(session => session.id === match.session)).filter((session): session is Session => !!session && (!machine || session.machine === machine) && inFocus(session)) : jumpConversations(allSessions).filter(s => (!machine || s.machine === machine) && inFocus(s) && !pinKeys.has(pinKey(families.rootOf(s))) && !isDispatcher(s));
   const matchingSessions = query ? basedSessions : holdEndedSession(basedSessions, data.sessions, endedHold, machine);
@@ -1214,9 +1245,9 @@ function SessionWorkspace() {
     { key: 'new', className: 'attention-new', count: newSessions.filter(row => data.sessions.some(session => sameConversation(row, session))).length, label: 'new session' },
   ].filter(item => item.count > 0).slice(0, 3);
   const attentionSummary = attentionDots.map(item => `${item.count} ${item.label}`).join(' · ');
-  return { familyByRoot, pinnedSessions, dispatcherSession, quickCounts, matchBySession, externalMatches, searching, orderedSessions, projectGroupsList, sessionGroups, visibleSessions, recentGroupsList, navigableSessions, waitingSessions, uploadAttentionSessions, attentionDots, attentionSummary };
+  return { familyByRoot, pinnedSessions, quickCounts, matchBySession, externalMatches, searching, orderedSessions, projectGroupsList, sessionGroups, visibleSessions, recentGroupsList, navigableSessions, waitingSessions, uploadAttentionSessions, attentionDots, attentionSummary };
   }, [families, archived, kept, searchResults, query, machine, workspaceFilter, data.sessions, data.pins, data.localLaunchTarget?.id, selectedScope, data.labels, data.projectState, endedHold, stale, lifecycleAction, sessionFilters, sidebarView, newSessions, outbox, recentGroups, sidebarClock, collapsedProjects, collapsedLabels, seenProviderErrors, windowFocus, familyModes]);
-  const { familyByRoot, pinnedSessions, dispatcherSession, quickCounts, matchBySession, externalMatches, searching, orderedSessions, projectGroupsList, sessionGroups, visibleSessions, recentGroupsList, navigableSessions, waitingSessions, uploadAttentionSessions, attentionDots, attentionSummary } = sidebarData;
+  const { familyByRoot, pinnedSessions, quickCounts, matchBySession, externalMatches, searching, orderedSessions, projectGroupsList, sessionGroups, visibleSessions, recentGroupsList, navigableSessions, waitingSessions, uploadAttentionSessions, attentionDots, attentionSummary } = sidebarData;
   const [listScrolled, setListScrolled] = useState(false);
   const sidebarRevision = React.useMemo(() => ({}), [threadSession?.id, workspaceMainSide, extraPanes, threadSeen, sidebarData, data, focusedSession?.id, selected, machine, sending, sidebarView, sessionFilters, searchResults, searchError, linkedMachines, linkedCount, dataSaver, collapsedLabels, collapsedProjects, windowFocus, familyModes, selectionEpoch, pendingNavigation, settings]);
   function noteSessionSelection(target: Session) {
@@ -1309,13 +1340,15 @@ function SessionWorkspace() {
       setNotice('Resolve local queued work, attachments and replies before switching harness.'); return;
     }
     setStartingSwitch(true);
+    const unconfirmed = 'Switch not confirmed. Check coordinator status or retry the same selection.';
     const key = `starchoir-switch:${JSON.stringify([session.id,kind,hold,model])}`;
     try {
       const id = window.sessionStorage.getItem(key) || crypto.randomUUID(); window.sessionStorage.setItem(key,id);
       await api('launch',{id,machine:session.machine,cwd:session.summary.cwd,handoffFrom:session.id,seamless:true,model,...(hold ? {hold:true} : {}),...(kind === 'pi' ? {} : {harness:kind})});
       setData(previous => previous.harnessSwitches?.some(row=>row.id===id) ? previous : {...previous,harnessSwitches:[...(previous.harnessSwitches ?? []),{id,logical:main ? logical : session.id,source:session.id,destination:null,switched:0,phase:'waiting',reason:'',pending:0,hold:Number(hold),harness:kind,model}]});
-      window.sessionStorage.removeItem(key); setNotice('Switch requested. Waiting for coordinator status.');
-    } catch { setNotice('Switch not confirmed. Check coordinator status or retry the same selection.'); }
+      window.sessionStorage.removeItem(key);
+      setNotice(current => current === unconfirmed ? '' : current);
+    } catch { setNotice(unconfirmed); }
     setStartingSwitch(false); window.dispatchEvent(new window.Event('online'));
   }
   function openHandoff(target: Session) { selectInlineSession(target); }
@@ -1347,14 +1380,12 @@ function SessionWorkspace() {
       else paneNewThread.current.get(pane)?.(anchor);
     },
     toggleLane: () => { if (threadSession) { closeThread(); return; } const stored = readOpenThread(selectedScope); const row = familyThreads.find(item => conversationKey(item) === stored) ?? familyThreads[0]; if (row) showThread(row); },
-    toggleBoard: () => openWorkBoard(false),
     openWork: () => openWorkBoard(false),
     // The Layout menu lives in the sidebar footer, which moves onto the collapsed rail.
     layout: () => [...document.querySelectorAll<HTMLButtonElement>('.account-footer button[aria-haspopup=menu]')].find(button => button.title === 'Layout' && button.offsetParent !== null)?.click(),
     dispatcher: () => setDispatchOpen(true),
   });
-  // A collapsed sidebar opens first, so the search field can take focus once it is no longer inert.
-  function openSearch() { setSidebarOpen(true); setSearchOpen(true); window.setTimeout(() => setSearchFocus(value => value + 1), 0); }
+  function openSearch() { setSearchOpen(true); window.setTimeout(() => setSearchFocus(value => value + 1), 0); }
   useLayoutEffect(() => {
     if (!searchFocus) return;
     const input = document.getElementById('session-search') as HTMLInputElement | null;
@@ -1715,6 +1746,19 @@ function SessionWorkspace() {
     if ((interactive || native) && session.summary.state === 'idle') return;
     if (window.confirm(`Stop what ${harnessName} is doing? Anything it already changed stays changed.`)) void send({ kind: 'abort' });
   };
+  async function clearConversation(target: Session) {
+    if (!target.lifecycle?.clearContext || !window.confirm(`Clear the model context in ${sessionName(target)}? The next turn starts without the earlier messages. The session, model, name, labels, threads and draft stay in place. The old branch remains in Pi history.`)) return;
+    const id = crypto.randomUUID(), at = Date.now();
+    setPendingNavigation({ id, machine: target.machine, source: target.localId, at, clear: true });
+    setLifecycleAction({ id, session: target.id, machine: target.machine, localId: target.localId, at }); setSending(true);
+    try {
+      const result = await api('control', { id, session: target.id, requestedAt: serverNow(at), control: { kind: 'clear_context' } });
+      if (!['accepted', 'invoked', 'uncertain'].includes(result.status)) {
+        setPendingNavigation(undefined); setLifecycleAction(undefined); setNotice('Context reset was refused.');
+      }
+    } catch { setNotice('Context reset unconfirmed. Check the session before retrying.'); }
+    finally { setSending(false); }
+  }
   /** Starts a fresh conversation in place of `target`; a thread lane follows its replacement. */
   async function newSessionHere(target = session) {
     const session = target, native = target ? nativeIdentity(target.localId) : undefined, harnessName = harnessLabel(native?.harness);
@@ -1980,7 +2024,7 @@ function SessionWorkspace() {
     return familyTree(family, open, attention, families, familyModes);
   };
   const badgesFor = (s: Session) => <SessionBadges remote={data.localLaunchTarget?.id && data.localLaunchTarget.id !== s.machine ? machineLabel(s.machine) : undefined} attention={s.summary.needsAttention} fresh={newSessions.some(row => sameConversation(row, s))} providerIssue={s.summary.providerIssue?.kind} />;
-  function renderSidebarSession(s: Session, pinned = false, groupedByLabel = false, branch?: ThreadBranch<Session>, family?: FamilyRow<Session>) {
+  function renderSidebarSession(s: Session, pinned = false, groupedByLabel = false, branch?: ThreadBranch<Session>, family?: FamilyRow<Session>, searchResult = false) {
     const child = !family && branch;
     const expanded = !!branch?.children.length;
     // Thread rows carry no label.
@@ -1998,7 +2042,7 @@ function SessionWorkspace() {
     const unreadRow = !s.thread?.archived && !isArchived(s) && isSessionUnread(s);
     return <div key={s.id} className="workspace-session-row">
       {branch?.expandable && <button type="button" className="thread-group-toggle icon-button" aria-expanded={expanded} aria-label={`${expanded ? 'Collapse' : 'Expand'} threads of ${sessionName(s)}`} onClick={() => setFamilyMode(s, expanded ? 'collapsed' : 'expanded')}><ActionIcon name="chevron-right" /></button>}
-      <SessionLink machine={machine} session={s.id} blocked={sending} current={current} {...sessionDragProps({ id: s.id, title: sessionName(s), thread: !!root, accepts: dragged => { const row = data.sessions.find(item => item.id === dragged); return !!row && canMoveUnder(families, row, s); }, move: moveThreadTo, ...(pinnedRow ? { reorder: { accepts: dragged => pinnedSessions.some(row => row.id === dragged), place: (dragged, before) => placePin(dragged, s, before) } } : {}) })} className={`session-row ${label ? 'has-label' : ''} ${current ? 'selected' : ''} ${unreadRow ? 'is-unread' : ''} ${branch?.context ? 'thread-context' : ''} ${s.status !== 'online' || stale ? 'disconnected' : ''} ${!pinned && matchBySession.has(s.id) ? 'has-match' : ''} ${newSessions.some(row => sameConversation(row, s)) ? 'new-session' : ''}`} title={`${sessionName(s)} · ${machineLabel(s.machine)} · ${activity.hint}${unreadRow ? ' · Unread completion.' : ''}${lastActivity ? ` Last activity: ${new Date(lastActivity).toLocaleString()}.` : ''}`} key={s.id} onNavigate={() => { selectInlineSession(s); return false; }}>
+      <SessionLink machine={machine} session={s.id} blocked={sending} current={current} {...sessionDragProps({ id: s.id, title: sessionName(s), thread: !!root, accepts: dragged => { const row = data.sessions.find(item => item.id === dragged); return !!row && canMoveUnder(families, row, s); }, move: moveThreadTo, ...(pinnedRow ? { reorder: { accepts: dragged => pinnedSessions.some(row => row.id === dragged), place: (dragged, before) => placePin(dragged, s, before) } } : {}) })} className={`session-row ${label ? 'has-label' : ''} ${current ? 'selected' : ''} ${unreadRow ? 'is-unread' : ''} ${branch?.context ? 'thread-context' : ''} ${s.status !== 'online' || stale ? 'disconnected' : ''} ${!pinned && matchBySession.has(s.id) ? 'has-match' : ''} ${newSessions.some(row => sameConversation(row, s)) ? 'new-session' : ''}`} title={`${sessionName(s)} · ${machineLabel(s.machine)} · ${activity.hint}${unreadRow ? ' · Unread completion.' : ''}${lastActivity ? ` Last activity: ${new Date(lastActivity).toLocaleString()}.` : ''}`} key={s.id} onNavigate={() => { selectInlineSession(s); if (searchResult) { setSearchOpen(false); setSearchQuery(''); } return false; }}>
       <span className="sidebar-row-line"><StatusDot status={activity.kind} title={activity.hint} /><HarnessMark harness={nativeIdentity(s.localId)?.harness} /><strong>{lead && <ThreadPrefix title={lead} />}{sessionName(s)}{outbox.some(item => sameConversation(item, s) && item.uploads?.length && item.uploadStatus === 'attention') && <span className="upload-attention-dot" role="img" aria-label="Upload needs attention" title="Upload needs attention" />}</strong>{side && <SplitPaneMark side={side} />}{dots.length > 0 && <ThreadDots dots={dots} />}{badgesFor(s)}<span className="sr-only">{activity.label} · {machineLabel(s.machine)}{unreadRow && ' · Unread completion'}</span>{label && !groupedByLabel && <span className="session-row-label"><LabelPill label={label} /></span>}</span>
       {!pinned && matchBySession.has(s.id) && <span className="session-match"><span className="search-excerpt">{matchBySession.get(s.id)!.excerpt}</span><SearchMatchMeta title={matchBySession.get(s.id)!.source === 'title'} at={matchBySession.get(s.id)!.at} /></span>}
     </SessionLink><CommandMenu placement="icon" size="sm" align="end" portal label={`Sidebar actions: ${sessionName(s)}`} triggerContent={<ActionIcon name="more" />}
@@ -2076,7 +2120,7 @@ function SessionWorkspace() {
   const previousConversation = React.useMemo(() => previousFor(session, inventory.sessions, inventory.harnessSwitches ?? [], api), [session, inventory.sessions, inventory.harnessSwitches]);
   const timeline = React.useMemo(() => {
     if (!session || session.content?.mode !== 'live' || !liveView) return undefined;
-    return <ThreadActionsContext.Provider value={data.launchSessions ? threadActions : undefined}><BackgroundTool.Provider value={session.backgroundTools && !sending ? id => void timelineActions.current.send({ kind: 'background_tool', tool: id }) : undefined}><ReaderContext.Provider value={messageReaders}><FileContext.Provider value={{ session: session.id, available: available && previewSupported, unavailableReason: previewUnavailable, folderApproval: !!session.folderApproval, sessionGrant: native?.harness === 'agy', largeFileReads: !!session.largeFileReads, reference: path => timelineActions.current.referenceFile(session.id,path) }}>{withHistory(session, liveView.rows, <Conversation previous={previousConversation} positions={positions} onReply={entry => timelineActions.current.replyToMessage(entry)} historyCache={historyCache} controlsTarget={conversationControls} key={timelineKey} content={liveView} clockOffset={clockOffset} confirmed={!!historyConfirmed} sessionId={session.id} cancelTools={session.cancelTools && !sending ? id => { if (window.confirm('Cancel all tools running in this turn and continue with queued messages? Changes already made remain.')) void timelineActions.current.send({ kind: 'cancel_tools', tool: id }); } : undefined} loadHistory={async (before, signal) => historyPage.parse((await api('history', { session: session.id, before, compact: true }, signal)).page)} />)}</FileContext.Provider></ReaderContext.Provider></BackgroundTool.Provider></ThreadActionsContext.Provider>;
+    return <ThreadActionsContext.Provider value={threadActions}><BackgroundTool.Provider value={session.backgroundTools && !sending ? id => void timelineActions.current.send({ kind: 'background_tool', tool: id }) : undefined}><ReaderContext.Provider value={messageReaders}><FileContext.Provider value={{ session: session.id, available: available && previewSupported, unavailableReason: previewUnavailable, folderApproval: !!session.folderApproval, sessionGrant: native?.harness === 'agy', largeFileReads: !!session.largeFileReads, reference: path => timelineActions.current.referenceFile(session.id,path) }}>{withHistory(session, liveView.rows, <Conversation previous={previousConversation} positions={positions} onReply={entry => timelineActions.current.replyToMessage(entry)} historyCache={historyCache} controlsTarget={conversationControls} key={timelineKey} content={liveView} clockOffset={clockOffset} confirmed={!!historyConfirmed} sessionId={session.id} cancelTools={session.cancelTools && !sending ? id => { if (window.confirm('Cancel all tools running in this turn and continue with queued messages? Changes already made remain.')) void timelineActions.current.send({ kind: 'cancel_tools', tool: id }); } : undefined} loadHistory={async (before, signal) => historyPage.parse((await api('history', { session: session.id, before, compact: true }, signal)).page)} />)}</FileContext.Provider></ReaderContext.Provider></BackgroundTool.Provider></ThreadActionsContext.Provider>;
   }, [threadActions, data.launchSessions, positions, messageReaders, timelineKey, session, liveView, available, previewSupported, previewUnavailable, historyReady, historyBranchReady, historyConfirmed, historyCache, conversationControls, clockOffset, sending, previousConversation]);
   const savedInputs = React.useMemo(() => <SavedInputs store={drafts} messages={savedFollowups.map(row => ({ ...row, text: outboxRef.current.find(item => item.id === row.id)?.text ?? row.text }))} changed={row => { if (session && row.value.kind === 'composer' && sameConversation(row.scope, logicalScope ?? session)) { for (const item of attachmentsRef.current) uploader.current?.discard(item.id); textRef.current = ''; updateText(''); attachmentsRef.current = []; updateAttachments([]); replyRef.current = undefined; updateReply(undefined); setDraftError(''); } setRecoveryRevision(value => value + 1); }} />, [drafts, savedFollowups, outbox, session?.machine, session?.localId, recoveryRevision]);
   const handoffBlocked = startingSwitch || stale || closing || sending || uploadBusy || !!pendingNavigation || !!pendingLaunch || !!draftError;
@@ -2129,7 +2173,7 @@ function SessionWorkspace() {
       open: (id: string) => threadLatest.current.openConversation(id),
     };
   }, [session?.id, previewVisible, mainVisible]);
-  const alertRows = React.useMemo(() => jumpConversations(data.sessions).map(row => ({ id: row.id, name: sessionName(row), kind: activityFor(row).kind, question: row.question?.questions[0]?.question, conversation: conversationKey(row) })), [data.sessions, stale]);
+  const alertRows = React.useMemo(() => jumpConversations(data.sessions).map(row => ({ id: row.id, name: sessionName(row), kind: activityFor(row).kind, question: row.question?.questions[0]?.question, conversation: conversationKey(row), reportsToParent: row.thread?.creator === 'agent' && !!row.thread.parent })), [data.sessions, stale]);
   // The focused pane's conversation (in any runtime) does not alert about itself; other visible panes still do. Alerts only show in a foregrounded tab.
   const alertShown = React.useMemo(() => {
     const key = focusedSession && conversationKey(focusedSession);
@@ -2381,13 +2425,14 @@ function SessionWorkspace() {
   function sessionMenu(t: Session, primary: boolean): MenuGroup[] {
     const tNative = nativeIdentity(t.localId), tAvailable = sessionAvailable(t), blocked = controlsBlocked(t, tAvailable), tHarness = harnessLabel(tNative?.harness);
     const compactable = supportsCompaction(t.localId, t.advancedControls, t.lifecycle);
-    const clearBlocked = !t.lifecycle?.newSession || !tAvailable || sending || !!pendingNavigation || t.summary.state !== 'idle' || t.summary.pending || !!t.question || outbox.some(row => sameConversation(row, t)) || settings.some(row => sameConversation(row, t));
+    const clearBlocked = !tAvailable || sending || !!pendingNavigation || t.summary.state !== 'idle' || t.summary.pending || !!t.question || outbox.some(row => sameConversation(row, t)) || settings.some(row => sameConversation(row, t));
     const copy = (what: string, value: string) => () => { void (async () => { try { await navigator.clipboard.writeText(value); toast(`${what} copied.`, { tone: 'success', timeout: 3500 }); } catch { toast(`Unable to copy the ${what.toLowerCase()}.`, { tone: 'danger' }); } })(); };
     return [
       { label: 'Conversation', entries: [
         renameEntry(t),
         ...(data.launchSessions ? [newThreadEntry(t)] : []),
-        ...(!tNative || t.lifecycle?.newSession ? [{ id: 'clear', label: 'Clear conversation', icon: 'clear' as const, disabled: clearBlocked, title: 'Clear context and start fresh here; old history, terminal and directory are kept', run: () => void newSessionHere(t) }] : []),
+        ...(t.lifecycle?.clearContext ? [{ id: 'clear', label: 'Clear conversation', icon: 'clear' as const, disabled: clearBlocked, title: 'Clear model context without changing this session', run: () => void clearConversation(t) }] : []),
+        ...(tNative && t.lifecycle?.newSession ? [{ label: 'Start new conversation', icon: 'new' as const, disabled: clearBlocked, title: 'Start a separate conversation in this terminal', run: () => void newSessionHere(t) }] : []),
         ...(!tNative || compactable ? [{ id: 'compact', label: 'Compact context', icon: 'compact' as const, disabled: !compactable || !!blocked, title: !compactable ? `Compaction is unavailable for ${tHarness}.` : blocked || 'Compact context', run: () => void sendControl(t, { kind: 'compact' }) }] : []),
       ] },
       { label: ORGANIZE_GROUP, entries: [
@@ -2445,11 +2490,25 @@ function SessionWorkspace() {
     </>;
   }
   function organizeSession(row: Session, ready: boolean) {
-    return <section className="sheet-section" aria-label="Organize"><h3>Organize</h3><div className="sheet-fields">
+    return <><section className="sheet-section" aria-label="Organize"><h3>Organize</h3><div className="sheet-fields">
       <div className="sheet-field"><span className="sheet-field-label" aria-hidden="true">Project</span><ProjectSelect projects={projectState.projects} value={projectState.assignments.find(assignment => sameConversation(assignment, row))?.projectId} disabled={!ready} onChange={value => void changeProjects({ action: 'assign', machine: row.machine, localId: row.localId, projectId: value })} /></div>
       {data.workspaces && <SessionWorkspacePicker session={row} spaces={data.workspaces} move={workspaceId => changeWorkspace({ action: 'assign', session: row.id, previous: row.workspaceId ?? DEFAULT_WORKSPACE, workspaceId }, row).then(() => {})} />}
     </div>
-    </section>;
+    </section>
+    {data.mailVersion !== undefined && <SessionMail key={row.id} session={row.id} api={api} />}</>;
+  }
+  /** The names of the sessions above a thread, root first; empty for a top-level session. */
+  function ancestorRows(row: Session) {
+    const rows: Session[] = [];
+    for (let parent = row.thread?.parent, seen = 0; parent && seen < 12; seen++) {
+      const ref = parent, above = data.sessions.find(item => sameConversation(item, ref)); if (!above) break;
+      rows.unshift(above); parent = above.thread?.parent;
+    }
+    return rows;
+  }
+  /** The family menu and the linked sessions above `row`, for the line above its composer. */
+  function composerFamily(row: Session, view: string) {
+    return { menu: familyMenu(row, view), path: ancestorRows(row).map(above => ({ title: sessionName(above), open: () => openFamilyTab(above, view) })) };
   }
   function conversationPane(row: Session, config: { id: string; thread: boolean; placement?: WorkspaceView['placement']; close: () => void }): WorkspaceView {
     const bound = paneOutbox(row);
@@ -2462,18 +2521,15 @@ function SessionWorkspace() {
     const tools = paneTools(row, bound, thread ? () => threadInput.current?.focus({ preventScroll: true }) : focus);
     const pending = settings.find(item => sameConversation(item, row));
     // The titles above this thread, root first; the tab shows one of them over its own title.
-    const threadPath: string[] = [];
-    for (let parent = row.thread?.parent, seen = 0; parent && seen < 12; seen++) {
-      const ref = parent, above = data.sessions.find(item => sameConversation(item, ref)); if (!above) break;
-      threadPath.unshift(sessionName(above)); parent = above.thread?.parent;
-    }
+    const threadPath = ancestorRows(row).map(sessionName);
     return { id, title, rename, threadPath: threadPath.length ? threadPath : undefined, kind: thread ? 'thread' : 'session', activity: activityFor(row), placement, close, organization: paneOrganization(row),
+      popOut: () => popOut(sessionPath(machine === row.machine ? machine : '', row.id)), popIn: poppedOut ? () => popIn({ kind: 'session', session: row.id }) : undefined,
       header: <SessionPaneHeader key={conversationKey(row)} className="lane-bar" session={row} title={title} kind={thread ? 'thread' : 'session'} activity={activityFor(row)} badges={badgesFor(row)} rename={rename} label={labelProps(row)}
         groups={sessionMenu(row, false)} quick={wideActions && !compactPaneHeader}
-        details={<SessionPanel key={row.id} info={<SessionFacts session={row} machineName={machineLabel(row.machine)} />} records={<ConversationCards session={row.id} load={requestConversationRecords} />}
+        details={<SessionPanel key={row.id} scratchpad={row.scratchpad ? <Scratchpad session={row.id} /> : undefined} info={<SessionFacts session={row} machineName={machineLabel(row.machine)} />} records={<ConversationCards session={row.id} load={requestConversationRecords} />}
           manage={organizeSession(row, sessionAvailable(row))} activity={<SessionActivity session={row} commands={data.commands} available={sessionAvailable(row)} clockOffset={clockOffset} />} maintenance={maintenanceFor(row, false)} />} />,
-      body: <ThreadActionsContext.Provider value={data.launchSessions ? actionsForParent(row) : undefined}><ThreadPane id={id} session={row} withHistory={(rows, transcript) => withHistory(row, rows, transcript)} previous={previousFor(row, inventory.sessions, inventory.harnessSwitches ?? [], api)} title={title} sessionTab={!thread} swipe={sessionSwipe} outbox={bound} usage={tools.usage} tools={tools.tools} input={thread ? threadInput : undefined} newThreadRef={start => { if (start) paneNewThread.current.set(id, start); else paneNewThread.current.delete(id); }}
-        toolbar={mode => <ComposerSettings session={row} threadMenu={familyMenu(row, id)} delivery={mode} stale={stale} closing={endRequests.current.has(row.id)} pending={pending} queueSetting={(kind, value) => queueSetting(row, kind, value)} request={api} commands={data.commands}
+      body: <ThreadActionsContext.Provider value={actionsForParent(row)}><ThreadPane id={id} session={row} family={composerFamily(row, id)} withHistory={(rows, transcript) => withHistory(row, rows, transcript)} previous={previousFor(row, inventory.sessions, inventory.harnessSwitches ?? [], api)} title={title} sessionTab={!thread} swipe={sessionSwipe} outbox={bound} usage={tools.usage} tools={tools.tools} input={thread ? threadInput : undefined} newThreadRef={start => { if (start) paneNewThread.current.set(id, start); else paneNewThread.current.delete(id); }}
+        toolbar={mode => <ComposerSettings session={row} delivery={mode} stale={stale} closing={endRequests.current.has(row.id)} pending={pending} queueSetting={(kind, value) => queueSetting(row, kind, value)} request={api} commands={data.commands}
           send={control => void sendControl(row, control)} modelLists={data.modelLists} pinnedModels={data.pinnedModels} onPinnedChange={changePinnedModels} stageAgySkip={row.agySkip ? enabled => void stageAgySkip(row, enabled) : undefined} />}
         pendingBar={pending && <PendingSettingsBar session={row} pending={pending} available={row.controllable && !stale} clear={() => clearSettings(row)} />} contentCache={contentCache} historyCache={historyCache} drafts={drafts} request={api} stale={stale} inventoryAt={lastUpdate} clockOffset={clockOffset}
         onResume={row.resumable ? requestId => api('resume', { id: requestId, session: row.id }) : undefined} machineName={machineLabel(row.machine)} /></ThreadActionsContext.Provider>,
@@ -2509,6 +2565,7 @@ function SessionWorkspace() {
   const threadModels = threadParent ? Object.fromEntries((['pi', ...nativeHarness.options] as ThreadHarness[]).flatMap(kind => { const list = (kind === threadParentHarness ? threadParent.summary.models : undefined) ?? data.modelLists?.[`${threadParent.machine}/${kind}`]; return list?.length ? [[kind, list]] : []; })) as Partial<Record<ThreadHarness, string[]>> : undefined;
   const threadCatalogs = threadParent ? Object.fromEntries((['pi', ...nativeHarness.options] as ThreadHarness[]).flatMap(kind => { const id = kind === threadParentHarness ? threadParent.id : data.sessions.find(row => row.machine === threadParent.machine && row.controllable && (nativeIdentity(row.localId)?.harness ?? 'pi') === kind)?.id; return id ? [[kind, id]] : []; })) as Partial<Record<ThreadHarness, string>> : undefined;
   const layoutGroups: MenuGroup[] = [
+          ...(session ? [{ label: 'Work', entries: [{ label: 'Open Work beside this session', icon: 'open-work' as const, run: () => openWorkBoard(true) }] }] : []),
           { label: 'Arrange open panes', iconRow: true, entries: [
             { label: 'Equalize columns', icon: 'layout-equal-columns', run: () => arrangeWorkspace('equalize-columns') },
             { label: 'Equalize rows', icon: 'layout-equal-rows', run: () => arrangeWorkspace('equalize-rows') },
@@ -2522,7 +2579,11 @@ function SessionWorkspace() {
             { label: 'Parent above, threads side by side below', icon: 'layout-family-below', disabled: !session || !familyThreads.length, run: () => arrangeWorkspace('family-below') },
           ] },
         ];
+  const dispatcherSession = findDispatcher(data.sessions, data.localLaunchTarget?.id);
   const jumpButton = <IconButton icon="jump" label="Jump to session" title="Jump to session (Cmd/Ctrl+K)" aria-keyshortcuts="Meta+K Control+K" onClick={() => setJumpOpen(true)} />;
+  const workButton = <IconButton icon="open-work" label="Work overview" title="Work overview (Cmd/Ctrl+Shift+O or Alt+W)" aria-keyshortcuts="Meta+Shift+O Control+Shift+O Alt+W" aria-description={needsYouCount ? `${needsYouCount} need you` : undefined} count={needsYouCount || undefined} onClick={() => openWorkBoard(false)} />;
+  const searchButton = <IconButton icon="search" label="Search sessions" title="Search sessions (Cmd/Ctrl+Shift+K)" aria-keyshortcuts="Meta+Shift+K Control+Shift+K" aria-haspopup="dialog" aria-expanded={searchOpen} onClick={openSearch} />;
+  const dispatcherButton = <IconButton icon="dispatcher" label="Ask the Dispatcher" title="Ask the Dispatcher (Cmd/Ctrl+/ or Alt+D)" aria-keyshortcuts="Meta+/ Control+/ Alt+D" onClick={() => setDispatchOpen(true)} />;
   // Narrow screens keep only sidebar, jump, title and details in the bar; files and copy move into the details sheet.
   const sidebarToggle = <button ref={sidebarToggleRef} className="command-icon-button sessions-toggle" data-variant="ghost" data-size="md" type="button" aria-expanded={sidebarOpen} aria-controls="session-sidebar" aria-label={mobileSidebar ? 'Back to workspace' : sidebarOpen ? 'Hide sessions' : 'Show sessions'} aria-description={attentionSummary || undefined} title={mobileSidebar ? 'Back to workspace' : attentionSummary || undefined} onClick={() => toggleSidebar(!sidebarOpen)}>{mobileSidebar ? <ActionIcon name="back" /> : <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" />{sidebarOpen ? <path d="m15 10-2 2 2 2" /> : <path d="m13 10 2 2-2 2" />}</svg>}{!mobileSidebar && attentionDots.length > 0 && <span className="sidebar-attention" aria-hidden="true">{attentionDots.map(item => <span key={item.key} className={`attention-dot ${item.className}`} />)}</span>}</button>;
   // The sidebar footer; with the sidebar collapsed it moves onto the rail as a column of icons.
@@ -2540,12 +2601,13 @@ function SessionWorkspace() {
             </section>,
           }} />
         <SidebarControl label="Layout" icon="split-pane" groups={layoutGroups} />
+        {mail.trigger}
         <LinksMenu />
         <SettingsButton warning={!!(storageProblem || draftError || followups?.usage().nearLimit)} sections={[
           { id: 'general', label: 'General', icon: 'appearance', content: () => <section className="dialog-stack general-settings"><h3>General</h3><Appearance />
             <div className="settings-group" role="group" aria-label="Sidebar and data"><label className="data-saver-setting"><CommandCheck checked={recentGroups} onChange={event => changeRecentGroups(event.target.checked)} /> Group sessions by recent activity</label><DialogCopy>Splits the Recent list into last hour, today, yesterday and wider periods. Labels view is unchanged.</DialogCopy><label className="data-saver-setting"><CommandCheck checked={dataSaver} onChange={event => { const value = event.target.checked; setDataSaver(value); try { writeDataSaver(window.localStorage, value); } catch { /* Storage may be unavailable. */ } }} /> Reduce data usage</label><DialogCopy>Stops background conversation downloads and checks linked sessions less often. The open conversation still updates.</DialogCopy></div></section> },
-          { id: 'notifications', label: 'Notifications', icon: 'notifications', content: () => <PushSettings /> },
-          { id: 'shortcuts', label: 'Shortcuts', icon: 'shortcuts', content: () => <section className="dialog-stack shortcut-help"><h3>Keyboard shortcuts</h3><dl><dt>Alt+↑ / Alt+↓</dt><dd>Previous / next visible session</dd><dt>Cmd/Ctrl+K</dt><dd>Open Jump by title, ID, directory or machine</dd><dt>Cmd/Ctrl+Shift+K</dt><dd>Focus shared-history Search</dd><dt>Cmd/Ctrl+/</dt><dd>Ask the Dispatcher</dd><dt>Cmd/Ctrl+Shift+Enter</dt><dd>Jump back to the message input</dd><dt>Cmd/Ctrl+M</dt><dd>Open the model picker</dd><dt>Cmd/Ctrl+Shift+M</dt><dd>Open the thinking level menu</dd><dt>Cmd/Ctrl+[ / ]</dt><dd>Show all or pinned models while the picker is open</dd><dt>Cmd/Ctrl+Shift+U</dt><dd>Attach a file</dd><dt>Enter in search</dt><dd>Open the first match</dd><dt>↑ / ↓ in search results</dt><dd>Move focus; Enter opens a session</dd><dt>Escape in search</dt><dd>Clear search and return to the composer</dd><dt>Left / Right in a preview</dt><dd>Previous / next file of the group</dd><dt>2 to 9, G in a preview</dt><dd>Show that many files side by side, or all of them</dd><dt>E, G, Left / Right in a layout</dt><dd>One frame alone, all frames again, move between frames</dd>{threadShortcuts.map(row => <React.Fragment key={row.keys}><dt>{row.keys}</dt><dd>{row.description}</dd></React.Fragment>)}</dl></section> },
+          { id: 'notifications', label: 'Notifications', icon: 'notifications', content: () => <PushSettings agentMail={inventory.mailVersion !== undefined} /> },
+          { id: 'shortcuts', label: 'Shortcuts', icon: 'shortcuts', content: () => <section className="dialog-stack shortcut-help"><h3>Keyboard shortcuts</h3><dl><dt>Alt+↑ / Alt+↓</dt><dd>Previous / next visible session</dd><dt>Cmd/Ctrl+K</dt><dd>Open Jump by title, ID, directory or machine</dd><dt>Cmd/Ctrl+Shift+K</dt><dd>Focus shared-history Search</dd><dt>Cmd/Ctrl+Shift+Enter</dt><dd>Jump back to the message input</dd><dt>Cmd/Ctrl+M</dt><dd>Open the model picker</dd><dt>Cmd/Ctrl+Shift+M</dt><dd>Open the thinking level menu</dd><dt>Cmd/Ctrl+[ / ]</dt><dd>Show all or pinned models while the picker is open</dd><dt>Cmd/Ctrl+Shift+U</dt><dd>Attach a file</dd><dt>Enter in search</dt><dd>Open the first match</dd><dt>↑ / ↓ in search results</dt><dd>Move focus; Enter opens a session</dd><dt>Escape in search</dt><dd>Clear search and return to the composer</dd><dt>Left / Right in a preview</dt><dd>Previous / next file of the group</dd><dt>2 to 9, G in a preview</dt><dd>Show that many files side by side, or all of them</dd><dt>E, G, Left / Right in a layout</dt><dd>One frame alone, all frames again, move between frames</dd>{threadShortcuts.map(row => <React.Fragment key={row.keys}><dt>{row.keys}</dt><dd>{row.description}</dd></React.Fragment>)}</dl></section> },
           ...(data.workspaces ? [{ id: 'workspaces', label: 'Workspaces', icon: 'workspace-settings' as const, content: () => <>{!!data.workspaceApprovalCount && <CommandButton size="sm" aria-haspopup="dialog" onClick={() => window.dispatchEvent(new window.Event(OPEN_APPROVALS))}>Review approval requests ({data.workspaceApprovalCount})</CommandButton>}<WorkspaceSettings spaces={data.workspaces!} rules={data.workspaceRules} create={createWorkspace} setAccess={async (source, target, access) => { await changeWorkspace({ action: 'set_access', source, target, access }); }} /></> }] : []),
           { id: 'projects', label: 'Projects', icon: 'projects', content: () => <ProjectsPanel state={projectState} mutate={changeProjects} bretto={brettoRequest} onNotice={setNotice} /> },
           ...(data.sessionTemplates ? [{ id: 'templates', label: 'Templates', icon: 'templates' as const, content: () => <TemplatesPanel request={mutation => api('session-templates', mutation)} machineLabel={machineLabel} labels={data.labels ?? []} /> }] : []),
@@ -2568,7 +2630,7 @@ function SessionWorkspace() {
       rename={renameMain}
       groups={sessionMenu(session, true)} quick={wideActions && !compactPaneHeader} files={sharedFiles}
       details={
-        <SessionPanel key={session.id} records={<ConversationCards session={session.id} load={requestConversationRecords} />} info={<>{jumpConversations(data.sessions.filter(row => row.machine === session.machine && (row.localId === session.handoffFrom || row.handoffFrom === session.localId))).map(row => <p key={row.id}><SessionLink machine={machine} session={row.id} blocked={sending} onNavigate={() => { selectInlineSession(row); return false; }}>{row.localId === session.handoffFrom ? 'Handoff from' : 'Handoff to'} {harnessLabel(nativeIdentity(row.localId)?.harness)}: {sessionName(row)}</SessionLink>{row.localId === session.handoffFrom && supportsHarnessHandoff(nativeIdentity(row.localId)?.harness ?? 'pi', native?.harness ?? 'pi') && <button type="button" disabled={handoffBlocked || !!handoff || !available} onClick={event => {
+        <SessionPanel key={session.id} scratchpad={session.scratchpad ? <Scratchpad session={session.id} /> : undefined} records={<ConversationCards session={session.id} load={requestConversationRecords} />} info={<>{jumpConversations(data.sessions.filter(row => row.machine === session.machine && (row.localId === session.handoffFrom || row.handoffFrom === session.localId))).map(row => <p key={row.id}><SessionLink machine={machine} session={row.id} blocked={sending} onNavigate={() => { selectInlineSession(row); return false; }}>{row.localId === session.handoffFrom ? 'Handoff from' : 'Handoff to'} {harnessLabel(nativeIdentity(row.localId)?.harness)}: {sessionName(row)}</SessionLink>{row.localId === session.handoffFrom && supportsHarnessHandoff(nativeIdentity(row.localId)?.harness ?? 'pi', native?.harness ?? 'pi') && <button type="button" disabled={handoffBlocked || !!handoff || !available} onClick={event => {
           const toggle = event.currentTarget.closest('.nav-session-details')?.querySelector<HTMLButtonElement>('.nav-details-toggle') ?? null; if (toggle?.getAttribute('aria-expanded') === 'true') toggle.click();
           reviewHandoff(nativeIdentity(session.localId)?.harness ?? 'pi', toggle, row, session.id);
         }}>Use source archive</button>}</p>)}<SessionFacts session={session} machineName={machineLabel(session.machine)} /></>}
@@ -2590,7 +2652,7 @@ function SessionWorkspace() {
         </>} maintenance={maintenanceFor(session, true)} />} /> : data.sessions.length > 0 ? workHeader : <PaneHeading name="Sessions" />;
   const paneMatches = panePick ? [...new Map(data.sessions.slice().reverse().map(row => [conversationKey(row), row])).values()].reverse().filter(row => `${sessionName(row)} ${machineLabel(row.machine)} ${row.summary.cwd}`.toLowerCase().includes(paneQuery.trim().toLowerCase())) : [];
   const jumpCandidates = mentionCandidates;
-  return <OpenSessionLink.Provider value={openLinkStable}><SessionMessageJump.Provider value={messageJump}><SessionMentionSource.Provider value={mentionSource}><SessionHarness.Provider value={native?.harness}><PreviewSessionContext.Provider value={previewSessions}><PreviewComments target={previewCommentTarget}><FilePreviewHost tiled initialPreviews={restoredWorkspace?.previews} restorePreview={(preview, close) => {
+  return <OpenSessionLink.Provider value={openLinkStable}><SessionMessageJump.Provider value={messageJump}><SessionMentionSource.Provider value={mentionSource}><SessionHarness.Provider value={native?.harness}><MailCardsContext.Provider value={mailCardsFor}><FileChangesContext.Provider value={data.fileChanges ?? NO_FILE_CHANGES}><PreviewSessionContext.Provider value={previewSessions}><PreviewComments target={previewCommentTarget}><FilePreviewHost tiled initialPreviews={restoredWorkspace?.previews} restorePreview={(preview, close) => {
     const address = sessionIdentity(preview.session);
     const row = address ? sessionForAddress(address, data.sessions) : data.sessions.find(item => item.id === preview.session);
     return <RestoredPreview preview={preview} close={close} context={row && { session: row.id, available: row.controllable && !stale && (row.filePreviews ?? !!row.files), folderApproval: !!row.folderApproval, sessionGrant: nativeIdentity(row.localId)?.harness === 'agy', largeFileReads: !!row.largeFileReads, reference: path => timelineActions.current.referenceFile(row.id, path) }} />;
@@ -2614,23 +2676,25 @@ function SessionWorkspace() {
         if (event.key === 'Enter' && !sending && !searching && navigableSessions[0]) { event.preventDefault(); setSearchOpen(false); selectInlineSession(navigableSessions[0]); setSearchQuery(''); }
         else if (['ArrowDown', 'ArrowUp'].includes(event.key) && !searching && visibleSessions.length) { event.preventDefault(); const rows = document.querySelectorAll<HTMLAnchorElement>('.search-results .session-row'); rows[event.key === 'ArrowDown' ? 0 : rows.length - 1]?.focus({ preventScroll: true }); }
       }} onChange={event => setSearchQuery(event.target.value)} />{searchQuery && <button type="button" aria-label="Clear search" title="Clear search" onClick={() => { setSearchQuery(''); document.getElementById('session-search')?.focus(); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>}</div>
-      {searchQuery.trim() && <div className="search-ask"><CommandButton variant="ghost" size="sm" disabled={!!pendingDispatch} title="Send this to the Dispatcher session (Cmd/Ctrl+Enter)" onClick={() => void askFromSearch()}><ActionIcon name="dispatcher" />Ask the Dispatcher</CommandButton></div>}
+      {searchQuery.trim() && <div className="search-ask"><CommandButton variant="ghost" size="sm" disabled={!!pendingDispatch} title="Send this to the Dispatcher session (Cmd/Ctrl+Enter)" aria-keyshortcuts="Meta+Enter Control+Enter" onClick={() => void askFromSearch()}><ActionIcon name="dispatcher" />Ask the Dispatcher</CommandButton></div>}
       {query && <p className="search-status" role="status">{searchError ? 'Search unavailable. Retrying…' : searching ? 'Searching shared history…' : searchStatus(searchResults, visibleSessions.length + externalMatches.length)}</p>}
-      {query && <div className="search-results" onClickCapture={event => { if ((event.target as HTMLElement).closest('a')) { setSearchOpen(false); setSearchQuery(''); } }}>{visibleSessions.map(row => renderSidebarSession(row, true))}<ExternalSearchResults matches={externalMatches} /></div>}
+      {query && <div className="search-results">{visibleSessions.map(row => renderSidebarSession(row, true, false, undefined, undefined, true))}<ExternalSearchResults matches={externalMatches} /></div>}
     </CommandDialog>}
     {data.workspaces && <WorkspaceApprovals spaces={data.workspaces} count={data.workspaceApprovalCount ?? 0} call={api} />}
     {moveUnder && <MoveUnderDialog session={moveUnder} sessions={data.sessions.filter(row => !isDispatcher(row))} stale={stale} usage={(row, now) => jumpHistory.score(row, now)} activityFor={activityFor} machineLabel={machineLabel} disabled={sending} close={() => setMoveUnder(undefined)} choose={parent => { const child = moveUnder.id; setMoveUnder(undefined); moveThreadTo(child, parent); }} />}
     {threadForm && threadParent && <ThreadCreateDialog key={threadForm.key} parent={{ session: threadParent.id, harness: threadParentHarness ?? 'pi', model: threadParent.summary.model, branchSessions: !!threadParent.branchSessions && threadParent.controllable && !stale }} request={threadForm} harnesses={threadHarnesses} models={threadModels} catalogSessions={threadCatalogs} thinkingLevels={threadThinking} api={api} pinnedModels={data.pinnedModels} onPinnedChange={changePinnedModels} submit={submitThread} onClose={() => setThreadForm(undefined)} />}
     <ThreadAnnouncer threads={familyThreads} kindOf={row => activityFor(row).kind} visible={[session?.id, threadSession?.id].filter((id): id is string => !!id)} />
-    {dispatchOpen && <DispatcherAsk ask={askDispatcher} busy={!!pendingDispatch} close={() => setDispatchOpen(false)} files={dispatcherFiles(findDispatcher(data.sessions, data.localLaunchTarget?.id))} />}
+    {dispatchOpen && <DispatcherAsk ask={async text => { const sent = await askDispatcher(text); if (sent) setDispatchDraft(''); return sent; }} busy={!!pendingDispatch} initialText={dispatchDraft} close={() => setDispatchOpen(false)} files={dispatcherFiles(findDispatcher(data.sessions, data.localLaunchTarget?.id))} />}
     {jumpOpen && <JumpDialog sessions={jumpCandidates} current={focusedSession?.id ?? selected} stale={stale}
       lastOpened={row => jumpHistory.lastOpened(row)}
       dispatcher={compactBar ? { ask: askDispatcher, busy: !!pendingDispatch, open: () => { setJumpOpen(false); setDispatchOpen(true); } } : undefined}
       usage={(row, now) => jumpHistory.score(row, now)} activityFor={activityFor} machineLabel={machineLabel} disabled={sending} links={jumpLinkEntries.links} openLink={id => { setJumpOpen(false); jumpLinkEntries.open(id); }} close={() => setJumpOpen(false)} choose={id => { const target = data.sessions.find(session => session.id === id); if (!target || sending) return; jumpSelection.current = selectInlineSession(target); setSearchQuery(''); setJumpOpen(false); }} />}
     <aside id="session-sidebar" aria-label="Session sidebar" className={`sidebar ${sidebarOpen ? 'is-open' : ''}`} tabIndex={-1} inert={!sidebarOpen || undefined} {...sidebarSwipe}
       onKeyDown={event => { if (mobileSidebar && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); setSidebarOpen(false); } }}>
-      <header className="workspace-sidebar-header"><div className="nav-brand command-bar">{sidebarOpen && sidebarToggle}<span className="brand" aria-label={coordinatorName}><img src="/icon.svg" alt="" width={24} height={24} /><span className="brand-label">{coordinatorName}</span></span>{sidebarOpen && jumpButton}</div></header>
-      <div className="sidebar-top">{windowFocus && <div className="window-focus" role="status"><span>Focused on <strong>{windowFocusName}</strong></span><button type="button" onClick={() => setWindowFocus(undefined)}>Show everything</button></div>}<div className="list-heading command-bar"><div className="list-heading-title"><h2>{query ? 'Results' : 'Sessions'}</h2>{query && <span>{visibleSessions.length + externalMatches.length + linkedCount}{searchResults?.hasMore ? '+' : ''}</span>}</div><Segmented label="Sidebar view" value={sidebarView} onChange={changeSidebarView} options={SIDEBAR_VIEWS} /><div className="list-heading-actions command-bar"><IconButton icon="search" label="Search or ask the Dispatcher" title="Search shared history or ask the Dispatcher (Cmd/Ctrl+Shift+K)" aria-haspopup="dialog" aria-expanded={searchOpen} onClick={() => { setSearchOpen(true); setSearchFocus(value => value + 1); }} />{launchSession}</div></div>
+      <header className="workspace-sidebar-header"><div className="nav-brand command-bar">{sidebarOpen && sidebarToggle}<span className="brand" aria-label={coordinatorName}><img src="/icon.svg" alt="" width={24} height={24} /><span className="brand-label">{coordinatorName}</span></span></div></header>
+      <div className="sidebar-top"><div className="sidebar-global-tools command-bar">{workButton}{jumpButton}{searchButton}{dispatcherButton}</div><div className="sidebar-panel sidebar-dispatcher"><form className="dispatcher-bar" onSubmit={async event => { event.preventDefault(); const text = dispatchDraft.trim(); if (!text || pendingDispatch) return; if (await askDispatcher(text)) setDispatchDraft(''); }}>
+        {dispatcherSession ? <StatusDot status={activityFor(dispatcherSession).kind} title={activityFor(dispatcherSession).hint} /> : <ActionIcon name="dispatcher" />}<div className="dispatcher-entry" data-draft={dispatchDraft}><textarea rows={1} enterKeyHint="send" aria-label="Ask the Dispatcher" placeholder={pendingDispatch ? 'Starting the Dispatcher…' : 'Ask the Dispatcher…'} value={dispatchDraft} disabled={!!pendingDispatch} onChange={event => setDispatchDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /></div><IconButton icon="open" size="sm" label="Open the Dispatcher session" title={dispatcherSession ? 'Open the Dispatcher session' : 'The Dispatcher starts with your first question'} disabled={!dispatcherSession || sending} onClick={() => dispatcherSession && previewSessions.open(dispatcherSession.id)} />
+      </form></div>{windowFocus && <div className="window-focus" role="status"><span>Focused on <strong>{windowFocusName}</strong></span><button type="button" onClick={() => setWindowFocus(undefined)}>Show everything</button></div>}<div className="list-heading command-bar"><div className="list-heading-title"><h2>{query ? 'Results' : 'Sessions'}</h2>{query && <span>{visibleSessions.length + externalMatches.length + linkedCount}{searchResults?.hasMore ? '+' : ''}</span>}</div><Segmented label="Sidebar view" value={sidebarView} onChange={changeSidebarView} options={SIDEBAR_VIEWS} /><div className="list-heading-actions command-bar">{launchSession}</div></div>
         <div className="sidebar-filters command-bar"><div className="quick-filters command-bar" role="group" aria-label="Quick filters">{QUICK_FILTERS.map((quick, index) => { const on = sessionFilters[quick.dimension] === quick.value; return <CommandButton key={quick.value} variant="ghost" size="sm" aria-pressed={on} data-empty={!quickCounts[index] || undefined} disabled={sending} title={on ? 'Show all again' : `Show only ${quick.label.toLowerCase()} sessions`} onClick={() => changeSessionFilters({ ...sessionFilters, [quick.dimension]: on ? '' : quick.value })}>{quick.label}<Count>{quickCounts[index]}</Count></CommandButton>; })}</div><MachineFilter machines={[...data.machines, ...linkedMachines.filter(link => !data.machines.some(local => local.id === link.id))]} value={machine} disabled={sending} change={value => { navigate(sessionPath(value)); setNotice(''); }} filters={sessionFilters} changeFilters={changeSessionFilters} labelsView={sidebarView === 'labels'} workspaces={data.workspaces} workspace={workspaceFilter} changeWorkspace={setWorkspaceFilter} /></div>
       </div>
       {!!uploadAttentionSessions.length && <section className="upload-attention-sessions" aria-label="Uploads need attention"><h2>Uploads need attention <span>{uploadAttentionSessions.length}</span></h2><div className="waiting-sessions-list">{uploadAttentionSessions.map(row => renderSidebarSession(row, true))}</div></section>}
@@ -2646,24 +2710,12 @@ function SessionWorkspace() {
       }}>{sidebarRows}
       </StableSessionList>
       </div>
-      <div className="sidebar-panel sidebar-work-bar">
-        <CommandButton variant="secondary" aria-current={(!session && data.sessions.length > 0) || (boardOpen && focusedView === WORK_BOARD_VIEW_ID) ? 'page' : undefined} aria-label={`Work overview${needsYouCount ? ` (${needsYouCount} needing attention)` : ''}`} title="Show Work overview (Cmd/Ctrl+Shift+O)" onClick={() => openWorkBoard(false)}>
-          <ActionIcon name="open-work" /><span>Work</span>{needsYouCount > 0 && <Count tone="accent">{needsYouCount}</Count>}
-        </CommandButton>
-        {!!session && <IconButton icon="split-pane" variant="outline" label="Open Work in a split pane" title="Open Work beside this session" onClick={() => openWorkBoard(true)} />}
-      </div>
       <SidebarUsage visible={sidebarOpen} load={loadSidebarUsage} online={paneSessions.online} busy={paneSessions.busy} openPane={openUsagePane} />
-      <div className="sidebar-panel sidebar-dispatcher"><form className="dispatcher-bar" onSubmit={async event => { event.preventDefault(); const text = dispatchDraft.trim(); if (!text || pendingDispatch) return; if (await askDispatcher(text)) setDispatchDraft(''); }}>
-          {dispatcherSession ? <StatusDot status={activityFor(dispatcherSession).kind} title={activityFor(dispatcherSession).hint} /> : <ActionIcon name="dispatcher" />}
-          <div className="dispatcher-entry" data-draft={dispatchDraft}>
-            <textarea rows={1} enterKeyHint="send" aria-label="Ask the Dispatcher" placeholder={pendingDispatch ? 'Starting the Dispatcher…' : 'Ask the Dispatcher…'} value={dispatchDraft} disabled={!!pendingDispatch} onChange={event => setDispatchDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-          </div>
-          <IconButton icon="open" size="sm" label="Open the Dispatcher session" title={dispatcherSession ? 'Open the Dispatcher session' : 'The Dispatcher starts with your first question'} disabled={!dispatcherSession || sending} onClick={() => dispatcherSession && previewSessions.open(dispatcherSession.id)} />
-      </form></div>
       {(sidebarOpen || compactBar) && workspaceFooter}
     </aside>
     {!sidebarOpen && !compactBar && <div className="sidebar-rail"><div className="sidebar-rail-top">{launchSession}</div><button type="button" className="sidebar-rail-expand" aria-expanded="false" aria-controls="session-sidebar" aria-label="Show sessions" aria-description={attentionSummary || undefined} title={attentionSummary ? `Show sessions · ${attentionSummary}` : 'Show sessions'} onClick={() => toggleSidebar(true)}><ActionIcon name="chevron-right" />{attentionDots.length > 0 && <span className="sidebar-rail-dots" aria-hidden="true">{attentionDots.map(dot => <i key={dot.key} className={`attention-dot ${dot.className}`} />)}</span>}</button>
-      <div className="sidebar-rail-tools"><span className="sidebar-rail-badged"><IconButton icon="open-work" label={needsYouCount ? `Work overview, ${needsYouCount} need you` : 'Work overview'} title="Work (Alt+W)" onClick={() => openWorkBoard(false)} />{needsYouCount > 0 && <span className="sidebar-rail-badge" aria-hidden="true">{needsYouCount > 99 ? '99+' : needsYouCount}</span>}</span><IconButton icon="dispatcher" label="Ask the Dispatcher" title="Ask the Dispatcher (Alt+D)" onClick={() => setDispatchOpen(true)} />{jumpButton}<IconButton icon="search" label="Search sessions" title="Search (Cmd/Ctrl+Shift+K)" onClick={openSearch} /></div>{workspaceFooter}</div>}
+      <div className="sidebar-rail-tools">{workButton}{jumpButton}{searchButton}{dispatcherButton}</div>{workspaceFooter}</div>}
+    {mail.dialog}
     <TiledFileWorkspace onEmpty={session ? () => navigate('/') : undefined} remember={!!lastUpdate} restore={restoredWorkspace} concealed={mobileSidebar} threadRevision={threadSession && projection.logicalFor(threadSession.id)} focusRequest={focusRequest} closeRequest={closeRequest} arrangement={arrangement} onVisible={(views, side, focused) => { focusedPane.current = focused; setFocusedView(focused); setVisibleWorkspaceViews(previous => previous.length === views.length && previous.every((id, i) => id === views[i]) ? previous : views); setWorkspaceMainSide(side); }} onAdd={(beside, where) => { setPaneQuery(''); setPanePick({ beside, where }); }}
       onDropSession={(id, beside, where) => { const row = !sending && data.sessions.find(row => row.id === id); if (row) openInPane(row, beside, where); }}
       navigation={!sidebarOpen && compactBar && <div className="workspace-sidebar-trigger command-bar">{jumpButton}</div>} globalTools={<PreviewTray />}
@@ -2673,7 +2725,7 @@ function SessionWorkspace() {
         // The count is in the key, so a new request shows the notice again after a dismissal.
         ...(data.workspaceApprovalCount ? [{ key: `approvals:${data.workspaceApprovalCount}`, title: data.workspaceApprovalCount === 1 ? 'A session is waiting for your approval' : `${data.workspaceApprovalCount} requests are waiting for your approval`, action: { label: 'Review', run: () => window.dispatchEvent(new window.Event(OPEN_APPROVALS)) } }] : []),
       ]} />}
-      views={[{ id: 'main', rename: renameMain, title: session ? sessionName(session) : data.sessions.length ? 'Work' : 'Sessions', kind: session ? 'session' : data.sessions.length ? 'board' : 'session', activity: session && activityFor(session), header: mainHeader, organization: session ? paneOrganization(session) : workOrganization, body: <main id="workspace" className={`workspace lane${session ? ' has-session' : ''}${composerExpanded ? ' composer-expanded' : ''}`} aria-label={session ? `Main session: ${sessionName(session)}` : data.sessions.length ? 'Work overview' : undefined} tabIndex={-1} {...sessionSwipe}>
+      views={[{ id: 'main', ...(session ? { popOut: () => popOut(sessionPath(machine === session.machine ? machine : '', session.id)), popIn: poppedOut ? () => popIn({ kind: 'session', session: session.id }) : undefined } : {}), rename: renameMain, title: session ? sessionName(session) : data.sessions.length ? 'Work' : 'Sessions', kind: session ? 'session' : data.sessions.length ? 'board' : 'session', activity: session && activityFor(session), header: mainHeader, organization: session ? paneOrganization(session) : workOrganization, body: <main id="workspace" className={`workspace lane${session ? ' has-session' : ''}${composerExpanded ? ' composer-expanded' : ''}`} aria-label={session ? `Main session: ${sessionName(session)}` : data.sessions.length ? 'Work overview' : undefined} tabIndex={-1} {...sessionSwipe}>
       {session && <section className="conversation-dock" aria-label="Conversation context">
         <h1 className="sr-only" ref={sessionHeading} tabIndex={-1}>{sessionName(session)}</h1><div className="connection sr-only"><span className={`status-dot ${available ? 'online' : ''}`} aria-hidden="true" />{available ? `Connected to the ${harnessName} process` : native ? 'Offline. Your draft stays on this device until the bridge reconnects.' : 'Offline — sent messages wait on this device'}</div>
         <div className="conversation-controls">
@@ -2710,7 +2762,7 @@ function SessionWorkspace() {
         {longRunningTool && <p className="queue-blocked" role="status">{harnessName} reads your newer messages only after the running {longRunningTool.tool} call finishes ({Math.floor((now - longRunningTool.since) / 60_000) < 1 ? 'under a minute' : `${Math.floor((now - longRunningTool.since) / 60_000)} min`} so far). {session?.backgroundTools && ['Bash', 'PowerShell', 'Agent', 'Task'].includes(longRunningTool.tool) ? 'Move it to the background or cancel it' : 'Cancel that tool call'} to deliver them now.</p>}
         <MessageQueue local={outbox.filter(item => sameConversation(item, session))} submitted={submitted} edit={(id, text) => { setOutbox(previous => previous.map(row => row.id === id && row.state === 'queued' ? { ...row, text } : row), true); }} recall={recallQueued} resend={resendUncertain} remove={dismissQueued} />
         </div></div>
-        <div className="composer-area">{switching && inSwitch && <SwitchProgress key={switching.id} handoff={switching} request={api} />}<ThreadStartupWarning model={session.thread?.startupModelError} dismiss={() => void threadMutation({ action: 'dismiss_startup', session: session.id }).catch(() => setNotice('Could not dismiss the warning.'))} />{stale && <p className="warning" role="alert">Waiting for a coordinator update. Messages stay on this device.</p>}<ProviderFailureNotice failure={answeredSince(session.summary.providerIssue, liveView?.rows) ? undefined : session.summary.providerIssue} confirmed={available && !stale} usageBelow={!native} errorText={recordedFailure(session.summary.providerIssue, liveView?.rows)} />{!session.controllable && <ResumeSession key={session.id} cwd={session.summary.cwd} localId={session.localId} sessionFile={session.summary.sessionFile} machine={machineLabel(session.machine)} unavailable={session.resumeUnavailable} onRequest={id => setPendingLaunch({ id, selected, machine, epoch: selectionEpoch })} onResume={session.resumable ? id => api('resume', { id, session: session.id }) : undefined} />}{followups?.usage().nearLimit && <p className="warning" role="status">Recovery storage is nearly full. Export input through Recovery → Saved inputs before explicitly forgetting copies. Nothing is deleted without a confirmed session receipt.</p>}{draftError && <p className="warning" role="alert">{draftError}</p>}<form className={`composer${fileDrop.dragging ? ' file-dragging' : ''}`} {...fileDrop.handlers} onSubmit={e => { e.preventDefault(); if (!buttonOnlyComposer()) submitMessage(); }}>
+        <div className="composer-area">{switching && inSwitch && <SwitchProgress key={switching.id} handoff={switching} request={api} />}<ThreadStartupWarning model={session.thread?.startupModelError} dismiss={() => void threadMutation({ action: 'dismiss_startup', session: session.id }).catch(() => setNotice('Could not dismiss the warning.'))} />{stale && <p className="warning" role="alert">Waiting for a coordinator update. Messages stay on this device.</p>}<ProviderFailureNotice failure={answeredSince(session.summary.providerIssue, liveView?.rows) ? undefined : session.summary.providerIssue} confirmed={available && !stale} usageBelow={!native} errorText={recordedFailure(session.summary.providerIssue, liveView?.rows)} />{!session.controllable && <ResumeSession key={session.id} cwd={session.summary.cwd} localId={session.localId} sessionFile={session.summary.sessionFile} machine={machineLabel(session.machine)} unavailable={session.resumeUnavailable} onRequest={id => setPendingLaunch({ id, selected, machine, epoch: selectionEpoch })} onResume={session.resumable ? id => api('resume', { id, session: session.id }) : undefined} />}{followups?.usage().nearLimit && <p className="warning" role="status">Recovery storage is nearly full. Export input through Recovery → Saved inputs before explicitly forgetting copies. Nothing is deleted without a confirmed session receipt.</p>}{draftError && <p className="warning" role="alert">{draftError}</p>}<ComposerPath family={composerFamily(session, 'main')} title={sessionName(session)} /><form className={`composer${fileDrop.dragging ? ' file-dragging' : ''}`} {...fileDrop.handlers} onSubmit={e => { e.preventDefault(); if (!buttonOnlyComposer()) submitMessage(); }}>
           <LiveComposer store={liveText.current} render={live => <ComposerInput session={session} harnessName={harnessName} native={!!native} value={{ text: live, attachments, reply }} latest={() => ({ text: textRef.current, attachments: attachmentsRef.current, reply: replyRef.current })} update={updateComposer} notify={setNotice} replyExcerpt={composerReplyExcerpt}
             input={messageInput} uploader={uploader} field={{ id: 'message', placeholder: inSwitch ? `Message ${switchTarget(switching)}…` : 'Message…', disabled: !localNextTurn && available && sending && mode !== 'steer' }} dashboard={!!data.launchSessions} slashReady={!!slashReady} previews={!foreignFiles && available && previewSupported}
             uploads={uploadsAvailable} multipart={!!data.multipartUploads && !!session.uploadResume} onUploadBusy={setUploadBusy} current={() => selectedRef.current === session.id} dragging={fileDrop.dragging}
@@ -2721,7 +2773,7 @@ function SessionWorkspace() {
             {pendingSettings && <PendingSettingsBar session={session} pending={pendingSettings} available={available} clear={() => clearSettings(session)} />}
           </ComposerInput>} />
           {attachmentNotice && <p className="attachment-help" role="status">{attachmentNotice}</p>}
-          {showRuntimeControls && <ComposerSettings session={session} threadMenu={familyMenu(session, 'main')} stale={stale} closing={closing} busy={sending} navigating={!!pendingNavigation} pending={pendingSettings} queueSetting={(kind, value) => queueSetting(session, kind, value)} send={control => void send(control)} request={api} commands={data.commands}
+          {showRuntimeControls && <ComposerSettings session={session} stale={stale} closing={closing} busy={sending} navigating={!!pendingNavigation} pending={pendingSettings} queueSetting={(kind, value) => queueSetting(session, kind, value)} send={control => void send(control)} request={api} commands={data.commands}
             claudeTarget={claudeTarget} claudeAvailable={!!claudeTarget && !stale && !!claudeTarget.controllable && !!claudeTarget.advancedControls && !endRequests.current.has(claudeTarget.id) && !(closing && claudeTarget.id === session.id)}
             modelLists={data.modelLists} pinnedModels={data.pinnedModels} onPinnedChange={changePinnedModels} stageAgySkip={session.agySkip ? enabled => void stageAgySkip(session, enabled) : undefined}
             delivery={!inSwitch && native?.harness !== 'agy' && <DeliveryMode native={native?.harness} promptOnly={!!native && !nativeQueue} value={mode} disabled={!nativeQueue && available && sending} onChange={setMode} />} />}
@@ -2729,5 +2781,5 @@ function SessionWorkspace() {
       </> : data.sessions.length > 0 ? workBoardElement : <div className="empty-workspace"><div className="empty-workspace-body"><h1>Your terminal. A little closer.</h1><p className="empty-intro">Connect a machine or start a session to send a prompt.</p><p className="empty-boundary">Pi connects through its coordinator extension. New session starts Pi or an enabled native harness in tmux on the selected host.</p><EnrollmentGuide /></div></div>}
       {!session && !data.sessions.length && <WorkspaceNotices />}
     </main> }, ...conversationPanes]} />
-  </div></FilePreviewHost></PreviewComments></PreviewSessionContext.Provider></SessionHarness.Provider></SessionMentionSource.Provider></SessionMessageJump.Provider></OpenSessionLink.Provider>;
+  </div></FilePreviewHost></PreviewComments></PreviewSessionContext.Provider></FileChangesContext.Provider></MailCardsContext.Provider></SessionHarness.Provider></SessionMentionSource.Provider></SessionMessageJump.Provider></OpenSessionLink.Provider>;
 }

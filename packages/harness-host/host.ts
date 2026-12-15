@@ -330,7 +330,7 @@ export async function host(kind: NativeHarness, start: typeof codex | typeof agy
       asks.form(f.request, spec.title, f.encode, resolve);
     });
   }
-  const tools = nativeMessaging({ harness: kind, records: op => client!.conversationRecords(op), workflows: (op, signal) => client!.workflows(op, signal), channels: (op, signal) => client!.channels(op, signal), active: () => !dead && busy && !!client,
+  const tools = nativeMessaging({ harness: kind, sessionMail: (op, signal) => client!.sessionMail(op, signal), records: op => client!.conversationRecords(op), workflows: (op, signal) => client!.workflows(op, signal), channels: (op, signal) => client!.channels(op, signal), active: () => !dead && busy && !!client,
     ...(share ? { exportFolder(action: 'add' | 'remove' | 'list', path?: string) {
       if (!connected || !files || (action !== 'list' && !path)) throw Error('File sharing unavailable');
       return action === 'list' ? files.listExports() : files.exportFolder(path!, action === 'remove');
@@ -541,7 +541,8 @@ export async function host(kind: NativeHarness, start: typeof codex | typeof agy
     const rewinds = !!navigator && !!bridge?.replace;
     const unsettled = (id: string) => busy || starting || approval || queue.length || ledger.db.prepare("SELECT 1 FROM ledger WHERE runtime=? AND id<>? AND (outcome IS NULL OR outcome='uncertain') LIMIT 1").get(runtime, id);
     client = new AgentClient({
-      redirect: 'cancelTurn' in native, questionForms: share,
+      // Follow-ups queue behind a compaction like behind any turn; steering waits for it to end.
+      compactionHold: true, redirect: 'cancelTurn' in native, questionForms: share,
       ...(share && 'historyEntries' in native ? { history: (before: string | null, anchor?: { at: number; row: ContentRow }) => historyPage(before, anchor) } : {}),
       // Queued prompts and follow-ups go out together as one turn; steering never takes this path.
       executeHumanBatch: (frames: Command[]) => {
@@ -735,6 +736,7 @@ export async function host(kind: NativeHarness, start: typeof codex | typeof agy
         if (frame.control.kind === 'steer') {
           const { text, expectedTurnId } = frame.control;
           if (!('steer' in native) || !expectedTurnId) return 'rejected_scope';
+          if (compacting) return 'rejected_busy';
           const outcome = await native.steer(text, expectedTurnId);
           if (outcome === 'invoked') publishInput(frame.id, text);
           return outcome;

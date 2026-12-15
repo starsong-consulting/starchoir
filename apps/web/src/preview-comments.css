@@ -1,7 +1,8 @@
 .preview-comments { display:grid; grid-template-columns:minmax(0,1fr); flex:1 0 100%; gap:var(--s-1); max-height:40dvh; overflow:auto; overscroll-behavior:contain; padding:var(--s-1); box-sizing:border-box; }
-.preview-comments textarea { width:100%; min-width:0; min-height:3rem; max-height:20dvh; padding:var(--s-1) var(--s-2); resize:vertical; font:inherit; font-size:var(--t-md); color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:var(--r-2); }
+.preview-comment-review textarea { width:100%; min-width:0; min-height:3rem; max-height:20dvh; padding:var(--s-1) var(--s-2); resize:vertical; font:inherit; font-size:var(--t-md); color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:var(--r-2); }
 .preview-comment-review label { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s-1); padding-block:var(--s-1); }
 .preview-comment-actions { display:flex; align-items:center; gap:var(--s-1); flex-wrap:wrap; }
 .preview-comment-actions small, .preview-comment-review label span { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--muted); font-size:var(--t-xs); }
 .preview-comments [role=alert] { color:var(--danger); font-size:var(--t-sm); }
-@media (max-width:700px) { .preview-comments textarea { font-size:1rem; } }
+@media (max-width:700px) { .preview-comment-review textarea { font-size:1rem; } }
+.preview-comments .rich-textarea-field > textarea { min-height:3rem; max-height:20dvh; }

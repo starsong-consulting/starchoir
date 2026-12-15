@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { workerRole } from './agent-profiles.ts';
+import { repoProfileKey, workerRole } from './agent-profiles.ts';
 import { threadBrief, threadHarness, threadModel, threadThinking, threadTitle } from './threads.ts';
 const uuid = z.string().uuid();
 // A conversation is machine + localId: the coordinator resolves it to its live runtime when the request runs.
@@ -20,8 +20,13 @@ const localId = z.string().min(1).max(128);
 // 'parent' or a localId from thread_family: the coordinator resolves it inside the caller's family.
 const familyTarget = { to: z.union([z.literal('parent'), localId]), machine: uuid.optional() };
 export const SESSION_ARCHIVE_HEADER = 'x-starchoir-session-archive';
+/** Agents that understand the threadAnswers and fileChanges flags in their registered frame. */
+export const THREAD_ANSWER_HEADER = 'x-starchoir-thread-answers';
+export const FILE_CHANGES_HEADER = 'x-starchoir-file-changes';
 export const SESSION_SWITCH_HEADER = 'x-starchoir-session-switch';
-export const THREAD_METHODS = ['thread_create', 'thread_family', 'thread_message', 'thread_report', 'thread_rename', 'thread_move'] as const;
+export const THREAD_METHODS = ['thread_create', 'thread_family', 'thread_message', 'thread_report', 'thread_rename', 'thread_move', 'thread_answer'] as const;
+// A parent's answer to the open question of one of its threads: option indexes and custom text, as the dashboard sends them.
+const threadAnswers = z.array(z.object({ questionIndex: z.number().int().min(0).max(3), selected: z.array(z.number().int().min(0).max(3)).max(4), custom: z.string().max(4000).optional() }).strict()).min(1).max(4);
 export const isThreadOperation = (operation: { method: string }): operation is Extract<PeerOperation, { method: typeof THREAD_METHODS[number] }> => (THREAD_METHODS as readonly string[]).includes(operation.method);
 export const peerOperation = z.discriminatedUnion('method', [
   z.object({ method: z.literal('sessions'), offset: z.number().int().min(0).max(1000).default(0) }).strict(),
@@ -39,13 +44,17 @@ export const peerOperation = z.discriminatedUnion('method', [
   z.object({ method: z.literal('archive_session'), localId: localId.optional(), machine: uuid.optional(), archived: z.boolean().default(true), onBehalfOfOperator }).strict(),
   // brief is required for mode=brief; the coordinator checks it, because union members stay plain objects.
   // onBehalfOfOperator is still accepted from extensions that send it and changes nothing.
-  z.object({ method: z.literal('thread_create'), id: uuid, role: workerRole.optional(), ephemeral: z.boolean().optional(), mode: z.enum(['fork', 'brief']), title: threadTitle.optional(), at: z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/).optional(), brief: threadBrief.optional(), harness: threadHarness.optional(), model: threadModel.optional(), thinking: threadThinking.optional(), onBehalfOfOperator }).strict(),
+  z.object({ method: z.literal('thread_create'), id: uuid, role: workerRole.optional(), profile: repoProfileKey.optional(), ephemeral: z.boolean().optional(), mode: z.enum(['fork', 'brief']), title: threadTitle.optional(), at: z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/).optional(), brief: threadBrief.optional(), harness: threadHarness.optional(), model: threadModel.optional(), thinking: threadThinking.optional(), onBehalfOfOperator }).strict(),
   z.object({ method: z.literal('thread_family'), lifecycle: z.boolean().optional(), startup: z.boolean().optional() }).strict(),
   z.object({ method: z.literal('thread_message'), id: uuid, ...familyTarget, mode: z.enum(['follow_up', 'steer']).default('follow_up'), text: peerText, requestedAt: z.number().int().nonnegative().safe(), onBehalfOfOperator }).strict(),
   z.object({ method: z.literal('thread_report'), id: uuid, done: z.boolean().optional(), text: peerText, requestedAt: z.number().int().nonnegative().safe() }).strict(),
   z.object({ method: z.literal('thread_rename'), title: threadTitle, thread: localId.optional(), machine: uuid.optional() }).strict(),
   // parent null makes the thread a top-level session.
   z.object({ method: z.literal('thread_move'), thread: localId, machine: uuid.optional(), parent: localId.nullable(), parentMachine: uuid.optional() }).strict(),
+  // Exactly one of answers or forward; the coordinator checks it, because union members stay plain objects.
+  z.object({ method: z.literal('thread_answer'), ...familyTarget, question: uuid, answers: threadAnswers.optional(), forward: z.literal(true).optional() }).strict(),
+  // Files the caller changed outside its write and edit tools, so open previews offer a refresh.
+  z.object({ method: z.literal('file_changed'), id: uuid, paths: z.array(z.string().min(1).max(4096).regex(/^[^\x00-\x1f\x7f]+$/)).min(1).max(20) }).strict(),
   z.object({ method: z.literal('file'), ...address, path: z.string().min(1).max(4096).regex(/^[^\x00-\x1f\x7f]+$/), offset: z.number().int().min(0).max(200 * 1024 * 1024).default(0), version: z.string().max(256).optional() }).strict(),
 ]);
 // Result addresses lead with the stable machine + localId; session and runtime describe the current runtime only.
@@ -73,7 +82,7 @@ export const peerResult = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('thread'), id: uuid.optional(), localId: z.string().max(128).optional(), machine: uuid.optional(), title: z.string().max(120).optional(), parent: z.object({ machine: uuid, localId: z.string().max(128) }).nullable().optional(), status: z.enum(['starting', 'approval_pending']).optional() }).strict(),
   z.object({ kind: z.literal('family'), self: familyEntry, parent: familyEntry.optional(), root: familyEntry, children: z.array(familyEntry).max(MAX_FAMILY_ENTRIES), siblings: z.array(familyEntry).max(MAX_FAMILY_ENTRIES) }).strict(),
   // unsupported is produced by the agent's own client when the coordinator predates the operation; it never crosses the wire.
-  z.object({ kind: z.literal('error'), id: uuid.optional(), error: z.enum(['denied', 'unavailable', 'limited', 'invalid', 'uncertain', 'not_found', 'approval_pending', 'unsupported']), models: z.array(z.string().max(600)).max(500).optional() }).strict(),
+  z.object({ kind: z.literal('error'), id: uuid.optional(), error: z.enum(['denied', 'unavailable', 'limited', 'invalid', 'uncertain', 'not_found', 'approval_pending', 'unsupported']), models: z.array(z.string().max(600)).max(500).optional(), profiles: z.array(repoProfileKey).max(32).optional() }).strict(),
 ]);
 export const peerRequestFrame = z.object({ v: z.literal(1), type: z.literal('peer_request'), id: uuid, operation: peerOperation }).strict();
 export const peerResponseFrame = z.object({ v: z.literal(1), type: z.literal('peer_response'), id: uuid, result: peerResult }).strict();

@@ -24,7 +24,14 @@
 }
 .thread-marker:hover { background:var(--hover); }
 .thread-marker > svg { flex:none; width:14px; height:14px; color:var(--muted); }
-.thread-marker-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.thread-start { display:flex; align-items:center; gap:var(--s-2); }
+.thread-start > time { flex:none; color:var(--muted); font-size:var(--t-xs); }
+.thread-marker[draggable=true] { cursor:grab; }
+.thread-marker-body { display:grid; min-width:0; gap:var(--s-0); padding-block:var(--s-2); }
+.thread-marker-title { font-weight:var(--w-medium); overflow-wrap:anywhere; }
+.thread-marker-body small { font-size:var(--t-xs); color:var(--muted); overflow-wrap:anywhere; }
+.message-row :is(header,summary) strong .session-mention { color:inherit; text-decoration:underline; text-decoration-color:var(--line-strong); text-underline-offset:.18em; }
+.message-row :is(header,summary) strong .session-mention:hover { color:var(--accent); }
 .thread-marker .status-dot { flex:none; width:8px; height:8px; }
 .thread-marker-open { flex:none; margin-left:auto; color:var(--accent); }
 .thread-marker[data-ended] { color:var(--muted); }

@@ -45,6 +45,10 @@ test('in-page alerts sound for attention and long runs, and show completions for
     advance(1_000); assert.equal(firstPane.textContent, '');
     ui.rerender(view('waiting', ['s'])); assert.equal(played, 2);
     ui.rerender(view('idle'));
+    // A thread that reports to the session that started it does not announce finishing.
+    const thread = (kind: string) => React.createElement(InPageAlerts, { rows: [{ id: 's', name: 'Session', kind, reportsToParent: true }], shown: [], target: firstPane, open() {} });
+    ui.rerender(thread('busy')); time += 120_000;
+    ui.rerender(thread('idle')); assert.equal(played, 2); assert.doesNotMatch(firstPane.textContent!, /finished/);
     setSoundEnabled(false); ui.rerender(view('waiting')); assert.equal(played, 2);
   } finally { Date.now = now; cleanup(); dom.window.close(); Object.assign(globalThis, old); }
 });

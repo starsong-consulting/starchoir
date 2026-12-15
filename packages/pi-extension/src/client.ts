@@ -2,6 +2,7 @@ import { recordOperation, type RecordResult } from '../../protocol/src/conversat
 import { effectiveProfile, type ProfileContext } from '../../protocol/src/agent-profiles.ts';
 import { workflowOperation, type WorkflowResult } from '../../protocol/src/workflows.ts';
 import { channelOperation, type ChannelResult } from '../../protocol/src/channels.ts';
+import { sessionMailOperation, type SessionMailResult } from '../../protocol/src/agent-mail.ts';
 import type { BodyCursor } from '../../protocol/src/message-body.ts';
 import { legacyApprovalMode } from '../../protocol/src/approval-mode.ts';
 import { AGY_NEW_SESSION_HEADER, AGY_SKIP_HEADER } from '../../protocol/src/agy-launch-policy.ts';
@@ -14,7 +15,7 @@ import { secureUrl } from '../../protocol/src/local.ts';
 import type { FileOperation, FileResult } from '../../protocol/src/files.ts';
 import type { TreePage } from '../../protocol/src/tree.ts';
 import type { ProjectAgentState, ProjectPlan } from '../../protocol/src/projects.ts';
-import { isThreadOperation, peerOperation, SESSION_ARCHIVE_HEADER, SESSION_SWITCH_HEADER, type PeerOperation, type PeerResult } from '../../protocol/src/peers.ts';
+import { isThreadOperation, peerOperation, SESSION_ARCHIVE_HEADER, THREAD_ANSWER_HEADER, FILE_CHANGES_HEADER, SESSION_SWITCH_HEADER, type PeerOperation, type PeerResult } from '../../protocol/src/peers.ts';
 import { PEER_APPROVAL_HEADER } from '../../protocol/src/workspaces.ts';
 
 /** Splits a list across frames under MAX_FRAME; the coordinator appends frames marked continued. */
@@ -30,7 +31,7 @@ export function listFrames<T>(items: T[], frame: (part: T[], continued: boolean)
   return frames;
 }
 
-interface Options { questionForms?: boolean; /** Offer conversation goals without peer support (native harness hosts). */ goals?: boolean; providerLogin?: import('../../protocol/src/provider-login.ts').ProviderLogin; claudeLogin?: import('../../protocol/src/claude-login.ts').ClaudeLogin; redirect?: boolean; executeHumanBatch?: (commands: Command[]) => Promise<Outcome[]>; agyNewSession?: boolean; agySkipRunning?: boolean; piSourceFile?: boolean; exactSourceArchive?: boolean; bridgeReload?: boolean; sourceArchive?: boolean; messagePage?: (cursor: BodyCursor) => string | null; harnesses?: import('../../protocol/src/native-harness.ts').NativeHarness[]; wakeups?: boolean; receipts?: (commands: { id: string; seq: number }[]) => { id: string; seq: number; outcome: Outcome | null }[]; providerUsage?: (signal: AbortSignal) => Promise<import('../../protocol/src/usage.ts').ProviderUsage | null>; linkedSessions?: (offset: number) => Promise<import('../../protocol/src/linked-sessions.ts').LinkedSessionsResult | null>; config: MachineConfig; runtime: string; version?: string; advancedControls?: boolean; socket?: (url: URL) => WebSocket; summary: () => Summary; execute: (command: Command) => Outcome | Promise<Outcome>; answer?: (response: QuestionResponse) => void; status: (status: string) => void; peers?: boolean; messageChannels?: boolean; resumeSessions?: boolean; branchSessions?: boolean; launchDirectories?: (operation: import('../../protocol/src/launch-directory-schema.ts').DirectoryOperation) => Promise<import('../../protocol/src/launch-directory-schema.ts').DirectoryResult>; namedLaunchSessions?: boolean; descriptiveTmux?: boolean; cancelTools?: boolean; backgroundTools?: boolean; toolDetails?: (id: string) => Extract<ContentRow, { kind: 'tool' }> | undefined; toolMedia?: (id: string) => { mime: string; data: string } | undefined; toolFind?: (ids: string[], required: string[], any: string[]) => { match: { rowId: string; excerpt: string } | null; partial: boolean }; archiveSearch?: (required: string[], any: string[]) => ArchiveSearchMatch | null; migration?: (operation: import('../../protocol/src/migration.ts').MigrationOperation) => Promise<import('../../protocol/src/migration.ts').MigrationResult>; content?: boolean; modelWhileBusy?: boolean; thinkingControls?: boolean; thinkingWhileBusy?: boolean; subagents?: boolean; models?: (signal?: AbortSignal) => { models: string[]; omitted: number } | Promise<{ models: string[]; omitted: number }>; restore?: () => { row: ContentRow; history?: true; at?: number }[]; capture?: (connected: boolean, lazyTools?: boolean, restoring?: boolean) => void; uploadResume?: boolean; largeFileReads?: boolean; largeFiles?: boolean; localFileImport?: boolean; localFileState?: string; localFileProof?: (id: string) => string | undefined; imageThumbnails?: boolean; files?: (operation: FileOperation, localId: string) => FileResult | Promise<FileResult>; tree?: (offset: number) => TreePage; history?: (before: string | null, anchor?: { at: number; row: ContentRow }, compact?: boolean) => HistoryPage | null; slashCommands?: import('zod').infer<typeof import('../../protocol/src/index.ts').slashDescriptor>[]; lifecycle?: { detach: boolean; end: boolean; newSession?: boolean; restart?: boolean; compact?: boolean }; navigation?: { command: string; source: string }; }
+interface Options { repoProfiles?: () => import('../../protocol/src/agent-profiles.ts').RepoProfilesReport; scratchpad?: boolean; clearContext?: boolean; /** Steering and follow-ups sent during compaction are held and delivered afterwards. */ compactionHold?: boolean; resumePeer?: (ref: Pick<Command, 'runtime' | 'id' | 'seq'>) => Promise<Outcome | null>; questionForms?: boolean; /** Offer conversation goals without peer support (native harness hosts). */ goals?: boolean; providerLogin?: import('../../protocol/src/provider-login.ts').ProviderLogin; claudeLogin?: import('../../protocol/src/claude-login.ts').ClaudeLogin; redirect?: boolean; executeHumanBatch?: (commands: Command[]) => Promise<Outcome[]>; agyNewSession?: boolean; agySkipRunning?: boolean; piSourceFile?: boolean; exactSourceArchive?: boolean; bridgeReload?: boolean; sourceArchive?: boolean; messagePage?: (cursor: BodyCursor) => string | null; harnesses?: import('../../protocol/src/native-harness.ts').NativeHarness[]; wakeups?: boolean; receipts?: (commands: { id: string; seq: number }[]) => { id: string; seq: number; outcome: Outcome | null }[]; providerUsage?: (signal: AbortSignal) => Promise<import('../../protocol/src/usage.ts').ProviderUsage | null>; linkedSessions?: (offset: number) => Promise<import('../../protocol/src/linked-sessions.ts').LinkedSessionsResult | null>; config: MachineConfig; runtime: string; version?: string; advancedControls?: boolean; socket?: (url: URL) => WebSocket; summary: () => Summary; execute: (command: Command) => Outcome | Promise<Outcome>; answer?: (response: QuestionResponse) => void; status: (status: string) => void; peers?: boolean; messageChannels?: boolean; resumeSessions?: boolean; branchSessions?: boolean; launchDirectories?: (operation: import('../../protocol/src/launch-directory-schema.ts').DirectoryOperation) => Promise<import('../../protocol/src/launch-directory-schema.ts').DirectoryResult>; namedLaunchSessions?: boolean; descriptiveTmux?: boolean; cancelTools?: boolean; backgroundTools?: boolean; toolDetails?: (id: string) => Extract<ContentRow, { kind: 'tool' }> | undefined; toolMedia?: (id: string) => { mime: string; data: string } | undefined; toolFind?: (ids: string[], required: string[], any: string[]) => { match: { rowId: string; excerpt: string } | null; partial: boolean }; archiveSearch?: (required: string[], any: string[]) => ArchiveSearchMatch | null; migration?: (operation: import('../../protocol/src/migration.ts').MigrationOperation) => Promise<import('../../protocol/src/migration.ts').MigrationResult>; content?: boolean; modelWhileBusy?: boolean; thinkingControls?: boolean; thinkingWhileBusy?: boolean; subagents?: boolean; models?: (signal?: AbortSignal) => { models: string[]; omitted: number } | Promise<{ models: string[]; omitted: number }>; restore?: () => { row: ContentRow; history?: true; at?: number }[]; capture?: (connected: boolean, lazyTools?: boolean, restoring?: boolean) => void; uploadResume?: boolean; largeFileReads?: boolean; largeFiles?: boolean; localFileImport?: boolean; localFileState?: string; localFileProof?: (id: string) => string | undefined; imageThumbnails?: boolean; files?: (operation: FileOperation, localId: string) => FileResult | Promise<FileResult>; tree?: (offset: number) => TreePage; history?: (before: string | null, anchor?: { at: number; row: ContentRow }, compact?: boolean) => HistoryPage | null; slashCommands?: import('zod').infer<typeof import('../../protocol/src/index.ts').slashDescriptor>[]; lifecycle?: { detach: boolean; end: boolean; newSession?: boolean; restart?: boolean; compact?: boolean }; navigation?: { command: string; source: string }; }
 export class AgentClient {
   private catalog?: { revision: string; models: string[]; omitted: number; offset: number };
   private catalogTimer?: ReturnType<typeof setInterval>;
@@ -94,6 +95,15 @@ export class AgentClient {
   private contextSettingsReady = false;
   private piBudgetsReady = false;
   get supportsPiBudgets() { return this.ready && this.piBudgetsReady; }
+  private repoProfilesReady = false;
+  private repoProfilesLast?: string;
+  private reportRepoProfiles() {
+    if (!this.repoProfilesReady || !this.options.repoProfiles) return;
+    let report = this.options.repoProfiles();
+    let payload = JSON.stringify({ v: 1, type: 'repo_profiles', report });
+    if (Buffer.byteLength(payload) > MAX_MEDIA_FRAME) { report = { status: 'invalid', error: 'Repository profiles are too large to report.' }; payload = JSON.stringify({ v: 1, type: 'repo_profiles', report }); }
+    if (payload !== this.repoProfilesLast) { this.repoProfilesLast = payload; this.send(JSON.parse(payload)); }
+  }
   private profile?: ProfileContext;
   agentProfile(model?: string) { return effectiveProfile(this.profile, model ?? this.options.summary().model); }
   private goalReady = false;
@@ -128,10 +138,29 @@ export class AgentClient {
   private recordsReady = false;
   private recordPending = new Map<string, (result: RecordResult) => void>();
   private clearRecords() {
-    this.recordsReady = false; this.workflowsReady = false; this.channelsReady = false;
+    this.recordsReady = false; this.workflowsReady = false; this.channelsReady = false; this.mailReady = false;
+    for (const finish of this.mailPending.values()) finish({ error: 'uncertain', message: 'Connection lost. Do not retry a send.' });
     for (const finish of this.channelPending.values()) finish({ kind: 'error', error: 'uncertain' });
     for (const finish of this.recordPending.values()) finish({ kind: 'error', error: 'uncertain' });
     for (const finish of this.workflowPending.values()) finish({ kind: 'error', error: 'uncertain' });
+  }
+  private mailReady = false;
+  private mailPending = new Map<string, (result: SessionMailResult) => void>();
+  async sessionMail(operation: unknown, signal?: AbortSignal): Promise<SessionMailResult> {
+    const parsed = sessionMailOperation.safeParse(operation);
+    if (!parsed.success) return { error: 'invalid', message: parsed.error.issues[0]?.message };
+    if (!this.mailReady || this.ws?.readyState !== WebSocket.OPEN || signal?.aborted) return { error: 'unavailable', message: 'Agent Mail is not available on this connection.' };
+    const id = randomUUID(), frame = { v: 1, type: 'mail_request', id, operation: parsed.data };
+    if (Buffer.byteLength(JSON.stringify(frame)) > MAX_FRAME) return { error: 'limited', message: 'Message exceeds the session frame size.' };
+    if (this.mailPending.size >= 4 || this.ws.bufferedAmount > MAX_FRAME) return { error: 'limited' };
+    return new Promise(resolve => {
+      const finish = (result: SessionMailResult) => { clearTimeout(timer); signal?.removeEventListener('abort', abort); this.mailPending.delete(id); resolve(result); };
+      const abort = () => finish({ error: 'uncertain', message: 'Check the outcome before doing anything else. Do not resend.' });
+      const timer = setTimeout(abort, 50_000);
+      signal?.addEventListener('abort', abort, { once: true });
+      this.mailPending.set(id, finish);
+      this.send(frame);
+    });
   }
   private channelsReady = false;
   private channelPending = new Map<string, (result: ChannelResult) => void>();
@@ -220,6 +249,8 @@ export class AgentClient {
   private operatorRelayReady = false;
   private threadsReady = false;
   private sessionArchiveReady = false;
+  private threadAnswersReady = false;
+  private fileChangesReady = false;
   private sessionSwitchReady = false;
   private secretFormsReady = false;
   /** The coordinator relays Markdown secret prompts and multi-secret forms. */
@@ -235,6 +266,8 @@ export class AgentClient {
     if (plain && 'onBehalfOfOperator' in parsed.data) delete parsed.data.onBehalfOfOperator;
     if (!this.ready || !this.peerReady || !this.options.peers || this.ws?.readyState !== WebSocket.OPEN) return Promise.resolve({ kind: 'error', error: 'unavailable' });
     // Older coordinators reject unknown operations and drop the connection.
+    if (parsed.data.method === 'thread_create' && parsed.data.profile && !this.repoProfilesReady) return Promise.resolve({ kind: 'error', error: 'unsupported' });
+    if (parsed.data.method === 'thread_answer' && !this.threadAnswersReady || parsed.data.method === 'file_changed' && !this.fileChangesReady) return Promise.resolve({ kind: 'error', error: 'unsupported' });
     if (isThreadOperation(parsed.data) && !this.threadsReady || parsed.data.method === 'archive_session' && !this.sessionArchiveReady || parsed.data.method === 'session_switch' && !this.sessionSwitchReady) return Promise.resolve({ kind: 'error', error: 'unsupported' });
     if (signal?.aborted) return Promise.resolve({ kind: 'error', error: 'unavailable' });
     if (this.peerPending.size >= 4 || this.ws.bufferedAmount > MAX_FRAME) return Promise.resolve({ kind: 'error', error: 'limited' });
@@ -407,7 +440,7 @@ export class AgentClient {
     const url = secureUrl(this.options.config.url);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'; url.pathname = '/agent';
     this.options.status('connecting');
-    const ws = this.options.socket?.(url) ?? new WebSocket(url, { maxPayload: MAX_COMMAND_FRAME, perMessageDeflate: false, handshakeTimeout: 15_000, headers: { 'x-starchoir-profiles': '1', 'x-starchoir-large-commands': '1', 'x-starchoir-wakeup-repeat': '1', 'x-starchoir-operator-relay': '1', 'x-starchoir-threads': '1', [SESSION_ARCHIVE_HEADER]: '1', [SESSION_SWITCH_HEADER]: '1', 'x-starchoir-peer-pages': '1', 'x-starchoir-secret-forms': '1', 'x-starchoir-forms': '1', ...(this.options.providerLogin ? { 'x-starchoir-provider-login':'1' } : {}), ...(this.options.claudeLogin ? { 'x-starchoir-claude-login':'1' } : {}), ...(this.options.providerUsage ? { [USAGE_PROVENANCE_HEADER]: '1' } : {}), ...(this.options.executeHumanBatch ? { 'x-starchoir-human-batch': '1' } : {}), ...(this.options.redirect ? { 'x-starchoir-turn-redirect': '1' } : {}), ...(this.options.agyNewSession && !this.readyAt ? { [AGY_NEW_SESSION_HEADER]: '1' } : {}), ...(this.options.questionForms ? { 'x-starchoir-agy-forms': '1' } : {}), ...(this.options.agySkipRunning !== undefined ? { 'x-starchoir-approval-tool-ids': '1', 'x-starchoir-agy-forms': '1', [AGY_SKIP_HEADER]: this.options.agySkipRunning ? '1' : '0' } : {}), ...(this.options.imageThumbnails && this.options.files ? { 'x-starchoir-image-thumbnails':'1', 'x-starchoir-file-versions':'1' } : {}), ...(this.options.bridgeReload ? { 'x-starchoir-bridge-reload': '1' } : {}), ...(this.options.piSourceFile ? { 'x-starchoir-pi-source-file': '1' } : {}), ...(this.options.exactSourceArchive ? { 'x-starchoir-exact-source-archive': '1' } : {}), ...(this.options.sourceArchive ? { 'x-starchoir-source-archive': '1' } : {}), 'x-starchoir-records': '1', 'x-starchoir-workflows': '1', 'x-starchoir-channels': '1', 'x-starchoir-focus': '1', 'x-starchoir-background-activity': '1', 'x-starchoir-context-settings': '1', 'x-starchoir-pi-budgets': '1', 'x-starchoir-approval-modes': '1', ...(this.options.version === 'starchoir-claude' ? { 'x-starchoir-claude-modes': '1', 'x-starchoir-claude-busy-modes': '1', 'x-starchoir-approval-tool-ids': '1' } : {}), ...(this.options.restore ? { 'x-starchoir-content-restore': '1' } : {}), ...(this.options.messagePage ? { 'x-starchoir-message-bodies': '1' } : {}), ...(this.options.harnesses?.length ? { 'x-starchoir-harnesses': this.options.harnesses.join(',') } : {}), ...(this.options.peers ? { [PEER_APPROVAL_HEADER]: '1', 'x-starchoir-goals':'1', 'x-starchoir-session-file': '1' } : {}), ...(this.options.goals ? { 'x-starchoir-goals': '1' } : {}) } });
+    const ws = this.options.socket?.(url) ?? new WebSocket(url, { maxPayload: MAX_COMMAND_FRAME, perMessageDeflate: false, handshakeTimeout: 15_000, headers: { ...(this.options.repoProfiles ? { 'x-starchoir-repo-profiles': '1' } : {}), ...(this.options.scratchpad && this.options.files ? { 'x-starchoir-scratchpad': '1' } : {}), ...(this.options.clearContext ? { 'x-starchoir-clear-context': '1' } : {}), ...(this.options.compactionHold ? { 'x-starchoir-compaction-hold': '1' } : {}), ...(this.options.resumePeer ? { 'x-starchoir-peer-recovery': '1' } : {}), 'x-starchoir-profiles': '1', 'x-starchoir-large-commands': '1', 'x-starchoir-wakeup-repeat': '1', 'x-starchoir-operator-relay': '1', 'x-starchoir-threads': '1', [SESSION_ARCHIVE_HEADER]: '1', [THREAD_ANSWER_HEADER]: '1', [FILE_CHANGES_HEADER]: '1', [SESSION_SWITCH_HEADER]: '1', 'x-starchoir-peer-pages': '1', 'x-starchoir-secret-forms': '1', 'x-starchoir-forms': '1', ...(this.options.providerLogin ? { 'x-starchoir-provider-login':'1', 'x-starchoir-provider-keys':'1' } : {}), ...(this.options.claudeLogin ? { 'x-starchoir-claude-login':'1' } : {}), ...(this.options.providerUsage ? { [USAGE_PROVENANCE_HEADER]: '1' } : {}), ...(this.options.executeHumanBatch ? { 'x-starchoir-human-batch': '1' } : {}), ...(this.options.redirect ? { 'x-starchoir-turn-redirect': '1' } : {}), ...(this.options.agyNewSession && !this.readyAt ? { [AGY_NEW_SESSION_HEADER]: '1' } : {}), ...(this.options.questionForms ? { 'x-starchoir-agy-forms': '1' } : {}), ...(this.options.agySkipRunning !== undefined ? { 'x-starchoir-approval-tool-ids': '1', 'x-starchoir-agy-forms': '1', [AGY_SKIP_HEADER]: this.options.agySkipRunning ? '1' : '0' } : {}), ...(this.options.imageThumbnails && this.options.files ? { 'x-starchoir-image-thumbnails':'1', 'x-starchoir-file-versions':'1' } : {}), ...(this.options.bridgeReload ? { 'x-starchoir-bridge-reload': '1' } : {}), ...(this.options.piSourceFile ? { 'x-starchoir-pi-source-file': '1' } : {}), ...(this.options.exactSourceArchive ? { 'x-starchoir-exact-source-archive': '1' } : {}), ...(this.options.sourceArchive ? { 'x-starchoir-source-archive': '1' } : {}), 'x-starchoir-records': '1', 'x-starchoir-workflows': '1', 'x-starchoir-channels': '1', 'x-starchoir-mail': '1', 'x-starchoir-focus': '1', 'x-starchoir-background-activity': '1', 'x-starchoir-context-settings': '1', 'x-starchoir-pi-budgets': '1', 'x-starchoir-approval-modes': '1', ...(this.options.version === 'starchoir-claude' ? { 'x-starchoir-claude-modes': '1', 'x-starchoir-claude-busy-modes': '1', 'x-starchoir-approval-tool-ids': '1' } : {}), ...(this.options.restore ? { 'x-starchoir-content-restore': '1' } : {}), ...(this.options.messagePage ? { 'x-starchoir-message-bodies': '1' } : {}), ...(this.options.harnesses?.length ? { 'x-starchoir-harnesses': this.options.harnesses.join(',') } : {}), ...(this.options.peers ? { [PEER_APPROVAL_HEADER]: '1', 'x-starchoir-goals':'1', 'x-starchoir-session-file': '1' } : {}), ...(this.options.goals ? { 'x-starchoir-goals': '1' } : {}) } });
     this.ws = ws; this.ready = false; this.attentionReady = false; this.lastPong = Date.now();
     ws.on('error', () => {});
     ws.on('pong', () => { this.lastPong = Date.now(); });
@@ -428,7 +461,9 @@ export class AgentClient {
           this.send(hello);
         } else if (frame.type === 'registered' && challenged && !this.ready) {
           this.profile = undefined;
+          this.repoProfilesReady = frame.repoProfiles === true; this.repoProfilesLast = undefined;
           this.sessionArchiveReady = frame.sessionArchive === true;
+          this.threadAnswersReady = frame.threadAnswers === true; this.fileChangesReady = frame.fileChanges === true;
           this.sessionSwitchReady = frame.sessionSwitch === true;
           this.ready = true; this.recordsReady = frame.records === true; this.agyFormsReady = frame.agyForms === true; this.claudeModesReady = frame.claudeModes === true; this.agyPolicyReady = frame.agyPolicy === true; this.backgroundActivityReady = frame.backgroundActivity === true; this.approvalModesReady = frame.approvalModes === true; this.contextSettingsReady = frame.contextSettings === true; this.piBudgetsReady = frame.piBudgets === true; this.goalReady = frame.goals === true; this.focusReady = frame.focus === true; this.sessionFileReady = frame.sessionFile === true; this.attentionReady = frame.attention === true; this.peerReady = frame.peers === true; this.wakeupReady = frame.wakeups === true; this.wakeupRepeatReady = frame.wakeupRepeat === true; this.operatorRelayReady = frame.operatorRelay === true; this.threadsReady = 'threads' in frame && frame.threads === true; this.secretFormsReady = frame.secretForms === true; this.formsReady = frame.forms === true; this.attempts = 0; this.readyAt = Date.now(); clearTimeout(authTimer);
           if (frame.localFileProbe) { let proof: string | undefined; try { proof = this.options.localFileProof?.(frame.localFileProbe); } catch { /* The coordinator may not share this filesystem. */ } if (proof) this.send({ v: 1, type: 'local_file_proof', id: frame.localFileProbe, proof }); }
@@ -445,14 +480,18 @@ export class AgentClient {
           }
           this.options.status(this.generation ? 'connected · live content shared' : 'connected · metadata only');
           if (this.pendingQuestion && (this.pendingQuestion.native?.kind !== 'form' || this.supportsAgyForms)) this.question(this.pendingQuestion);
-          this.lastBeatSummary = undefined; this.refresh();
-          this.beat = setInterval(() => this.refresh(), Math.max(50, Math.min(frame.heartbeatMs, 10_000)));
+          this.lastBeatSummary = undefined; this.refresh(); this.reportRepoProfiles();
+          this.beat = setInterval(() => { this.refresh(); this.reportRepoProfiles(); }, Math.max(50, Math.min(frame.heartbeatMs, 10_000)));
         } else if (frame.type === 'peer_response' && this.ready) {
           this.peerPending.get(frame.id)?.finish(frame.result);
         } else if (frame.type === 'record_response') {
           this.recordPending.get(frame.id)?.(frame.result);
         } else if (frame.type === 'workflow_response') {
           this.workflowPending.get(frame.id)?.(frame.result);
+        } else if (frame.type === 'mail_ready' && this.ready) {
+          this.mailReady = true;
+        } else if (frame.type === 'mail_response') {
+          this.mailPending.get(frame.id)?.(frame.result);
         } else if (frame.type === 'channel_response') {
           this.channelPending.get(frame.id)?.(frame.result);
         } else if (frame.type === 'channels_ready' && this.ready) {
@@ -486,6 +525,13 @@ export class AgentClient {
           if (this.stopped || !this.ready || this.ws?.readyState !== WebSocket.OPEN) return;
           this.send({ v: 1, type: 'result', id: frame.id, seq: frame.seq, outcome: result });
           this.refresh();
+        } else if (frame.type === 'resume_peers' && this.ready && this.options.resumePeer) {
+          const resume = this.options.resumePeer;
+          const receipts = await Promise.all(frame.commands.map(async ref => {
+            const outcome = await resume(ref).catch(() => null);
+            return { id: ref.id, seq: ref.seq, outcome };
+          }));
+          if (this.ready && this.ws === ws) this.send({ v: 1, type: 'receipt_response', id: frame.id, receipts });
         } else if (frame.type === 'receipt_request' && this.ready) {
           if (!this.receiptCapability || !this.options.receipts) throw new Error('Receipt lookup unavailable');
           let receipts: { id: string; seq: number; outcome: Outcome | null }[] = [];

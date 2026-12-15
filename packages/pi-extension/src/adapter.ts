@@ -28,7 +28,7 @@ export function invokeControl(pi: ControlApi, ctx: ControlContext, control: Cont
   }
   if (control.kind === 'redirect' || control.kind === 'approval_mode' || control.kind === 'context_budget' || control.kind === 'source_archive' || control.kind === 'background_tool') return 'rejected_scope';
   if (control.kind === 'abort') { ctx.abort(); return 'invoked'; }
-  if (control.kind === 'clear_attention' || control.kind === 'cancel_tools' || control.kind === 'launch_session' || control.kind === 'resume_session' || control.kind === 'branch_session' || control.kind === 'navigate' || control.kind === 'fork' || control.kind === 'slash' || control.kind === 'detach' || control.kind === 'end' || control.kind === 'new_session') return 'failed';
+  if (control.kind === 'clear_attention' || control.kind === 'cancel_tools' || control.kind === 'launch_session' || control.kind === 'resume_session' || control.kind === 'branch_session' || control.kind === 'navigate' || control.kind === 'fork' || control.kind === 'slash' || control.kind === 'detach' || control.kind === 'end' || control.kind === 'new_session' || control.kind === 'clear_context') return 'failed';
   if (control.kind === 'rename') {
     if (!pi.setSessionName) return 'failed';
     pi.setSessionName(control.name); return 'invoked';

@@ -5,6 +5,7 @@ function notificationTarget(value) {
   try {
     if (typeof value !== 'string' || value.length > 2048) return home;
     const target = new URL(value, home);
+    if (/^\/\?mail=(held|access|agent|permission)-[1-9]\d{0,15}$/.test(value)) return target;
     if (target.origin === home.origin && /^\/(?:s\/[A-Za-z0-9%_.~-]+|m\/[A-Za-z0-9%_.~-]+(?:\/[A-Za-z0-9%_.~-]+)?)?$/.test(target.pathname)) return new URL(target.pathname, home);
   } catch { /* dashboard */ }
   return home;
@@ -54,13 +55,15 @@ self.addEventListener('message', event => {
 self.addEventListener('push', event => {
   let payload = {};
   try { payload = event.data?.json() || {}; } catch { /* generic alert */ }
+  const target = notificationTarget(payload.url);
   const text = (value, fallback, max) => typeof value === 'string' ? value.slice(0, max) : fallback;
-  event.waitUntil(self.registration.showNotification(text(payload.title, 'A session needs your input', 120), { body: text(payload.body, 'Open Starchoir to respond.', 240), tag: text(payload.tag, 'starchoir-action-required', 80), data: { url: notificationTarget(payload.url).pathname }, icon: '/icon.svg' }));
+  event.waitUntil(self.registration.showNotification(text(payload.title, 'A session needs your input', 120), { body: text(payload.body, 'Open Starchoir to respond.', 240), tag: text(payload.tag, 'starchoir-action-required', 80), data: { url: target.pathname + target.search }, icon: '/icon.svg' }));
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
     const target = notificationTarget(event.notification.data?.url);
+    if (target.searchParams.has('mail')) { await self.clients.openWindow(target.href); return; }
     const route = dashboardRoute(target.href);
     const candidates = await dashboards();
     if (route?.session && await existingPane(candidates, target.pathname) !== 'absent') return;

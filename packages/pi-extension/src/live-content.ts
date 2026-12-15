@@ -3,6 +3,7 @@ import { customProvenance, sessionMessage } from './message-provenance.ts';
 import { failureContent } from './provider-usage.ts';
 import { PLOT_TOOL, plotSpec } from '../../protocol/src/plot.ts';
 import { serializePlot } from './plot-graph.ts';
+import { toolArgumentPreview } from '../../protocol/src/tool-preview.ts';
 import { MAX_CONTENT_FRAME, MAX_CONTENT_ROWS, MAX_HISTORY_ROWS, MAX_MEDIA_PER_SESSION, toolName, type ContentRow, type ToolMetadata } from '../../protocol/src/index.ts';
 
 const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
@@ -14,13 +15,6 @@ export function clipUtf8(text: string, limit: number) {
 }
 const hiddenKeys = new Set(['thinking', 'reasoning', 'signature', 'signatures', 'providermetadata', 'provideroptions', 'usage']);
 function previewLine(value: string) { const line = value.split(/\r?\n/, 1)[0].replace(/\s+/g, ' ').trim(); return line ? line.slice(0, 160) : undefined; }
-function toolPreview(args: unknown, output = '') {
-  if (args && typeof args === 'object' && !Array.isArray(args)) {
-    const record = args as Record<string, unknown>;
-    for (const key of ['command', 'path', 'pattern', 'query', 'url', 'to', 'action']) { const value = record[key]; if (typeof value === 'string') { const line = previewLine(value); if (line) return line; } }
-  }
-  return previewLine(output);
-}
 const binaryValue = /^[A-Za-z0-9+/=\s]{4096,}$/;
 /** Tool data is useful, but nested conversation/provider objects are not a second transcript channel. */
 export function jsonPreview(value: unknown): { text: string; truncated: boolean } {
@@ -61,7 +55,7 @@ function capturedToolInput(name: unknown, args: unknown) {
       if (text) return { text, truncated: false, preview: previewLine(parsed.data.title) };
     }
   }
-  return { ...jsonPreview(args), preview: toolPreview(args) };
+  return { ...jsonPreview(args), preview: toolArgumentPreview(name, args) };
 }
 const MEDIA_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 const MAX_MEDIA_CHARS = 262_144;

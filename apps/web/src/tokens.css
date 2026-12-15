@@ -41,6 +41,17 @@
   --w-medium:550; --w-bold:650;
   --h-xs:20px; --h-sm:24px; --h-md:28px; --h-lg:32px; --h-row:28px;
   --control-h:32px;
+
+  /* Reading and review surfaces. Keep dense workspace chrome on the smaller primitive scale. */
+  --space-related:var(--s-2); --space-content:var(--s-4); --space-section:var(--s-6);
+  --inset-panel:clamp(var(--s-4),3vw,var(--s-6)); --touch-target:44px;
+  --type-title:var(--w-bold) 1.1875rem/1.3 var(--font-brand);
+  --type-heading:var(--w-bold) var(--t-xl)/1.4 var(--font-ui);
+  --type-body:400 var(--t-lg)/1.5 var(--font-ui);
+  --type-label:var(--w-medium) var(--t-md)/1.45 var(--font-ui);
+  --type-caption:400 var(--t-md)/1.45 var(--font-ui);
+  --type-reading:400 var(--t-xl)/1.65 var(--font-ui);
+  --measure-reading:72ch;
   --bar-h:calc(var(--h-md) + 2 * var(--s-1));
 
   --bg:#ffffff;

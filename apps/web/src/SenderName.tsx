@@ -1,4 +1,6 @@
 import React from 'react';
+import { SessionMentionLink } from './SafeMarkdown.tsx';
+import { sessionForAddress, sessionIdentity } from './session-link.ts';
 import { SessionMentionSource } from './SessionMentionInput.tsx';
 
 /** The sender's current session name: messages keep the name it had when it sent them. `id` is machine/localId or machine/runtime/localId. */
@@ -9,7 +11,13 @@ export function currentSenderName(id: string, fallback: string, sessions: readon
   return row ? name(row.id) || fallback : fallback;
 }
 
-export function SenderName({ sender }: { sender: { id: string; name: string } }) {
+export function SenderName({ sender, link, title }: { sender: { id: string; name: string }; link?: boolean; title?: string }) {
   const source = React.useContext(SessionMentionSource);
-  return <>{source ? currentSenderName(sender.id, sender.name, source.sessions, source.name) : sender.name}</>;
+  if (source && link) {
+    const [machine, localId] = sender.id.split('/');
+    const address = sessionIdentity(sender.id) ?? { machine, localId };
+    const session = sessionForAddress(address, source.sessions);
+    if (session) return <SessionMentionLink address={address}>{source.name(session.id) || title || sender.name}</SessionMentionLink>;
+  }
+  return <>{title ?? (source ? currentSenderName(sender.id, sender.name, source.sessions, source.name) : sender.name)}</>;
 }

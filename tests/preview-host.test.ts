@@ -43,7 +43,7 @@ test('docked previews open as tabs, an undocked one floats alone, and a phone do
   } finally { phone.restore(); }
 });
 
-test('a detached file preview stays in the same tile as its controls after switching sessions', async () => {
+test('a file preview tab stays in the same tile after switching sessions', async () => {
   const { dom, React, testing: { act, render, fireEvent }, preview: { FilePreviewHost, TiledFileWorkspace }, restore } = await setup();
   globalThis.fetch = (async () => Response.json({ name: 'notes.txt', total: 5, offset: 5, complete: true, data: btoa('Notes'), version: 'v1', mime: 'text/plain' })) as typeof fetch;
   const { FileLink, FileContext } = await import('../apps/web/src/FileAttachment.tsx');
@@ -53,59 +53,41 @@ test('a detached file preview stays in the same tile as its controls after switc
   try {
     fireEvent.click(ui.getByRole('button', { name: 'Open notes' }));
     await ui.findByText('Notes');
-    const tile = ui.getByRole('button', { name: 'Close preview' }).closest('.workspace-view')!;
+    const tile = ui.getByRole('dialog', { name: 'File preview' }).closest('.workspace-view')!;
     assert.ok(tile.querySelector('.workspace-pane-content > .file-preview'));
     ui.rerender(app('Second session', React.createElement('main', null, 'Second conversation')));
     await ui.findByText('Notes');
-    assert.ok(ui.getByRole('button', { name: 'Close preview' }).closest('.workspace-view') === tile, 'preview controls stay in the same tile');
+    assert.ok(ui.getByRole('dialog', { name: 'File preview' }).closest('.workspace-view') === tile, 'the preview stays in the same tile');
     assert.ok(tile.querySelector('.workspace-pane-content > .file-preview'), 'preview body stays a direct child of the pane content');
   } finally { await act(async () => ui.unmount()); restore(); dom.window.close(); }
 });
 
-test('a busy desktop layout opens a floating preview that docks without remounting', async () => {
+test('a preview opens as a tab in the pane it came from, never floats, and pops out to a window of its own', async () => {
   const { dom, React, testing: { act, render, fireEvent, within }, preview: { FilePreviewHost, TiledFileWorkspace }, restore } = await setup();
   globalThis.fetch = (async () => Response.json({ name: 'notes.txt', total: 5, offset: 5, complete: true, data: btoa('Notes'), version: 'v1', mime: 'text/plain' })) as typeof fetch;
   const { FileLink, FileContext } = await import('../apps/web/src/FileAttachment.tsx');
   const body = React.createElement(FileContext.Provider, { value: { session: 'first', available: true } }, React.createElement(FileLink, { path: '/notes.txt', children: 'Open notes' }));
+  const opened: string[] = [];
+  dom.window.open = ((url: string) => { opened.push(url); return {} as Window; }) as typeof dom.window.open;
   const ui = render(React.createElement(FilePreviewHost, { tiled: true, children: React.createElement(TiledFileWorkspace, {
     views: [{ id: 'main', title: 'Main', kind: 'session', body }, { id: 'other', title: 'Other', kind: 'session', body: 'Other conversation' }], remember: true, onAdd() {},
   }) }));
   try {
-    fireEvent.click(ui.getByRole('button', { name: 'Open notes' }));
+    const link = ui.getByRole('button', { name: 'Open notes' });
+    fireEvent.pointerDown(link); fireEvent.click(link);
     const dialog = await ui.findByRole('dialog', { name: 'File preview' });
     await ui.findByText('Notes');
-    assert.ok(dialog.closest('[data-floating-preview]'));
-    assert.equal(ui.getAllByRole('separator').length, 1);
-    assert.ok(JSON.parse(dom.window.sessionStorage.getItem('starchoir.tab-workspace.v1')!).previews[0].floating);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Dock preview' }));
     const tile = dialog.closest<HTMLElement>('.workspace-view')!;
     assert.equal(tile.hasAttribute('data-floating-preview'), false);
-    assert.ok(within(tile).getByRole('button', { name: 'Maximize pane: notes.txt' }));
-    assert.ok(within(tile).getByRole('button', { name: 'Undock preview' }));
-    fireEvent.click(within(tile).getByRole('button', { name: 'Undock preview' }));
-    assert.ok(ui.getByRole('dialog', { name: 'File preview' }) === dialog);
-    assert.ok(dialog.closest('[data-floating-preview]'));
-    assert.equal(ui.getAllByRole('separator').length, 1);
-
-    // A floating window resizes from its edges and with the keyboard, and keeps its size across reloads.
-    const saved = () => JSON.parse(dom.window.sessionStorage.getItem('starchoir.tab-workspace.v1')!).previews[0].size;
-    dialog.getBoundingClientRect = () => new dom.window.DOMRect(100, 100, 400, 300);
-    const east = dialog.querySelector('.file-preview-resize[data-edge=e]')!;
-    fireEvent.pointerDown(east, { button: 0, pointerId: 1, clientX: 500, clientY: 200 });
-    fireEvent.pointerMove(east, { pointerId: 1, clientX: 560, clientY: 200 });
-    fireEvent.pointerUp(east, { pointerId: 1 });
-    assert.equal(dialog.style.width, '460px'); assert.equal(dialog.style.height, '300px');
-    assert.deepEqual(saved(), { width: 460, height: 300 });
-    const west = dialog.querySelector('.file-preview-resize[data-edge=w]')!;
-    fireEvent.pointerDown(west, { button: 0, pointerId: 2, clientX: 100, clientY: 200 });
-    fireEvent.pointerMove(west, { pointerId: 2, clientX: 40, clientY: 200 });
-    fireEvent.pointerUp(west, { pointerId: 2 });
-    assert.equal(dialog.style.left, '40px'); assert.equal(dialog.style.width, '460px');
-    dialog.getBoundingClientRect = () => new dom.window.DOMRect(40, 100, 460, 300);
-    const grip = within(dialog).getByRole('button', { name: 'Resize preview' });
-    fireEvent.keyDown(grip, { key: 'ArrowDown', shiftKey: true });
-    assert.equal(dialog.style.height, '364px');
-    assert.deepEqual(saved(), { width: 460, height: 364 });
+    assert.deepEqual([...tile.querySelectorAll('.workspace-tabs [role=tab]')].map(tab => tab.textContent), ['Main', '/notes.txt']);
+    assert.equal(within(tile).queryByRole('button', { name: 'Undock preview' }), null);
+    assert.equal(JSON.parse(dom.window.sessionStorage.getItem('starchoir.tab-workspace.v1')!).previews[0].floating, undefined);
+    fireEvent.click(within(tile).getByRole('button', { name: /^Open or arrange sessions: \/notes\.txt/ }));
+    fireEvent.click(ui.getByRole('menuitem', { name: 'Pop out to window' }));
+    assert.equal(opened.length, 1);
+    assert.match(opened[0], /\?popout=[\w-]{36}$/);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    assert.equal(ui.queryByRole('dialog', { name: 'File preview' }), null);
   } finally { await act(async () => ui.unmount()); restore(); dom.window.close(); }
 });
 
@@ -266,7 +248,7 @@ test('the tiled miniplayer keeps playback mounted when it leaves and rejoins the
     assert.equal(player.currentTime, 27);
     assert.equal(ui.baseElement.querySelector('[data-mini-player]'), null);
     const closed = new Promise<void>(resolve => dom.window.addEventListener('popstate', () => resolve(), { once: true }));
-    fireEvent.click(ui.getByRole('button', { name: 'Close preview' }));
+    fireEvent.click(ui.getByRole('button', { name: 'Close tab: take.mp3' }));
     await closed;
   } finally { restore(); dom.window.close(); }
 });
@@ -430,5 +412,29 @@ test('a file opened from a folder preview keeps its filmstrip after the folder w
     await waitFor(() => { assert.equal(strip().length, 1); assert.match(strip()[0].textContent!, /TWO!/); });
     assert.equal(ui.baseElement.querySelectorAll('.file-preview').length, 1);
     ui.unmount(); await new Promise(resolve => dom.window.setTimeout(resolve, 50));
+  } finally { restore(); }
+});
+
+test('a preview offers a refresh and says when its session changed the file since it loaded', async () => {
+  const { React, testing: { render, fireEvent }, preview: { FilePreviewHost, FilePreviewWorkspace, PersistentFilePreview, FilePreviewDialog }, restore } = await setup();
+  const { FileChangesContext, useFileChanged } = await import('../apps/web/src/file-changes.ts');
+  let refreshed = 0;
+  function Watched({ since }: { since: number }) {
+    const changed = useFileChanged('m/r/l', '/work/render.png', since);
+    return React.createElement(PersistentFilePreview, { dispose: () => {}, children: React.createElement(FilePreviewDialog, { label: 'render.png', fileName: 'render.png', filePath: '/work/render.png', changed, refresh: () => { refreshed++; }, busy: false, downloadable: false, download: () => {}, close: () => {}, notice: '', children: 'image' }) });
+  }
+  const app = (changes: { seq: number; machine: string; localId: string; path: string }[], since: number) => React.createElement(FileChangesContext.Provider, { value: changes },
+    React.createElement(FilePreviewHost, null, React.createElement(FilePreviewWorkspace, null, React.createElement('main', null, React.createElement(Watched, { since })))));
+  try {
+    const ui = render(app([{ seq: 3, machine: 'm', localId: 'l', path: '/work/render.png' }], 3));
+    assert.equal(ui.queryByText('render.png has changed since you opened it.'), null);
+    fireEvent.click(ui.getByRole('button', { name: 'Refresh preview' })); assert.equal(refreshed, 1);
+    ui.rerender(app([{ seq: 3, machine: 'm', localId: 'l', path: '/work/render.png' }, { seq: 4, machine: 'm', localId: 'other', path: '/work/render.png' }, { seq: 5, machine: 'm', localId: 'l', path: '/work/other.png' }], 3));
+    assert.equal(ui.queryByText('render.png has changed since you opened it.'), null);
+    ui.rerender(app([{ seq: 6, machine: 'm', localId: 'l', path: '/work/render.png' }], 3));
+    ui.getByText('render.png has changed since you opened it.');
+    fireEvent.click(ui.getByRole('button', { name: 'Refresh' })); assert.equal(refreshed, 2);
+    fireEvent.click(ui.getByRole('button', { name: 'Dismiss change notice' }));
+    assert.equal(ui.queryByText('render.png has changed since you opened it.'), null);
   } finally { restore(); }
 });

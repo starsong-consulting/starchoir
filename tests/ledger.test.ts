@@ -50,6 +50,39 @@ test('crash-uncertain pre-invocation intent never re-executes', () => {
   assert.equal(calls, 1); ledger.close(); rmSync(dir, { recursive: true });
 });
 
+test('held peer inputs survive restart and eviction, but an interrupted handoff is never repeated', () => {
+  const dir = temp(), runtime = randomUUID(), machine = randomUUID();
+  let ledger = new Ledger(dir, 1);
+  const recipient = { machine, runtime, localId: 'same', session: `${machine}/${runtime}/same`, name: 'Target' };
+  const makePeer = (seq: number): Command => {
+    const frame = make(runtime, seq);
+    return { ...frame, control: { kind: 'follow_up', text: `held ${seq}` }, peer: { id: frame.id, threadId: frame.id, recipient,
+      sender: { ...recipient, localId: 'sender', session: `${machine}/${runtime}/sender`, name: 'Sender' } } };
+  };
+  const first = makePeer(1), second = makePeer(2), third = makePeer(3);
+  const calls: string[] = [];
+  const invoke = (frame: Command) => { calls.push(frame.id); return 'invoked' as const; };
+  try {
+    for (const frame of [first, second, third]) assert.equal(ledger.holdPeer(frame, runtime, 'same'), undefined);
+    assert.equal(ledger.holdPeer(first, runtime, 'same'), 'uncertain');
+    assert.equal(ledger.holdPeer(make(runtime, 4), runtime, 'same'), 'rejected_scope');
+    ledger.db.prepare('UPDATE held_peers SET started=1 WHERE id=?').run(second.id);
+    ledger.close(); ledger = new Ledger(dir);
+    assert.equal(ledger.deliverHeldPeer(first, machine, 'other', invoke), null);
+    assert.equal(ledger.deliverHeldPeer(first, randomUUID(), 'same', invoke), null);
+    assert.equal(ledger.deliverHeldPeer({ ...first, seq: 4 }, machine, 'same', invoke), null);
+    assert.equal(ledger.deliverHeldPeer(first, machine, 'same', invoke), 'invoked');
+    assert.equal(ledger.deliverHeldPeer(second, machine, 'same', invoke), null);
+    assert.equal(ledger.deliverHeldPeer(third, machine, 'same', () => { throw Error('interrupted'); }), 'uncertain');
+    ledger.close(); ledger = new Ledger(dir);
+    assert.equal(ledger.deliverHeldPeer(first, machine, 'same', invoke), 'invoked');
+    assert.equal(ledger.deliverHeldPeer(second, machine, 'same', invoke), null);
+    assert.equal(ledger.deliverHeldPeer(third, machine, 'same', invoke), 'uncertain');
+    assert.deepEqual(calls, [first.id]);
+    assert.equal(ledger.db.prepare('SELECT frame FROM held_peers WHERE id=?').get(first.id), undefined);
+  } finally { ledger.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
 async function ledgerProcess(dir: string, mode: string) {
   const { fork } = await import('node:child_process');
   const child = fork(new URL('../packages/test-fixtures/ledger-process.mjs', import.meta.url), [dir, mode], { execArgv: ['--import', 'tsx'], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });

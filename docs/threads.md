@@ -32,7 +32,13 @@ guidance tells them to work inline unless you ask for a thread.
 
 Threads open as tabs that you can split into separate panes. In the sidebar
 they nest under their root session, and the root's row shows the state of its
-threads as dots. The message a thread was forked from carries a marker that opens it.
+threads as dots. When a child thread starts, its parent conversation shows a
+card with its title, status, harness and available model and thinking settings.
+Click it to focus an existing pane or open a tab. Drag it to the center of a
+pane for a tab or to an edge for a split. The sender's name on a verified
+coordinator message works the same way when the session is available.
+**Filter replies** narrows the current transcript instead. A fork also links
+back to the thread from the message where it branched.
 
 Select **Threads** at the right of the composer toolbar to see the whole family.
 The menu marks the current conversation and shows each thread's harness and
@@ -50,7 +56,17 @@ The Gemini CLI thread "v3 fixtures" open beside its parent "Firmware log parser"
 A thread reports its result to its parent with `thread_report`. The report
 arrives in the parent as a follow-up labeled Report, is kept as the thread's
 latest report, and shows in the Work overview under **Needs you** until you mark
-it seen. Parents and threads can also message each other with `thread_message`,
+it seen. When a turn the parent started (with the brief or a message) ends without
+a report or any other message to the parent, the thread's last reply goes to
+the parent as its report instead, cut
+to the last 4,000 characters. Turns you start in the thread yourself are not
+reported. When a thread asks a question (not a secret request, a form or a tool
+approval), its parent gets the question as a message first. The parent answers it
+with `thread_answer` or passes it on with `thread_answer(forward=true)`, which
+sends you the usual notification. The question stays open in the thread's pane,
+so you can answer it there yourself at any time; the first answer wins. Without
+a connected parent you are notified right away. Parents and threads can also
+message each other with `thread_message`,
 and `thread_family` lists a session's parent, root, threads and siblings.
 
 A message to an ended thread offers to resume it: the dashboard shows **Resume

@@ -21,6 +21,9 @@ test('push worker displays bounded text and opens only same-origin session links
   self.clients.matchAll = async () => [{ ...client, navigate: async () => null }];
   listeners.notificationclick({ notification: { close: () => {}, data: { url: '/s/fallback' } }, waitUntil: (promise: Promise<unknown>) => { work = promise; } }); await work;
   assert.equal(opened.at(-1), 'https://coordinator.example/s/fallback');
+  listeners.push({ data: { json: () => ({ url: '/?mail=held-2' }) }, waitUntil: (promise: Promise<unknown>) => { work = promise; } }); await work;
+  listeners.notificationclick({ notification: { close: () => {}, data: shown.at(-1).options.data }, waitUntil: (promise: Promise<unknown>) => { work = promise; } }); await work;
+  assert.equal(opened.at(-1), 'https://coordinator.example/?mail=held-2');
   const unfocusable = { ...client, focus: async () => { throw new Error('denied'); }, navigate: async () => unfocusable };
   self.clients.matchAll = async () => [unfocusable];
   listeners.notificationclick({ notification: { close: () => {}, data: { url: '/api/logout' } }, waitUntil: (promise: Promise<unknown>) => { work = promise; } }); await work;

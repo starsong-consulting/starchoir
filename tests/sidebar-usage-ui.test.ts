@@ -20,12 +20,14 @@ test('collapsed usage shows a summary with the forecast; swipe, dots and keyboar
     // The overview is a meter per account; only the neighboring curves slide renders a chart.
     const meter = ui.getByRole('meter',{name:'Claude weekly allowance used'});
     assert.equal(meter.getAttribute('aria-valuenow'),'25');
+    assert.equal(meter.parentElement!.querySelector('[title="Estimated allowance left at reset"]')?.textContent, '+38%');
     assert.match(meter.getAttribute('aria-valuetext')!, /Rough estimate: 50–75% at reset/);
     assert.equal(ui.container.querySelectorAll('svg[role="img"]').length,1);
     const rail = ui.getByRole('group',{ name:'Overview' }).parentElement!;
     Object.defineProperty(rail,'clientWidth',{value:240}); Array.from(rail.children).forEach((el,i) => Object.defineProperty(el,'offsetLeft',{value:i*240}));
     const current = () => ui.getByRole('button',{current:'page'});
     fireEvent.click(ui.getByRole('button',{name:'Play slideshow'})); act(() => tick!()); assert.equal(rail.scrollLeft,240); assert.equal(current().title,'Account curves');
+    assert.match(rail.textContent!, /Claude \+38% 25%/);
     rail.scrollLeft = 480; fireEvent.scroll(rail); assert.equal(current().title,'Claude'); assert.ok(ui.getByRole('img',{name:'Measured usage: 25% to 25%'})); assert.ok(ui.getByRole('img',{name:/uncertainty band/}).querySelector('polygon')); assert.equal(tick,undefined); assert.ok(ui.getByRole('button',{name:'Play slideshow'}));
     fireEvent.keyDown(current(),{key:'ArrowLeft'}); assert.equal(current().title,'Account curves'); assert.equal(dom.window.document.activeElement,current());
     fireEvent.click(ui.getByRole('button',{name:'Show Overview'})); assert.equal(rail.scrollLeft,0);

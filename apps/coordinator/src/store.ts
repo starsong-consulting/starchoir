@@ -23,6 +23,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS voice_machines(machine TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS profile_library(id INTEGER PRIMARY KEY,revision INTEGER NOT NULL,library TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS profile_assignments(scope TEXT PRIMARY KEY,profile TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS repo_profile_assignments(scope TEXT PRIMARY KEY,snapshot TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS peer_machines(machine TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS peer_restrictions(machine TEXT PRIMARY KEY,followUpOnly INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS linked_bridges(machine TEXT PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0,origin TEXT NOT NULL);
@@ -91,6 +92,7 @@ CREATE TABLE IF NOT EXISTS service_conversations(machine TEXT NOT NULL,localId T
       END;
       CREATE INDEX IF NOT EXISTS commands_created ON commands(created);
       CREATE INDEX IF NOT EXISTS commands_session ON commands(session,created);
+      CREATE INDEX IF NOT EXISTS unresolved_inputs ON commands(session) WHERE status IN ('uncertain','unconfirmed') AND kind IN ('steer','follow_up');
       PRAGMA user_version=1;`);
     const columns = this.db.prepare('PRAGMA table_info(launch_handoffs)').all();
     for (const name of ['sourceSession', 'destinationSession', 'piSessionFile']) {

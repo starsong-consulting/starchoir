@@ -3,6 +3,32 @@ import { threadHarness, threadModel, threadThinking } from './threads.ts';
 
 export const workerRole = z.enum(['implementation', 'research', 'review']);
 export type WorkerRole = z.infer<typeof workerRole>;
+export const repoProfileKey = z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
+export const repoProfile = z.object({
+  key: repoProfileKey, label: z.string().trim().min(1).max(64),
+  description: z.string().trim().min(1).max(300).regex(/^[^\r\n]+$/),
+  harness: threadHarness.optional(), model: threadModel.optional(), thinking: threadThinking.optional(),
+  instructions: z.string().max(4096).optional(),
+  mode: z.enum(['solo', 'ask', 'adaptive', 'orchestrator']).optional(), parallel: z.number().int().min(1).max(16).optional(),
+}).strict();
+export const repoProfilesFile = z.object({ profiles: z.array(repoProfile).max(32) }).strict().refine(value => new Set(value.profiles.map(p => p.key)).size === value.profiles.length, 'Profile keys must be unique.');
+export const repoProfilesReport = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('missing') }).strict(),
+  z.object({ status: z.literal('invalid'), error: z.string().max(500) }).strict(),
+  z.object({ status: z.literal('ok'), profiles: z.array(repoProfile).max(32) }).strict(),
+]);
+export type RepoProfile = z.infer<typeof repoProfile>;
+export type RepoProfilesReport = z.infer<typeof repoProfilesReport>;
+export const repoSnapshot = repoProfile.extend({ source: z.literal('repository') });
+export type RepoSnapshot = z.infer<typeof repoSnapshot>;
+export function compileRepoProfile(p: RepoSnapshot): ProfileContext {
+  const solo = !p.mode || p.mode === 'solo';
+  const text = [`Repository profile: ${p.label}`, p.instructions, solo ? 'Work directly. Do not delegate.' : [
+    p.mode === 'ask' ? 'Ask for explicit approval before delegating.' : p.mode === 'adaptive' ? 'Delegate only when splitting independent work helps. Do simple work yourself.' : 'Prefer delegating bounded implementation and research while retaining decisions and review.',
+    `For authorized delegation use visible thread_create workers (mode=brief). Up to ${p.parallel ?? 4} in parallel. Respect higher-priority instructions and the current request.`,
+  ].join('\n')].filter(Boolean).join('\n');
+  return { text, compact: text, compactModels: [], solo };
+}
 const name = z.string().trim().min(1).max(64);
 const instructions = z.string().max(4096);
 const route = z.object({ harness: threadHarness, model: threadModel, thinking: threadThinking.optional(), profile: name }).strict();

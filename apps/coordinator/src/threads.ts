@@ -20,14 +20,14 @@ export function resolveStartupModel(requested: string, known: readonly string[])
 
 export interface Conversation { machine: string; localId: string }
 interface Row {
-  workerRole: WorkerRole | null;
+  workerRole: WorkerRole | null; repoProfile: string | null;
   machine: string; localId: string; parentMachine: string | null; parentLocalId: string | null; title: string | null; forkPoint: string | null;
   creator: 'operator' | 'agent'; creatorMachine: string | null; creatorLocalId: string | null; archived: number; created: number;
   ephemeral: number; done: number; endArchive: string | null; startupModelError: string | null;
   reportId: string | null; reportAt: number | null; reportExcerpt: string | null; reportSeen: number;
 }
 export interface ThreadLaunch {
-  workerRole?: WorkerRole | null;
+  workerRole?: WorkerRole | null; repoProfile?: string | null;
   ephemeral: number;
   id: string; machine: string; parentMachine: string; parentLocalId: string; title: string | null; forkPoint: string | null;
   creator: 'operator' | 'agent'; creatorMachine: string | null; creatorLocalId: string | null; brief: string | null; model: string | null; thinking: ThinkingLevel | null; user: string | null; applied: number; created: number;
@@ -42,7 +42,7 @@ export class Threads {
     store.db.exec(`CREATE TABLE IF NOT EXISTS threads(machine TEXT NOT NULL,localId TEXT NOT NULL,parentMachine TEXT,parentLocalId TEXT,title TEXT,forkPoint TEXT,creator TEXT NOT NULL DEFAULT 'operator',creatorMachine TEXT,creatorLocalId TEXT,archived INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,reportId TEXT,reportAt INTEGER,reportExcerpt TEXT,reportSeen INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(machine,localId));
       CREATE INDEX IF NOT EXISTS threads_parent ON threads(parentMachine,parentLocalId);
       CREATE TABLE IF NOT EXISTS thread_launches(id TEXT PRIMARY KEY,machine TEXT NOT NULL,parentMachine TEXT NOT NULL,parentLocalId TEXT NOT NULL,title TEXT,forkPoint TEXT,creator TEXT NOT NULL,creatorMachine TEXT,creatorLocalId TEXT,brief TEXT,model TEXT,user TEXT,thinking TEXT,applied INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL);`);
-    for (const [table, column, type] of [['threads','workerRole','TEXT'], ['thread_launches','workerRole','TEXT'], ['threads','ephemeral','INTEGER NOT NULL DEFAULT 0'], ['threads','done','INTEGER NOT NULL DEFAULT 0'], ['threads','endArchive','TEXT'], ['threads','startupModelError','TEXT'], ['thread_launches','ephemeral','INTEGER NOT NULL DEFAULT 0']]) {
+    for (const [table, column, type] of [['threads','workerRole','TEXT'], ['thread_launches','workerRole','TEXT'], ['threads','repoProfile','TEXT'], ['thread_launches','repoProfile','TEXT'], ['threads','ephemeral','INTEGER NOT NULL DEFAULT 0'], ['threads','done','INTEGER NOT NULL DEFAULT 0'], ['threads','endArchive','TEXT'], ['threads','startupModelError','TEXT'], ['thread_launches','ephemeral','INTEGER NOT NULL DEFAULT 0']]) {
       if (!store.db.prepare(`PRAGMA table_info(${table})`).all().some(row => row.name === column)) store.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
     }
     store.db.exec('CREATE INDEX IF NOT EXISTS threads_ending ON threads(endArchive) WHERE endArchive IS NOT NULL');
@@ -94,8 +94,8 @@ export class Threads {
       this.store.db.prepare('UPDATE threads SET parentMachine=?,parentLocalId=? WHERE parentMachine=? AND parentLocalId=?').run(target.machine, target.localId, source.machine, source.localId);
       if (!row) return;
       this.ensure(target);
-      this.store.db.prepare('UPDATE threads SET parentMachine=?,parentLocalId=?,title=?,forkPoint=?,creator=?,creatorMachine=?,creatorLocalId=?,ephemeral=?,workerRole=?,done=0,endArchive=NULL,archived=0 WHERE machine=? AND localId=?')
-        .run(row.parentMachine, row.parentLocalId, row.title, row.forkPoint, row.creator, row.creatorMachine, row.creatorLocalId, row.ephemeral, row.workerRole, target.machine, target.localId);
+      this.store.db.prepare('UPDATE threads SET parentMachine=?,parentLocalId=?,title=?,forkPoint=?,creator=?,creatorMachine=?,creatorLocalId=?,ephemeral=?,workerRole=?,repoProfile=?,done=0,endArchive=NULL,archived=0 WHERE machine=? AND localId=?')
+        .run(row.parentMachine, row.parentLocalId, row.title, row.forkPoint, row.creator, row.creatorMachine, row.creatorLocalId, row.ephemeral, row.workerRole, row.repoProfile, target.machine, target.localId);
       if (switching) this.store.db.prepare('UPDATE threads SET reportId=?,reportAt=?,reportExcerpt=?,reportSeen=? WHERE machine=? AND localId=?')
         .run(row.reportId, row.reportAt, row.reportExcerpt, row.reportSeen, target.machine, target.localId);
       this.store.db.prepare('UPDATE threads SET archived=1 WHERE machine=? AND localId=?').run(source.machine, source.localId);
@@ -123,7 +123,7 @@ export class Threads {
   seen(row: Conversation) { this.store.db.prepare('UPDATE threads SET reportSeen=1 WHERE machine=? AND localId=?').run(row.machine, row.localId); }
   /** A thread that is starting: the record is written when the launch registers its conversation. */
   plan(launch: Omit<ThreadLaunch, 'applied' | 'created' | 'thinking' | 'ephemeral'> & { thinking?: ThinkingLevel; ephemeral?: boolean }) {
-    this.store.db.prepare('INSERT INTO thread_launches(id,machine,parentMachine,parentLocalId,title,forkPoint,creator,creatorMachine,creatorLocalId,brief,model,user,thinking,ephemeral,workerRole,created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(launch.id, launch.machine, launch.parentMachine, launch.parentLocalId, launch.title, launch.forkPoint, launch.creator, launch.creatorMachine, launch.creatorLocalId, launch.brief, launch.model, launch.user, launch.thinking ?? null, Number(!!launch.ephemeral), launch.workerRole ?? null, Date.now());
+    this.store.db.prepare('INSERT INTO thread_launches(id,machine,parentMachine,parentLocalId,title,forkPoint,creator,creatorMachine,creatorLocalId,brief,model,user,thinking,ephemeral,workerRole,repoProfile,created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(launch.id, launch.machine, launch.parentMachine, launch.parentLocalId, launch.title, launch.forkPoint, launch.creator, launch.creatorMachine, launch.creatorLocalId, launch.brief, launch.model, launch.user, launch.thinking ?? null, Number(!!launch.ephemeral), launch.workerRole ?? null, launch.repoProfile ?? null, Date.now());
   }
   cancel(id: string) { this.store.db.prepare('DELETE FROM thread_launches WHERE id=? AND applied=0').run(id); }
   /** Bind a registered launch to its thread record. Returns the launch while its first message or handoff is still owed. */
@@ -135,8 +135,8 @@ export class Threads {
       // The parent itself, or a conversation that already has a record, is not the thread this launch started.
       if (!launch.applied && (same(parent, row) || this.get(row))) return undefined;
       if (!launch.applied) {
-        this.store.db.prepare('INSERT INTO threads(machine,localId,parentMachine,parentLocalId,title,forkPoint,creator,creatorMachine,creatorLocalId,ephemeral,workerRole,created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
-          .run(row.machine, row.localId, parent.machine, parent.localId, launch.title, launch.forkPoint, launch.creator, launch.creatorMachine, launch.creatorLocalId, launch.ephemeral, launch.workerRole ?? null, launch.created);
+        this.store.db.prepare('INSERT INTO threads(machine,localId,parentMachine,parentLocalId,title,forkPoint,creator,creatorMachine,creatorLocalId,ephemeral,workerRole,repoProfile,created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+          .run(row.machine, row.localId, parent.machine, parent.localId, launch.title, launch.forkPoint, launch.creator, launch.creatorMachine, launch.creatorLocalId, launch.ephemeral, launch.workerRole ?? null, launch.repoProfile ?? null, launch.created);
         copyInheritableTags(this.store, parent, row);
         this.store.db.prepare(`INSERT OR IGNORE INTO project_assignments(machine,localId,projectId,source,updated)
           SELECT ?,?,projectId,source,updated FROM project_assignments WHERE machine=? AND localId=? AND EXISTS (SELECT 1 FROM projects WHERE id=project_assignments.projectId)`).run(row.machine, row.localId, parent.machine, parent.localId).changes

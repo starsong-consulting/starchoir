@@ -1,11 +1,31 @@
-import { useHarnessName } from './SessionHarness.ts';
 import React from 'react';
+import { useHarnessName } from './SessionHarness.ts';
 import { CopyIdentifier } from './CopyIdentifier.tsx';
+import { Outcome, RecordRow, Section } from './DesignSystem.tsx';
+
 interface Command { id: string; session: string; kind: string; status: string; created: number; }
-const names: Record<string, string> = { approval_mode: 'Approval mode change', thinking: 'Thinking level change', model: 'Model change', rename: 'Rename session', navigate: 'History jump', fork: 'Fork conversation', slash: 'Slash command', new_session: 'New conversation', prompt: 'Message', redirect: 'Interrupt & redirect', steer: 'Steering message', follow_up: 'Follow-up message' };
+const names: Record<string, string> = {
+  approval_mode: 'Approval mode change', thinking: 'Thinking level change', model: 'Model change', rename: 'Rename session',
+  navigate: 'History jump', fork: 'Fork conversation', slash: 'Slash command', new_session: 'New conversation',
+  clear_context: 'Clear conversation context', prompt: 'Message', redirect: 'Interrupt & redirect', steer: 'Steering message', follow_up: 'Follow-up message'
+};
+
 export function ControlActivity({ session, commands }: { session: string; commands: Command[] }) {
   const name = useHarnessName();
   const history = commands.filter(command => command.session === session).sort((a, b) => b.created - a.created);
   if (!history.length) return null;
-  return <section className="sheet-section command-history" aria-labelledby="control-activity-heading"><h3 id="control-activity-heading">Control activity · {history.length}</h3><p>Dashboard actions for this session, not conversation messages. Model and thinking selections appear here too. Receipts confirm delivery, not completion.</p><ul>{history.map(command => <li key={command.id}><div><strong>{names[command.kind] ?? command.kind.replaceAll('_', ' ')}</strong><time dateTime={new Date(command.created).toISOString()}>{new Date(command.created).toLocaleString()}</time></div><span>{command.status === 'invoked' ? command.kind === 'approval_mode' ? 'Policy confirmed by session bridge' : `Received by ${name}` : command.status === 'accepted' ? `Waiting for ${name}` : command.status === 'uncertain' ? `Delivery unknown. Check ${name} before retrying.` : command.status === 'rejected_unsupported' ? `${name} does not support this action.` : command.status.replaceAll('_', ' ')}</span><small className="command-receipt-detail"><CopyIdentifier label="Command ID" value={command.id} display={command.id.slice(0, 8)} /> · {command.status}</small></li>)}</ul></section>;
+  return <Section className="sheet-section command-history" title="Control activity" count={history.length}>
+    <p className="ui-meta">Dashboard actions for this session. Receipts confirm delivery, not completion.</p>
+    <div className="ui-records">{history.map(({ id, status, kind, created }) => {
+      const tone = status === 'invoked' ? 'success' : status === 'accepted' ? 'info' : status === 'uncertain' ? 'warn' : 'danger';
+      const result = status === 'invoked' ? kind === 'approval_mode' ? 'Policy confirmed by session bridge' : `Received by ${name}`
+        : status === 'accepted' ? `Waiting for ${name}` : status === 'uncertain' ? `Delivery unknown. Check ${name} before retrying.`
+        : status === 'rejected_unsupported' ? `${name} does not support this action.` : status.replaceAll('_', ' ');
+      return <RecordRow key={id} title={names[kind] ?? kind.replaceAll('_', ' ')}
+        meta={<time className="ui-time" dateTime={new Date(created).toISOString()}>{new Date(created).toLocaleString()}</time>}
+        status={<Outcome tone={tone}>{result}</Outcome>}>
+        <small className="command-receipt-detail"><CopyIdentifier label="Command ID" value={id} display={id.slice(0, 8)} /> · {status}</small>
+      </RecordRow>;
+    })}</div>
+  </Section>;
 }

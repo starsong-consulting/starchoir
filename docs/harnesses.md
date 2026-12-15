@@ -48,6 +48,14 @@ For machines you are not sitting at, **Settings > Providers > Provider login**
 starts a sign-in on a chosen machine from the dashboard:
 
 - Pi providers that Pi signs in with OAuth, saved in Pi's own credential store.
+- API keys for Pi providers that take one, such as DeepSeek, OpenRouter, Groq or
+  Mistral, listed under **API keys for Pi**. Pi saves the key in its own
+  credential store on the chosen machine. The dashboard shows only whether a
+  key is stored or comes from an environment variable, never the key itself, and
+  lets you replace or remove a stored key. A provider Pi is signed in to with
+  OAuth keeps that login: a key would replace it, so none is offered. Providers
+  whose setup needs more than a key, such as Cloudflare's account IDs, are set
+  up with `/login` in Pi.
 - Claude Code through `claude auth login`. You open the printed link and paste
   the one-time response back into the dashboard.
 - Codex through `codex login --device-auth`, with a verification URL and code.

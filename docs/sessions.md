@@ -100,8 +100,13 @@ the composer until a successful response clears them.
 The pane's header menu holds the actions that change a session. It lists only
 the ones the session's harness supports:
 
-- **Clear conversation** starts a fresh conversation in the same terminal and
-  directory, like Pi's `/new`.
+- **Clear conversation** in an idle Pi session moves to an empty branch in the
+  same session. The next turn has no prior messages or summary. The model,
+  thinking level, name, labels, threads and dashboard draft stay in place.
+  The earlier branch remains in Pi's session tree. Reload older Pi extensions
+  to enable this action. It does not run `/new`.
+- **Start new conversation** on supported native bridges creates a different
+  conversation in the same terminal. It does not clear the current one in place.
 - **Compact context** compacts the conversation (Pi, Claude Code and Codex).
 - **Reload extensions** reloads a Pi session's extensions. Native sessions have
   **Reload bridge** instead, which restarts the bridge process with the installed

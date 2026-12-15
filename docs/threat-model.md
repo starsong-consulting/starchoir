@@ -172,6 +172,12 @@ audited at all; short predictable prompts may be guessable from those hashes for
 command path. Metadata and machine credentials are not encrypted by this app at
 rest; use disk encryption and restrictive backups.
 
+While Pi compacts, the receiving extension saves waiting peer messages, including
+text and routing details, in its private local SQLite ledger. The coordinator's
+command audit still contains no message text. A known handoff result removes the
+saved frame. An interrupted handoff can leave the text on disk for review and is
+not replayed. Protect the agent state directory and its backups like Pi history.
+
 Credentials must be handled outside Pi's prompts/tools and transcript. CLI commands
 accept protected file paths, not raw tokens. Shell history can retain file paths and
 labels, so choose them accordingly. User-local state is still readable by the same
@@ -184,6 +190,15 @@ subscribed browser; the service sees timing and size. Usage panels call fixed
 provider endpoints from the agent host. Alert webhooks (Alertmanager or generic)
 are accepted only with a per-source token and without a browser Origin; their
 labels and annotations become channel events visible to subscribed sessions.
+The optional Agent Mail operator bridge gives the coordinator authority to review mail
+and manage direct sending. Only dashboard administrators can grant access. Enrolled
+sessions can request access, see their own grants and send with a grant. The coordinator
+derives the machine, conversation and runtime from the authenticated connection;
+tool arguments cannot select another identity. As with other session tools, the
+machine authenticates, so a compromised enrolled host can impersonate sessions
+on that host. Agent Mail enforces account, recipient, duration and deny rules.
+The operator key and mailbox credentials never travel in session tool frames.
+
 OpenClaw and the mail broker connect as enrolled machines with the same
 authentication and scope checks as other agents. The mail broker holds no mailbox
 credentials: it forwards granted operations to Starchoir Agent Mail on its host,

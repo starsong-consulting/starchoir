@@ -105,6 +105,11 @@ Sessions, threads, file previews, Work and Usage open in panes. The **+** in a
 pane's header opens another session as a tab, or splits right or below. Drag a tab or a pane's
 grip onto another pane to group them, or onto an edge to split; drag a divider to
 resize. When space runs out, panes become tabs and split again when it returns.
+A file preview opens as a tab in the pane you opened it from and moves like any
+other tab. **Pop out to window** in a pane's **+** menu moves a session, thread
+or preview to a browser window of its own; it closes in the original window. In
+that window, **Pop in to the opening window** hands it back as a tab, and the
+window closes once its last pane has gone back.
 Each tab keeps its panel arrangement, sizes, session tabs and focus in this
 browser profile. A short `#layout=` key in the address restores it after a
 restart. Another browser opens the session without the layout. The browser
@@ -125,8 +130,10 @@ stays blank and is never shown as zero.
 ## Notifications
 
 The open dashboard plays a sound when a session needs input or finishes a run of
-two minutes or more. **Settings > Notifications** turns sounds off and has **Test
-sound**.
+two minutes or more. A thread that another session started does not announce
+that it finished, here or by push: it reports to that parent session instead.
+Questions from such threads still alert you if the parent passes them on.
+**Settings > Notifications** turns sounds off and has **Test sound**.
 
 For alerts while the dashboard is closed, choose **Enable push notifications**
 there. **Notification content** chooses between a generic alert, the session
@@ -134,6 +141,43 @@ name, or a short preview of the question; previews can show on a lock screen.
 **Send test alert** checks delivery. On an iPhone or iPad, push works only from
 the dashboard installed to the home screen. Alerts expire after five minutes, and
 clicking one opens the session it belongs to.
+
+## Agent Mail
+
+When the [local operator bridge](environment.md) is configured, open the envelope
+in the sidebar to see the approval queue and the last 50 Agent Mail operations.
+The dashboard alerts only for new pending approvals and for operations Agent Mail
+denied or that failed; what a rule allows does not interrupt. Activity and pending
+approvals of a session's own Agent Mail agent show as cards in that session's
+timeline, at the time they happened; open one to see the queue or the review.
+Token agents may be shared by several conversations and stay in the envelope's
+list only. No mail content is inserted into a conversation.
+
+Select a held message to review the sender, To, Cc, Bcc, actual delivery
+recipients, body, HTML source and attachment details. HTML and links are inert.
+Sending or discarding requires confirmation. Reviews expire after five minutes;
+reopen a changed item. If delivery is uncertain, check the Agent Mail outbox.
+Draft access requests can be denied or granted for one hour. New agents can be
+rejected or approved with default rules. Use Agent Mail itself to assign custom rules.
+
+**Session details > Manage > Agent Mail** lets you grant or revoke direct sending
+for this conversation. Select an account, an exact recipient or all recipients,
+and a duration: one attempt, one hour, until session reload, or until revoked.
+The last option follows the same conversation across restarts. An explicit deny
+still wins. Direct sends skip manual and timed review.
+
+A session can request a rule with `mail_request_permission`, check the request ID
+or list current grants with `mail_permissions`, and use `mail_send` for plain text
+mail. All To, Cc and Bcc recipients need coverage. Reload older sessions to load
+these tools. The sidebar queue also accepts requests from Agent Mail's CLI and
+MCP. Those grants apply to everyone sharing the requesting agent token, not to
+an individual Starchoir conversation. The confirmation shows which scope applies.
+
+In **Settings > Notifications**, check **Agent Mail approvals** and save on each
+device you want notified. Only new pending decisions trigger push, even if a
+dashboard is in front. A tap opens the review, never a send action. No addresses,
+subjects or message text appear in the push. Agent Mail also has its own
+independent **Settings > Web Push**. Enabling both can give you two alerts.
 
 ## Saved input
 
@@ -175,3 +219,7 @@ On a phone, swipe right to open the session list.
 
 ![A Claude Code approval on a phone](assets/screens/phone.webp)
 A Claude Code approval answered from a phone.
+
+Mermaid code fences render as diagrams when supported. Invalid or oversized diagrams remain code.
+
+For supported sessions, open session details and choose Scratchpad to edit shared Markdown notes. Save your changes before leaving the editor. The agent can edit the same file, and the last write wins.

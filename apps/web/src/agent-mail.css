@@ -1,0 +1,32 @@
+.session-mail { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s-3); }
+.session-mail p, .session-mail-grant { font:var(--type-caption); overflow-wrap:anywhere; }
+.session-mail-grant { display:flex; align-items:center; justify-content:space-between; gap:var(--s-3); padding-block:var(--s-2); }
+.session-mail .sheet-fields { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s-3); }
+.session-mail .command-field { min-width:0; width:100%; }
+.mail-dialog .dialog-footer .ui-actions { flex-wrap:wrap; }
+.command-dialog.mail-dialog { --dialog-w:60rem; }
+.mail-dialog .dialog-header, .mail-dialog .dialog-footer { padding-inline:var(--inset-panel); }
+.mail-dialog .dialog-body { padding:var(--inset-panel); gap:var(--space-section); font:var(--type-body); background:var(--bg); }
+.mail-dialog .ui-section-head .command-field { width:auto; min-width:0; max-width:100%; min-height:var(--h-lg); font:var(--type-caption); }
+.mail-dialog .ui-section-head input[type=search] { width:14rem; }
+.mail-dialog .ui-table strong { font-weight:var(--w-medium); }
+.mail-burst summary { cursor:pointer; color:var(--accent-ink); }
+.mail-burst summary span { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.mail-burst ol { margin:var(--s-2) 0 0; padding:0; list-style:none; }
+.mail-letter { width:min(100%,var(--measure-reading)); margin-inline:auto; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-content); font:var(--type-reading); }
+.mail-letter header { display:flex; gap:var(--s-2) var(--s-5); flex-wrap:wrap; align-items:baseline; justify-content:space-between; }
+.mail-letter > h3 { font:var(--type-title); }
+.mail-letter dd { font:var(--type-caption); font-family:var(--mono); }
+.mail-letter-text { margin-block:var(--space-content); white-space:pre-wrap; overflow-wrap:anywhere; }
+.mail-letter summary { cursor:pointer; font:var(--type-label); color:var(--accent-ink); padding-block:var(--s-3); }
+.mail-letter pre { white-space:pre-wrap; overflow-wrap:anywhere; font:var(--type-caption); font-family:var(--mono); background:var(--surface); padding:var(--space-content); }
+@media (max-width:700px) {
+  .mail-dialog .ui-section-head .ui-tools { flex:1 0 100%; margin:0; }
+  .mail-dialog .ui-section-head .command-field { flex:1 1 8rem; font-size:var(--t-xl); min-height:var(--touch-target); }
+  .mail-dialog .ui-section-head input[type=search] { flex-basis:13rem; }
+  .mail-dialog .ui-actions > .command-button { flex:auto; min-height:var(--touch-target); }
+  .mail-dialog .dialog-body { flex:1; }
+  .mail-burst summary { padding-block:var(--s-3); }
+}
+.mail-card[data-tone=danger] > svg { color:var(--danger); }
+.mail-card[data-tone=warn] > svg { color:var(--warn, var(--accent)); }

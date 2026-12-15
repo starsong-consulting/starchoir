@@ -90,7 +90,18 @@ export interface ThreadOutbox {
 }
 interface ThreadComposerHandle { newThread: (anchor?: HTMLElement) => void; reply: (entry: ContentEntry) => void; reference: (path: string) => string; recall: (id: string) => void }
 
-function ThreadComposer({ session, title, sessionTab, available, stale, drafts, request, outbox, rows, settingsPending, expanded, setExpanded, input, handle, toolbar, pendingBar, banner }: {
+/** A session's thread family above its composer: the family menu, then the sessions above it, root first, each one a link. */
+export interface ComposerFamily { menu?: React.ReactNode; path: { title: string; open: () => void }[] }
+export function ComposerPath({ family, title }: { family?: ComposerFamily; title: string }) {
+  if (!family || !family.menu && !family.path.length) return null;
+  const full = [...family.path.map(item => item.title), title].join(' / ');
+  return <div className="composer-path">{family.menu}<nav className="composer-path-trail" aria-label="Thread path" title={full}>
+    {family.path.map((item, index) => <React.Fragment key={index}><button type="button" className="composer-path-link" onClick={item.open}>{item.title}</button><span aria-hidden="true">/</span></React.Fragment>)}
+    <span className="composer-path-self" aria-current="page">{title}</span>
+  </nav></div>;
+}
+function ThreadComposer({ family, session, title, sessionTab, available, stale, drafts, request, outbox, rows, settingsPending, expanded, setExpanded, input, handle, toolbar, pendingBar, banner }: {
+  family?: ComposerFamily;
   session: ThreadPaneSession; title: string; sessionTab: boolean; available: boolean; stale: boolean; drafts?: DraftStore; request: ThreadRequest; outbox: ThreadOutbox;
   /** The thread's transcript rows, for reply excerpts and the new-thread form. */
   rows: ContentEntry[]; settingsPending: boolean;
@@ -259,9 +270,10 @@ function ThreadComposer({ session, title, sessionTab, available, stale, drafts, 
     {banner}
     {foreign && <p className="warning" role="status">This draft has references from the previous runtime. Remove them before sending here.</p>}
     {draftError && <p className="warning" role="alert">{draftError}</p>}
+    <ComposerPath family={family} title={title} />
     <form className={`composer thread-composer${fileDrop.dragging ? ' file-dragging' : ''}`} {...fileDrop.handlers} onSubmit={event => event.preventDefault()}>
       <ComposerInput session={session} harnessName={harnessName} native={!!native} value={draft} latest={() => latest.current} update={update} notify={setNotice} replyExcerpt={replyExcerpt}
-        input={field} uploader={uploader} field={{ 'aria-label': `Message ${sessionTab ? 'session' : 'thread'} ${title}`, placeholder: switching ? `Message ${switchTarget(switching)}…` : `Message ${sessionTab ? 'session' : 'thread'}: ${title}`, disabled: !localNextTurn && available && outbox.sending && mode !== 'steer' }}
+        input={field} uploader={uploader} field={{ 'aria-label': `Message ${sessionTab ? 'session' : 'thread'} ${title}`, placeholder: switching ? `Message ${switchTarget(switching)}…` : 'Message…', disabled: !localNextTurn && available && outbox.sending && mode !== 'steer' }}
         dashboard={outbox.dashboard} slashReady={slashReady} previews={previews} uploads={uploads} multipart={outbox.multipart && !!session.uploadResume} current={() => alive.current} dragging={fileDrop.dragging}
         uploadUnavailable={uploadUnavailableReason(native?.harness, previews, available, session.content?.mode, !available ? 'Reconnect this thread to preview linked files.' : session.content?.mode === 'disabled' ? 'Content sharing is off for this session.' : `No verified preview path to this ${harnessName} host. Start an updated Starchoir bridge on the owning machine.`)}
         enableUploads={!native && available && !session.files && session.content?.mode === 'live' && !!session.advancedControls && session.summary.state === 'idle' && !session.summary.pending && !session.question ? async () => {
@@ -284,6 +296,7 @@ function ThreadComposer({ session, title, sessionTab, available, stale, drafts, 
 }
 
 export interface ThreadPaneProps {
+  /** The thread family menu and the sessions above this one, shown above the composer. */ family?: ComposerFamily;
   previous?: PreviousConversation;
   withHistory?: (rows: ContentEntry[], transcript: React.ReactElement) => React.ReactElement;
   /** Workspace view ID, used to focus the lane's composer. */
@@ -327,7 +340,7 @@ export function ThreadStartupWarning({ model, dismiss }: { model?: string; /** A
   return model ? <p className="warning" role="alert">Could not set the requested model ({model}). The startup brief or handoff was not sent.{dismiss && <> <button type="button" className="warning-dismiss" onClick={dismiss}>Dismiss</button></>}</p> : null;
 }
 
-export function ThreadPane({ id, session, previous, withHistory = (_, transcript) => transcript, title = threadTitle(session), sessionTab = false, header, usage, tools, input: inputRef, newThreadRef, contentCache, historyCache, drafts, request, loadContent = fetchContent, stale = false, inventoryAt, clockOffset = 0, focused, visible = true, onActivate, onResume, machineName, outbox, swipe, toolbar, pendingBar }: ThreadPaneProps) {
+export function ThreadPane({ id, family, session, previous, withHistory = (_, transcript) => transcript, title = threadTitle(session), sessionTab = false, header, usage, tools, input: inputRef, newThreadRef, contentCache, historyCache, drafts, request, loadContent = fetchContent, stale = false, inventoryAt, clockOffset = 0, focused, visible = true, onActivate, onResume, machineName, outbox, swipe, toolbar, pendingBar }: ThreadPaneProps) {
   const uid = React.useId();
   const [startupDismissed, setStartupDismissed] = React.useState(false);
   const paneVisible = React.useContext(WorkspaceViewVisible);
@@ -431,7 +444,7 @@ export function ThreadPane({ id, session, previous, withHistory = (_, transcript
     </FileContext.Provider>
     <MessageQueue local={outbox.local} submitted={queue} edit={outbox.edit} recall={id => composer.current?.recall(id)} resend={outbox.resend} remove={outbox.remove} />
     </div></div>
-    <ThreadComposer key={key} session={session} title={title} sessionTab={sessionTab} available={available} stale={stale} drafts={drafts} request={request} outbox={outbox} rows={replyRows} settingsPending={!!pendingBar} expanded={expanded} setExpanded={setExpanded} input={input} handle={composer} toolbar={toolbar} pendingBar={pendingBar}
+    <ThreadComposer key={key} family={family} session={session} title={title} sessionTab={sessionTab} available={available} stale={stale} drafts={drafts} request={request} outbox={outbox} rows={replyRows} settingsPending={!!pendingBar} expanded={expanded} setExpanded={setExpanded} input={input} handle={composer} toolbar={toolbar} pendingBar={pendingBar}
       banner={<><ThreadStartupWarning model={startupDismissed ? undefined : session.thread?.startupModelError} dismiss={() => void request('threads', { action: 'dismiss_startup', session: session.id }).then(() => setStartupDismissed(true), () => {})} /><ProviderFailureNotice failure={answeredSince(session.summary.providerIssue, rows) ? undefined : session.summary.providerIssue} confirmed={available} usageBelow={!harness} errorText={recordedFailure(session.summary.providerIssue, rows)} />
         {!session.controllable && <ResumeSession key={session.id} cwd={session.summary.cwd} localId={session.localId} sessionFile={session.summary.sessionFile} machine={machineName} unavailable={session.resumeUnavailable} onResume={onResume} />}</>} />
   </section></SessionHarness.Provider>;

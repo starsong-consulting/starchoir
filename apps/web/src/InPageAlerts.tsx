@@ -5,7 +5,8 @@ import { CommandButton, NotificationCard, ToastCard, useToastItems } from './Com
 import { playNotificationSound, soundEnabled, useUnlockNotificationSound } from './notification-sound.ts';
 
 type Kind = string;
-interface Row { id: string; name: string; kind: Kind; question?: string }
+/** reportsToParent: a thread another session started; its parent hears when it is done, so finishing is not announced. */
+interface Row { id: string; name: string; kind: Kind; question?: string; reportsToParent?: boolean }
 interface Alert { key: string; session: string; title: string; body: string; tone: 'waiting' | 'idle'; at: number }
 
 const LONG_RUN_MS = 2 * 60_000;
@@ -54,7 +55,7 @@ export function InPageAlerts({ rows, shown, open, target, standing = [], extra }
       seen.current.set(row.id, { kind: row.kind, busySince });
       if (!before || shown.includes(row.id) || document.visibilityState !== 'visible') continue;
       if (row.kind === 'waiting' && before.kind !== 'waiting') next.push({ key: `${row.id}/waiting/${now}`, session: row.id, title: `${row.name} needs input`, body: row.question ?? 'Open the session to respond.', tone: 'waiting', at: now });
-      else if (row.kind === 'idle' && busy(before.kind) && before.busySince && now - before.busySince >= LONG_RUN_MS) next.push({ key: `${row.id}/idle/${now}`, session: row.id, title: `${row.name} finished`, body: `Done after ${Math.max(1, Math.round((now - before.busySince) / 60_000))} min.`, tone: 'idle', at: now });
+      else if (row.kind === 'idle' && !row.reportsToParent && busy(before.kind) && before.busySince && now - before.busySince >= LONG_RUN_MS) next.push({ key: `${row.id}/idle/${now}`, session: row.id, title: `${row.name} finished`, body: `Done after ${Math.max(1, Math.round((now - before.busySince) / 60_000))} min.`, tone: 'idle', at: now });
     }
     if (next.length && focused() && soundEnabled()) playNotificationSound();
     // Showing a session, or it no longer waiting, settles its alerts.

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { WebSocket } from 'ws';
 import { existsSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -184,4 +185,57 @@ test('Gemini CLI API key and Vertex AI logins store a private Starchoir credenti
     await until(async()=>(await status()).state==='failed');
     assert.equal(readGeminiCredential(state)?.method,'vertex-ai');
   } finally {l.close();process.env.PATH=oldPath;if(override===undefined)delete process.env.STARCHOIR_GEMINI_BIN;else process.env.STARCHOIR_GEMINI_BIN=override;rmSync(dir,{recursive:true,force:true});}
+});
+
+test('API keys are written through the launcher and only reported as set, never returned; OAuth logins stay', async () => {
+  const h = await harness(500, {launchSessions:true, localLaunchSessions:false}), config = await h.enroll('Key host');
+  const secret = 'sk-test-ONLY-not-a-real-key';
+  const stored = new Map<string,'api_key'|'oauth'>([['pi:anthropic','oauth']]); const writes: string[] = [];
+  const pi = {
+    providers:async()=>['pi:anthropic'], status:async()=>'signed-in' as const, login:async()=>assert.fail(),
+    keyProviders:async()=>['pi:deepseek','pi:anthropic','pi:cloudflare-ai-gateway'],
+    keyStatus:async(provider:string)=>({state:'key' as const, stored:stored.get(provider) === 'api_key', oauth:stored.get(provider) === 'oauth', ...(provider === 'pi:deepseek' && !stored.has(provider) ? {source:'DEEPSEEK_API_KEY'} : {})}),
+    setKey:async(provider:string, key:string)=>{
+      if (stored.get(provider) === 'oauth') return 'oauth' as const;
+      if (provider === 'pi:cloudflare-ai-gateway') return 'prompt' as const;
+      writes.push(`${provider}=${key}`); stored.set(provider,'api_key'); return 'stored' as const;
+    },
+    removeKey:async(provider:string)=>stored.get(provider) === 'api_key' ? (stored.delete(provider), true) : false,
+  };
+  const client = new AgentClient({config,runtime:randomUUID(),providerLogin:new ProviderLogin(pi),resumeSessions:true,peers:true,summary:()=>({localId:'launcher',cwd:'/keys',state:'idle',pending:false}),execute:()=>'invoked',status:()=>{}});
+  let launcher: string | undefined;
+  const call = async (operation:LoginOperation) => {
+    const response = await h.request('/api/provider-login',{machine:config.machine,launcher,operation});
+    const raw = await response.text(); assert.doesNotMatch(raw,/ONLY-not-a-real/);
+    const data = JSON.parse(raw); launcher ??= data.launcher; return data.result;
+  };
+  try {
+    await h.login(); client.start(); await until(()=>client.isConnected);
+    assert.deepEqual((await call({action:'inventory',keys:true})).keyProviders, ['pi:deepseek','pi:anthropic','pi:cloudflare-ai-gateway']);
+    assert.deepEqual(await call({action:'key_status',provider:'pi:deepseek'}), {state:'key',stored:false,oauth:false,source:'DEEPSEEK_API_KEY'});
+    assert.deepEqual(await call({action:'set_key',provider:'pi:deepseek',key:secret}), {state:'key',stored:true,oauth:false});
+    assert.deepEqual(writes, [`pi:deepseek=${secret}`]);
+    assert.deepEqual(await call({action:'set_key',provider:'pi:anthropic',key:secret}), {state:'unsupported',issue:'method'});
+    assert.deepEqual(await call({action:'set_key',provider:'pi:cloudflare-ai-gateway',key:secret}), {state:'unsupported',issue:'prompt'});
+    assert.deepEqual(await call({action:'set_key',provider:'pi:unknown',key:secret}), {state:'unavailable'});
+    assert.equal((await h.request('/api/provider-login',{machine:config.machine,launcher,operation:{action:'set_key',provider:'pi:deepseek',key:'has space'}})).status, 400);
+    assert.deepEqual(await call({action:'remove_key',provider:'pi:anthropic'}), {state:'unavailable'});
+    assert.deepEqual(await call({action:'remove_key',provider:'pi:deepseek'}), {state:'key',stored:false,oauth:false,source:'DEEPSEEK_API_KEY'});
+    assert.equal(stored.get('pi:anthropic'), 'oauth');
+  } finally { client.stop(); await h.close(); }
+});
+
+test('launchers without API-key support keep their OAuth inventory and never receive key operations', async () => {
+  const h = await harness(500, {launchSessions:true, localLaunchSessions:false}), config = await h.enroll('Old host');
+  const seen: LoginOperation[] = [];
+  const login = { request: async (_owner:string, op:LoginOperation) => { seen.push(op); return op.action === 'inventory' ? {state:'inventory' as const, providers:['pi:openrouter'], piAvailable:true} : {state:'unavailable' as const}; }, close(){} };
+  const client = new AgentClient({config,runtime:randomUUID(),providerLogin:login as unknown as ProviderLogin,resumeSessions:true,peers:true,summary:()=>({localId:'launcher',cwd:'/old',state:'idle',pending:false}),execute:()=>'invoked',status:()=>{},
+    socket: url => new WebSocket(url, { headers: { 'x-starchoir-provider-login':'1' } })});
+  try {
+    await h.login(); client.start(); await until(()=>client.isConnected);
+    const call = async (operation:LoginOperation) => (await (await h.request('/api/provider-login',{machine:config.machine,operation})).json()).result;
+    assert.deepEqual(await call({action:'inventory',keys:true}), {state:'inventory',providers:['pi:openrouter'],piAvailable:true});
+    assert.deepEqual(await call({action:'key_status',provider:'pi:openrouter'}), {state:'unavailable'});
+    assert.deepEqual(seen, [{action:'inventory'}]);
+  } finally { client.stop(); await h.close(); }
 });

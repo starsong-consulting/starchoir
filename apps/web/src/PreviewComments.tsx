@@ -1,5 +1,6 @@
 import React from 'react';
 import { CommandButton, IconButton } from './CommandControls.tsx';
+import { RichTextarea } from './RichTextarea.tsx';
 
 type Comments = Map<string, string>;
 type Batch = { open: boolean; comments: Comments };
@@ -23,7 +24,20 @@ export function PreviewComments({ target, children }: React.PropsWithChildren<{ 
   return <Context.Provider value={{ target, batches, update }}>{children}</Context.Provider>;
 }
 
-export function usePreviewComments(session?: string, path?: string) {
+/** A playback position as [m:ss] or [h:mm:ss]. */
+export function mediaStamp(seconds: number) {
+  const total = Math.floor(seconds), h = Math.floor(total / 3600), m = Math.floor(total / 60) % 60, s = String(total % 60).padStart(2, '0');
+  return h ? `[${h}:${String(m).padStart(2, '0')}:${s}]` : `[${m}:${s}]`;
+}
+/** Where a media comment continues: a new line starting with the current position, unless the text already ends at that position. */
+export function stampedText(text: string, seconds: number) {
+  const stamp = mediaStamp(seconds), last = text.match(/\[(?:\d+:)?\d+:\d\d\][^[]*$/)?.[0];
+  if (last?.startsWith(stamp) && !last.slice(stamp.length).trim()) return text;
+  return text.trim() ? `${text.replace(/\s+$/, '')}\n${stamp} ` : `${stamp} `;
+}
+
+/** mediaTime: the playback position of the previewed audio or video, so each comment names the moment it is about. */
+export function usePreviewComments(session?: string, path?: string, mediaTime?: () => number | undefined) {
   const context = React.useContext(Context);
   const target = session && context?.target(session);
   const field = React.useRef<HTMLTextAreaElement>(null);
@@ -55,7 +69,11 @@ export function usePreviewComments(session?: string, path?: string) {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); update(false); }
       if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); if (!event.repeat) submit(); }
     }}>
-      <textarea ref={field} aria-label={`Comment on ${path}`} placeholder={`Comment on ${path.split('/').at(-1)}…`} rows={2} value={comments.get(path) ?? ''} onChange={event => edit(path, event.target.value)} />
+      <RichTextarea fieldRef={field} onFocus={area => {
+        const seconds = mediaTime?.(); if (seconds === undefined) return;
+        const current = comments.get(path) ?? '', next = stampedText(current, seconds); if (next === current) return;
+        edit(path, next); requestAnimationFrame(() => { const end = area.value.length; area.setSelectionRange(end, end); });
+      }} aria-label={`Comment on ${path}`} placeholder={`Comment on ${path.split("/").at(-1)}…`} rows={2} value={comments.get(path) ?? ''} onChange={value => edit(path, value)} />
       {review && others.length > 0 && <div className="preview-comment-review">{others.map(([file, text]) => <label key={file}><span title={file}>{file}</span><textarea rows={2} value={text} onChange={event => edit(file, event.target.value)} /></label>)}</div>}
       {error && <span role="alert">{error}</span>}
       <div className="preview-comment-actions">

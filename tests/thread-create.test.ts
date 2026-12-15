@@ -197,6 +197,23 @@ test('the transcript offers "Thread from here", shows markers at the fork point 
     await waitFor(() => assert.ok(ui.getByRole('button', { name: 'Open thread' })));
     fireEvent.click(ui.getByRole('button', { name: 'Open thread' })); assert.deepEqual(opened, ['child-2', 'child-session']);
 
+    const { SessionMentionSource } = await import('../apps/web/src/SessionMentionInput.tsx');
+    const { OpenSessionLink } = await import('../apps/web/src/SessionNavigation.tsx');
+    const peer = { ...report!, sender: { id: 'm/old/worker', name: 'Old name' }, thread: undefined };
+    content.rows = [{ ...rows[0], at: 1 }, { ...message({ id: 'from-worker', role: 'custom', provenance: peer }), at: 4 }];
+    const starts = [{ ...marker('child-1', 'Flaky upload test'), at: 1, forkPoint: 'entry-a' },
+      { ...marker('m/new/worker', 'Investigate'), at: 2, details: 'Pi · provider/test · Thinking: high · busy' },
+      { ...marker('m/r/done', 'Short task', { ended: true, archived: true }), at: 5 }];
+    const source = { sessions: [{ id: 'm/new/worker', machine: 'm', localId: 'worker', controllable: true }], name: () => 'Investigate' };
+    ui.rerender(React.createElement(SessionMentionSource.Provider, { value: source as never }, React.createElement(OpenSessionLink.Provider, { value: href => { opened.push(href); return true; } }, tree({ markers, starts, open: (id: string) => opened.push(id) }))));
+    assert.deepEqual([...ui.container.querySelectorAll('.conversation-rows > li')].map(li => li.getAttribute('data-row-id') ?? li.querySelector('button')?.getAttribute('aria-label')), ['row-a', 'Open thread Investigate', 'from-worker', 'Open thread Short task']);
+    const start = ui.getByRole('button', { name: 'Open thread Investigate' });
+    assert.match(start.textContent!, /Thinking: high/); fireEvent.click(start); assert.equal(opened.at(-1), 'm/new/worker');
+    fireEvent.click(ui.getByRole('link', { name: 'Investigate' }));
+    assert.equal(new URL(opened.at(-1)!, 'https://example.org').searchParams.get('conversation'), 'starchoir-session:m/worker');
+    fireEvent.click(ui.getByRole('button', { name: 'Filter replies' }));
+    assert.equal(ui.container.querySelector('.thread-start'), null);
+
     // Without thread actions the timeline has no thread entry point and no markers.
     ui.rerender(tree(undefined));
     assert.equal(ui.queryByRole('button', { name: 'Thread from here' }), null); assert.equal(ui.container.querySelector('.thread-marker'), null);

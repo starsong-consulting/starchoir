@@ -6,6 +6,36 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+### Added
+
+- Review held messages, draft access requests and new agents in the optional [Agent Mail panel](docs/dashboard.md#agent-mail). View recent activity and opt into approval notifications on each device. Push alerts omit message contents.
+- Grant or revoke direct sending for a session, account and recipient. Session mail cards show requests and outcomes alongside the work. Direct sends skip review, and explicit deny rules still apply.
+- Parent sessions can answer ordinary thread questions or forward them to you. A child that finishes a parent task without reporting can send its last reply automatically once its background jobs finish.
+- Choose [repository profiles](docs/workflows.md#repository-profiles) for Pi sessions and new threads. Manage supported Pi API keys on the selected machine from Settings > Providers.
+- Open [previews](docs/files.md#previews) as tabs, move panes to separate windows and back, and refresh a file when the session reports a change. Preview comments support mentions, attachments and audio or video timestamps.
+- Share a [Markdown scratchpad](docs/files.md#scratchpad) with a session and view supported Mermaid diagrams in messages.
+- [Clear conversation](docs/sessions.md#session-actions) starts an empty branch in an idle Pi terminal session. The session keeps its model, thinking level, name, labels, threads and dashboard draft. Earlier messages remain in Pi history.
+- Open a child thread from [its card in the conversation](docs/threads.md#where-threads-appear) or drag it into a tab or split. Verified coordinator messages link to the sender's session when available.
+
+### Changed
+
+- Large pasted or dropped PNG, JPEG and WebP files can be resized before upload. The file picker keeps the original.
+- A linked thread path sits above the composer. Sidebar shortcuts follow the displayed order, rail counts sit below their icons and older messages stay at full contrast. Usage graphs estimate the time short or allowance left at reset.
+- Agent profile settings distinguish the current assignment from edits to the shared library. Narrow screens use a section picker. Control activity distinguishes a delivery receipt from a completed action.
+- OpenClaw 0.1.7 bundles the updated Starchoir client and protocol. Clearing context is specific to Pi terminal sessions.
+
+### Fixed
+
+- Peer messages wait through automatic and manual Pi compaction. The receiving agent saves waiting messages locally and can resume them after a restart. It never repeats an uncertain handoff to Pi.
+- Agents check whether the coordinator supports thread answers and file change notifications before sending them. Trying either feature on a 0.5 coordinator no longer disconnects the session.
+- The dashboard waits up to a minute for Agent Mail decisions, grants and revocations without retrying. Incomplete previews fail before the coordinator issues an approval ticket.
+- Compact pane headers prioritize session titles and controls. Harness switches show progress in the pane without leaving a persistent notice.
+- Long file paths in tool previews keep the filename and extension visible. Shell command previews still show the start of the command.
+
+See [upgrading from 0.5](docs/upgrading.md#upgrading-from-05) for setup and compatibility.
+
 ## [0.5.0] - 2026-12-14
 
 ### Added

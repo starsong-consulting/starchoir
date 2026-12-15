@@ -30,8 +30,13 @@ test('a confirmed clear replacement carries conversation metadata without copyin
   const f = fixture();
   try {
     assert.equal(isNewSessionReplacement(f.store, f.machine, f.source, f.commandId), true);
+    const sourceScope = `session:${JSON.stringify([f.machine, f.source])}`;
+    const targetScope = `session:${JSON.stringify([f.machine, f.target])}`;
+    f.store.db.prepare('INSERT INTO profile_assignments VALUES (?,?)').run(sourceScope, 'repository:web');
+    f.store.db.prepare('INSERT INTO repo_profile_assignments VALUES (?,?)').run(sourceScope, '{"key":"web"}');
     preserveSessionMetadata(f.store, f.machine, f.source, f.target);
     preserveSessionMetadata(f.store, f.machine, f.source, f.target);
+    assert.equal(f.store.db.prepare('SELECT snapshot FROM repo_profile_assignments WHERE scope=?').get(targetScope)?.snapshot, '{"key":"web"}');
     assert.equal((f.store.db.prepare('SELECT label FROM conversation_labels WHERE machine=? AND localId=?').get(f.machine, f.target) as { label: string }).label, f.labelId);
     assert.equal((f.store.db.prepare('SELECT projectId FROM project_assignments WHERE machine=? AND localId=?').get(f.machine, f.target) as { projectId: string }).projectId, f.projectId);
     assert.equal((f.store.db.prepare('SELECT entry FROM session_recency WHERE machine=? AND localId=?').get(f.machine, f.target) as { entry: string }).entry, '{"at":123}');

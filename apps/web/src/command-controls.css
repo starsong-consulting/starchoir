@@ -99,15 +99,16 @@ textarea.command-field { display:block; width:100%; margin-top:var(--s-1); paddi
 .command-listbox-group,.command-menu-group { padding:var(--s-1) var(--s-3); color:var(--muted); font-size:var(--t-xs); font-weight:var(--w-bold); overflow-wrap:anywhere; }
 
 /* Menu (CommandMenu); placement rules live with each trigger in style.css */
-.command-menu-list { width:max-content; }
-.command-menu-list .action-icon { flex:none; width:14px; height:14px; color:var(--muted); }
+.command-menu-list { width:max-content; min-width:min(12rem,calc(100vw - 8px)); }
+.command-menu-list .action-icon { flex:none; width:16px; height:16px; color:var(--muted); }
+.command-menu-list .command-menu-group { padding:var(--s-2) var(--s-3); font-size:var(--t-sm); }
 .command-menu-list button[data-tone=danger] { color:var(--danger); }
 .command-menu-list button[data-tone=danger] .action-icon { color:currentColor; }
 .command-menu-list button[data-tone=danger]:not(:disabled):is(:focus,:hover) { background:var(--danger-tint); color:var(--danger); }
 .command-menu-list [role=group] + [role=group] { margin-top:var(--s-1); padding-top:var(--s-1); border-top:1px solid var(--line); }
 .command-menu-list button {
-  display:flex; align-items:center; gap:var(--s-2); width:100%; min-height:var(--h-md); padding:0 var(--s-3);
-  border:0; border-radius:var(--r-1); background:transparent; color:var(--text); font:inherit; font-size:var(--t-sm); text-align:left;
+  display:flex; align-items:center; gap:var(--s-3); width:100%; min-height:var(--h-lg); padding:var(--s-1) var(--s-3);
+  border:0; border-radius:var(--r-1); background:transparent; color:var(--text); font:inherit; font-size:var(--t-md); line-height:var(--lh-md); text-align:left; overflow-wrap:anywhere;
 }
 .command-menu-list button:not(:disabled):is(:focus,:hover) { background:var(--accent-tint); color:var(--accent-ink); }
 .command-menu-list button:disabled { opacity:.55; cursor:default; }
@@ -153,19 +154,27 @@ textarea.command-field { display:block; width:100%; margin-top:var(--s-1); paddi
 .command-dialog[open] { display:flex; flex-direction:column; }
 .command-dialog::backdrop { background:var(--backdrop); }
 .dialog-header {
-  display:flex; flex:none; align-items:center; gap:var(--s-2); min-height:40px; padding:0 var(--s-2) 0 var(--s-5);
-  border-bottom:1px solid var(--line);
+  display:flex; flex:none; align-items:center; gap:var(--s-3); min-height:48px; padding:var(--s-1) var(--s-3) var(--s-1) var(--s-5);
+  border-bottom:1px solid var(--line); background:var(--bg-subtle);
 }
-.dialog-header h2 { flex:1; min-width:0; margin:0; font-family:var(--font-brand); font-size:var(--t-md); font-weight:var(--w-bold); line-height:var(--lh-md); overflow-wrap:anywhere; }
+.dialog-header h2 { flex:1; min-width:0; margin:0; font:var(--type-title); overflow-wrap:anywhere; }
+:is(.dialog-header,.sheet-header) .command-icon-button[data-size=sm] { --icon-box:var(--h-lg); --icon-size:16px; }
+:is(.dialog-actions,.dialog-footer,.settings-panel) .command-button[data-size=md] { min-height:var(--h-lg); padding-inline:var(--s-4); font-size:var(--t-md); }
+@media (pointer:coarse) {
+  .command-menu-list button,.command-listbox [role=option],.sheet-action,.sheet-body > .command-tabs [role=tab],
+  :is(.dialog-actions,.dialog-footer,.settings-panel) .command-button[data-size=md] { min-height:44px; }
+  :is(.dialog-header,.sheet-header) .command-icon-button[data-size=sm] { --icon-box:44px; }
+}
 .dialog-body,.dialog-stack { display:grid; align-content:start; gap:var(--s-4); grid-template-columns:minmax(0,1fr); }
 .dialog-body { padding:var(--s-4) var(--s-5); overflow:auto; overscroll-behavior:contain; font-size:var(--t-md); line-height:var(--lh-md); overflow-wrap:anywhere; }
-.dialog-body h3 { margin:0; font-size:var(--t-md); font-weight:var(--w-bold); }
+.dialog-body h3 { margin:0; font:var(--type-heading); }
 .dialog-body > section > h3:first-child { display:none; }
-.dialog-copy { margin:0; font-size:var(--t-md); line-height:var(--lh-md); color:var(--text-2); }
+.dialog-copy { margin:0; font:var(--type-body); color:var(--text-2); }
 .dialog-lead { font-weight:var(--w-medium); }
 .dialog-actions,.dialog-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:var(--s-3); }
 .dialog-actions { padding-top:var(--s-3); border-top:1px solid var(--line); }
-.dialog-footer { flex:none; padding:var(--s-3) var(--s-5); border-top:1px solid var(--line); }
+.dialog-footer { flex:none; padding:var(--s-4) var(--s-5) max(var(--s-4),env(safe-area-inset-bottom)); border-top:1px solid var(--line); }
+.dialog-footer > .dialog-actions { padding:0; border:0; }
 @media (max-width:700px) {
   /* Small and medium dialogs are bottom sheets sized to their content; large ones fill the screen. */
   .command-dialog { width:100%; max-width:100%; height:fit-content; max-height:100dvh; margin:auto 0 0; border:0; border-radius:var(--r-2) var(--r-2) 0 0; }

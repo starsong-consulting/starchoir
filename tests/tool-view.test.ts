@@ -15,7 +15,11 @@ test('tool calls can be shown, folded or hidden from the view menu, and the choi
   const React = await import('react');
   const { render, cleanup, fireEvent, within } = await import('@testing-library/react');
   const { Conversation } = await import('../apps/web/src/SessionTimeline.tsx');
-  const content: LiveContent = { generation: 'g', since: 1, mode: 'live', connected: true, gaps: 0, evicted: 0, rows: [tool('a', 2), tool('b', 3), message] };
+  const path = '/work/audio/' + 'directory/'.repeat(12) + 'track-05.wav';
+  const file = tool('a', 2), shell = tool('b', 3);
+  Object.assign(file.row, { name: 'read', input: '', preview: path });
+  Object.assign(shell.row, { preview: `cat ${path}` });
+  const content: LiveContent = { generation: 'g', since: 1, mode: 'live', connected: true, gaps: 0, evicted: 0, rows: [file, shell, message] };
   try {
     const ui = render(React.createElement(Conversation, { content, confirmed: true, sessionId: 's' }));
     const menu = async (name: string) => { fireEvent.click(ui.getByRole('button', { name: 'View' })); fireEvent.click(await ui.findByRole('menuitemcheckbox', { name })); };
@@ -24,6 +28,10 @@ test('tool calls can be shown, folded or hidden from the view menu, and the choi
     await menu('Show every call');
     assert.equal(ui.container.querySelectorAll('.tool-group').length, 0);
     assert.equal(ui.container.querySelectorAll('.tool-call').length, 2);
+    const [read, bash] = ui.container.querySelectorAll('.tool-preview');
+    assert.equal(read.querySelector('.tool-path[dir=rtl] > bdi[dir=ltr]')?.textContent, path);
+    assert.equal(bash.querySelector('.tool-path'), null);
+    assert.match(bash.textContent!, /^cat \/work\/audio\/.*…$/);
     await menu('Hide (2)');
     assert.equal(ui.container.querySelectorAll('.tool-run, .tool-call, .tool-group').length, 0);
     assert.ok(within(ui.container).getByText('Done reading.'));

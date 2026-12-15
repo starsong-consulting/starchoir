@@ -64,6 +64,14 @@
 .workspace-view[data-compact] .workspace-pane-chrome > .pane-heading { min-height:var(--h-md); }
 /* A phone keeps the title and the actions on one row; the tabs, when there are some, get the row below. */
 .workspace-view[data-compact] .workspace-pane-chrome { flex:1 1 0; min-width:0; }
+/* Give the title the space between navigation and controls. Keep the label picker tappable. */
+.workspace-view[data-compact] .workspace-pane-organization,
+.workspace-view[data-compact][data-tabbed] .file-preview-header .pane-heading-icon,
+.workspace-view[data-compact] .file-preview-header :is(.file-preview-info,.file-preview-modified) { display:none; }
+.workspace-view[data-compact] .file-preview-header .pane-heading-meta { max-width:35%; }
+.workspace-view[data-compact] .file-preview-header .preview-source { max-width:100%; }
+.workspace-view[data-compact] .pane-heading-meta .label-pill-button { flex:none; justify-content:center; width:var(--h-md); height:var(--h-md); }
+.workspace-view[data-compact] .label-pill-button > .label-pill { width:10px; height:10px; padding:0; border:0; background:var(--label-color); font-size:0; }
 .workspace-view[data-compact] .workspace-pane-tools { order:0; flex:0 0 auto; justify-content:flex-end; flex-wrap:nowrap; padding-block-end:0; }
 .workspace-view[data-compact] .pane-heading-actions { flex-wrap:nowrap; }
 .workspace-view[data-compact] :is([aria-label="Copy local session ID"],[aria-label^="Open or arrange sessions"]) { display:none; }
@@ -135,6 +143,9 @@
 .sidebar-rail .action-icon { width:14px; height:14px; }
 .sidebar-rail-tools { display:flex; flex:none; flex-direction:column; align-items:center; gap:var(--s-1); padding:var(--s-1) 0 var(--s-2); }
 .sidebar-rail-tools .command-icon-button { --icon-box:var(--h-sm); }
+/* The rail is one icon wide: a count sits under its icon. */
+.sidebar-rail-tools .command-icon-button[data-count] { grid-auto-flow:row; gap:1px; width:var(--icon-box); height:auto; min-height:var(--icon-box); padding:var(--s-0) 0; }
+.sidebar-rail-tools .command-icon-button[data-count] > .command-count { font-size:10px; line-height:1; }
 .sidebar-rail-dots { position:absolute; top:var(--s-2); left:0; right:0; display:flex; flex-direction:column; align-items:center; gap:var(--s-1); pointer-events:none; }
 .sidebar-rail-dots > .attention-dot { display:block; flex:none; width:6px; height:6px; border-radius:50%; }
 .workspace-sidebar-trigger { display:none; }

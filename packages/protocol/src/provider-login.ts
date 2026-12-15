@@ -10,17 +10,31 @@ interface Attempt {owner:string; provider:string; controller:AbortController; re
 export class ProviderLogin {
   private job?:Attempt;
   private generation = 0;
-  constructor(private pi:Pick<InstalledPi,'providers'|'status'|'login'> = new InstalledPi(), private stateDir?:string) {}
+  constructor(private pi:Pick<InstalledPi,'providers'|'status'|'login'> & Partial<Pick<InstalledPi,'keyProviders'|'keyStatus'|'setKey'|'removeKey'>> = new InstalledPi(), private stateDir?:string) {}
   close() {
     this.generation++;
     if (this.job) { clearTimeout(this.job.timer); this.job.controller.abort(); this.job = undefined; }
+  }
+  /** API keys go only into Pi's credential store; results say whether one is set, never what it is. */
+  private async key(op:Extract<LoginOperation,{action:'key_status'|'set_key'|'remove_key'}>):Promise<LoginResult> {
+    const pi = this.pi;
+    if (!pi.keyProviders || !pi.keyStatus || !pi.setKey || !pi.removeKey || !(await pi.keyProviders()).includes(op.provider)) return {state:'unavailable'};
+    try {
+      if (op.action === 'set_key') {
+        const outcome = await pi.setKey(op.provider, op.key, AbortSignal.timeout(30_000));
+        if (outcome !== 'stored') return {state:'unsupported',issue:outcome === 'oauth' ? 'method' : 'prompt'};
+      }
+      if (op.action === 'remove_key' && !await pi.removeKey(op.provider)) return {state:'unavailable'};
+      return await pi.keyStatus(op.provider);
+    } catch { return {state:'failed'}; }
   }
   async request(owner:string, op:LoginOperation, piOnly = false):Promise<LoginResult> {
     const generation = this.generation;
     const pi = await this.pi.providers();
     if (generation !== this.generation) return {state:'unavailable'};
     const providers = piOnly || process.platform === 'win32' ? pi : [...pi,...nativeNames.filter(n=>loginBinary(n)).map(n=>`native:${n}`)];
-    if (op.action === 'inventory') return {state:'inventory',providers,piAvailable:pi.length > 0};
+    if (op.action === 'inventory') return {state:'inventory',providers,piAvailable:pi.length > 0, ...(op.keys ? {keyProviders:await this.pi.keyProviders?.() ?? []} : {})};
+    if (op.action === 'key_status' || op.action === 'set_key' || op.action === 'remove_key') return this.key(op);
     const provider = op.provider;
     if (!providers.includes(provider)) return {state:'unavailable'};
     if (!supportedProvider(provider)) return {state:'unsupported',issue:'provider'};

@@ -40,6 +40,12 @@ export interface ThreadPeerDeps {
   tags(row: Conversation): Record<string, string>;
   /** Thread metadata of this conversation changed: publish the inventory. */
   changed(row: Conversation): void;
+  /** The open question of a member that its parent may answer: a plain ask, not a secret, form or native approval. */
+  question(target: ThreadMember): { id: string } | undefined;
+  /** Deliver the parent's answer to that question; invalid when the indexes do not fit it. */
+  answer(target: ThreadMember, response: { id: string; answers: { questionIndex: number; selected: number[]; custom?: string }[] }): 'invoked' | 'invalid' | 'unavailable';
+  /** Pass the question on to the operator, as if it had been asked of them directly. */
+  forward(target: ThreadMember): void;
 }
 
 const error = (value: Extract<PeerResult, { kind: 'error' }>['error']): PeerResult => ({ kind: 'error', error: value });
@@ -91,6 +97,18 @@ export async function threadPeer(deps: ThreadPeerDeps, source: ThreadCaller, ope
     const list = (rows: Conversation[]) => rows.flatMap(row => entry(row) ?? []).slice(-MAX_FAMILY_ENTRIES);
     const up = parent && entry(parent);
     return { kind: 'family', self: own, ...(up ? { parent: up } : {}), root: entry(threads.root(self)) ?? own, children: list(children), siblings: list(siblings) };
+  }
+  if (operation.method === 'thread_answer') {
+    // Only the parent answers or forwards a thread's question; the operator can always answer it in the dashboard.
+    const found = resolve(threads, self, operation.to, operation.machine);
+    if (typeof found === 'string') return error(found);
+    if (found.relation !== 'parent') return error('not_found');
+    const target = deps.member(found.target);
+    if (!target?.online || deps.question(target)?.id !== operation.question) return error('not_found');
+    if (!operation.answers === !operation.forward) return error('invalid');
+    if (operation.forward) { deps.forward(target); return { kind: 'message', id: operation.question, status: 'accepted' }; }
+    const outcome = deps.answer(target, { id: operation.question, answers: operation.answers! });
+    return outcome === 'invoked' ? { kind: 'message', id: operation.question, status: 'invoked' } : error(outcome);
   }
   if (operation.method === 'thread_message' || operation.method === 'thread_report') {
     const found = operation.method === 'thread_report' ? resolve(threads, self, 'parent') : resolve(threads, self, operation.to, operation.machine);

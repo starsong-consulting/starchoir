@@ -7,7 +7,6 @@ export interface ThreadKeyboard {
   /** Start a thread from the lane that has the focus. */
   newThread?: (view: string | undefined, anchor: HTMLElement | undefined) => void;
   toggleLane?: () => void;
-  toggleBoard?: () => void;
   /** Opens the Work overview. */
   openWork?: () => void;
   layout?: () => void;
@@ -83,8 +82,8 @@ export function useSessionKeyboard(enabled: boolean, search: (mode: 'history' | 
         event.preventDefault(); search('dispatcher');
       } else if (chord && event.shiftKey && key === 'u') {
         event.preventDefault(); focusComposer('attach');
-      } else if (chord && event.shiftKey && key === 'o' && threadActions.current?.toggleBoard) {
-        event.preventDefault(); threadActions.current.toggleBoard();
+      } else if (chord && event.shiftKey && key === 'o' && threadActions.current?.openWork) {
+        event.preventDefault(); threadActions.current.openWork();
       } else if (alt && !inPicker && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
         const direction = event.key === 'ArrowUp' ? -1 : 1;
         if (event.shiftKey ? threadActions.current?.tab?.(direction) : move(direction)) event.preventDefault();

@@ -12,6 +12,7 @@ const tree: z.ZodType<WorkspaceLayout> = z.lazy(() => z.discriminatedUnion('type
 ]));
 const preview = z.object({ id: z.string(), session: z.string(), kind: z.enum(['file', 'folder', 'layout', 'attachment']), path: z.string(), fragment: z.string().optional(), minimized: z.boolean(), expanded: z.boolean(), mini: z.boolean(), floating: z.boolean().optional(), position: z.object({ left: z.number(), top: z.number() }).optional(), size: z.object({ width: z.number().positive().max(10000), height: z.number().positive().max(10000) }).optional() });
 export type SavedPreview = z.infer<typeof preview>;
+export const parsePreview = (value: unknown) => preview.safeParse(value).data;
 export type PreviewLocation = Pick<SavedPreview, 'kind' | 'path' | 'fragment'>;
 const snapshot = z.object({ mainClosed: z.boolean().optional(), route: z.string(), layout: tree, focus: z.string(), previews: z.array(preview) });
 export type TabWorkspace = z.infer<typeof snapshot>;
@@ -94,4 +95,10 @@ export function writeTabWorkspace(value: TabWorkspace | undefined) {
     if (current === hash && JSON.stringify(state?.starchoirPreviews) === JSON.stringify(previews)) return;
     window.history.replaceState({ ...state, starchoirLayout: hash || undefined, starchoirPreviews: previews }, '', workspaceRoute() + hash);
   } catch { /* Browser history limits must not interrupt pane interaction. */ }
+}
+
+/** A window opened for one preview starts with only that preview as a tab, its main pane closed. */
+export function seedPreviewWorkspace(saved: SavedPreview) {
+  const value: TabWorkspace = { route: workspaceRoute(), layout: { type: 'tabs', id: 'root', views: ['main', saved.id], active: saved.id }, focus: saved.id, previews: [{ ...saved, minimized: false, mini: false, floating: undefined }], mainClosed: true };
+  try { window.sessionStorage.setItem(KEY, JSON.stringify(value)); } catch { /* Without session storage the window opens its session instead. */ }
 }

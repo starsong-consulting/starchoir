@@ -14,13 +14,14 @@ const IMAGE = /\.(?:png|jpe?g|gif|webp|svg|avif|bmp)$/i;
  * pastes, files pasted, dropped or attached as uploaded links, and a Markdown preview. `value` is the raw text,
  * mentions included.
  */
-export function RichTextarea({ value, onChange, disabled, placeholder, 'aria-label': label, id, onSubmit, actions, autoFocus, required, fieldRef }: {
+export function RichTextarea({ value, onChange, disabled, placeholder, 'aria-label': label, id, onSubmit, actions, autoFocus, required, fieldRef, onFocus, rows }: {
   value: string; onChange: (value: string) => void; disabled?: boolean; placeholder?: string; 'aria-label'?: string; id?: string;
   /** Cmd/Ctrl+Enter calls it, as in the session composer. */
   onSubmit?: () => void;
   /** Buttons after attach and preview, such as Send. */
   actions?: React.ReactNode;
   autoFocus?: boolean; required?: boolean; fieldRef?: React.Ref<HTMLTextAreaElement>;
+  onFocus?: (field: HTMLTextAreaElement) => void; rows?: number;
 }) {
   const input = React.useRef<HTMLTextAreaElement>(null);
   const files = React.useContext(FileContext);
@@ -58,7 +59,7 @@ export function RichTextarea({ value, onChange, disabled, placeholder, 'aria-lab
     {mentions.suggestions}
     <div className="rich-textarea-box">
     <div className="rich-textarea-field">{mentions.decoration}
-      <textarea ref={input} {...mentions.fieldProps} id={id} aria-label={label} placeholder={placeholder} disabled={disabled} required={required} data-initial-focus={autoFocus || undefined} value={mentions.projection.text}
+      <textarea ref={input} {...mentions.fieldProps} onFocus={event => { mentions.fieldProps.onFocus(event); onFocus?.(event.currentTarget); }} rows={rows} id={id} aria-label={label} placeholder={placeholder} disabled={disabled} required={required} data-initial-focus={autoFocus || undefined} value={mentions.projection.text}
         onCopy={event => mentions.copy(event)} onCut={event => mentions.copy(event, true)} onBlur={() => mentions.blur()}
         onKeyDown={event => {
           if (mentions.keyDown(event)) { event.preventDefault(); event.stopPropagation(); return; }

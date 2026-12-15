@@ -7,7 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { Store } from '../apps/coordinator/src/store.ts';
 import { Threads, type Conversation } from '../apps/coordinator/src/threads.ts';
 import { threadPeer, type ThreadCaller, type ThreadMember, type ThreadPeerDeps, type ThreadSend, type ThreadStart } from '../apps/coordinator/src/thread-peers.ts';
-import { peerOperation, peerResult, type PeerResult } from '../packages/protocol/src/peers.ts';
+import { FILE_CHANGES_HEADER, peerOperation, peerResult, THREAD_ANSWER_HEADER, type PeerResult } from '../packages/protocol/src/peers.ts';
+import { FakeAgent, harness } from '../packages/test-fixtures/fakes.ts';
 import { messageProvenance, peerDelivery, peerInput } from '../packages/protocol/src/messages.ts';
 import { scopedPeerId } from '../packages/protocol/src/local.ts';
 import { starchoirCapabilities } from '../packages/protocol/src/tool-catalog.ts';
@@ -36,6 +37,7 @@ function world() {
     lookup: (localId, onMachine) => { const found = [...members.values()].filter(row => row.localId === localId && (!onMachine || row.machine === onMachine)); return found.length > 1 ? 'invalid' : found[0] ? { machine: found[0].machine, localId } : 'not_found'; },
     send: (source, target, message) => { sent.push({ source, target, message }); return peerResult.parse({ kind: 'message', id: message.id, status: state.status }); },
     create: (_source, request) => { created.push(request); return { kind: 'thread', id: request.id, title: request.title, status: 'starting' }; },
+    question: () => undefined, answer: () => 'unavailable', forward: () => {},
   };
   return { deps, threads, members, sent, created, changed, state, add, close: () => { store.close(); rmSync(dir, { recursive: true, force: true }); } };
 }
@@ -100,8 +102,30 @@ test('an agent on a coordinator without threads never sends a thread operation',
   assert.deepEqual(await client.peer({ method: 'thread_family' }), { kind: 'error', error: 'unsupported' }); assert.equal(frames.length, 0);
   state.threadsReady = true; void client.peer({ method: 'thread_family' });
   assert.deepEqual(await client.peer({ method: 'archive_session', archived: true }), { kind: 'error', error: 'unsupported' });
+  // A 0.5 coordinator drops the connection on peer methods it does not know.
+  const question = randomUUID();
+  assert.deepEqual(await client.peer({ method: 'thread_answer', to: 'child', question, forward: true }), { kind: 'error', error: 'unsupported' });
+  assert.deepEqual(await client.peer({ method: 'file_changed', id: randomUUID(), paths: ['/work/a.md'] }), { kind: 'error', error: 'unsupported' });
   assert.deepEqual(frames.map(frame => frame.operation), [{ method: 'thread_family' }]);
+  state.threadAnswersReady = true; state.fileChangesReady = true;
+  void client.peer({ method: 'thread_answer', to: 'child', question, forward: true }); void client.peer({ method: 'file_changed', id: randomUUID(), paths: ['/work/a.md'] });
+  assert.deepEqual(frames.map(frame => frame.operation.method), ['thread_family', 'thread_answer', 'file_changed']);
   for (const pending of state.peerPending.values()) pending.finish({ kind: 'error', error: 'unavailable' });
+});
+
+test('the registered frame names thread_answer and file_changed support only to agents that ask', async () => {
+  // 0.5 agents parse the registered frame strictly and disconnect on fields they do not know.
+  const h = await harness(); const config = await h.enroll();
+  const registered = (headers: Record<string, string>) => new Promise<any>(resolve => {
+    const agent = new FakeAgent(config, randomUUID(), { peers: true, messageChannels: true, headers });
+    agent.ws.on('message', data => { const frame = JSON.parse(data.toString()); if (frame.type === 'registered') { agent.close(); resolve(frame); } });
+  });
+  try {
+    const old = await registered({});
+    assert.equal('threadAnswers' in old, false); assert.equal('fileChanges' in old, false);
+    const current = await registered({ [THREAD_ANSWER_HEADER]: '1', [FILE_CHANGES_HEADER]: '1' });
+    assert.equal(current.threadAnswers, true); assert.equal(current.fileChanges, true);
+  } finally { await h.close(); }
 });
 
 test('thread_family lists the caller\'s relatives with thread metadata', async () => {

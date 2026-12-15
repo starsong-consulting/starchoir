@@ -4,7 +4,7 @@ import { ActionIcon } from './ActionIcon.tsx';
 import { CommandButton, IconButton, Tabs, tabPanelProps } from './CommandControls.tsx';
 import { ReloadStatusTarget } from './DeferredReload.tsx';
 
-type Tab = 'info' | 'manage' | 'activity';
+type Tab = 'info' | 'manage' | 'activity' | 'scratchpad';
 const TABS = [{ value: 'info', label: 'Info' }, { value: 'manage', label: 'Manage' }, { value: 'activity', label: 'Activity' }] as const;
 
 /**
@@ -12,11 +12,13 @@ const TABS = [{ value: 'info', label: 'Info' }, { value: 'manage', label: 'Manag
  * controls with their own state (scheduled reloads, history, uploads, workflow, migration) next to organization settings.
  * The drawer stays mounted while hidden so portals into it (the History button) and in-flight forms keep their state.
  */
-export function SessionPanel({ info, maintenance, manage, activity, migration, notes, records }: {
+export function SessionPanel({ info, maintenance, manage, activity, migration, notes, records, scratchpad }: {
   info: ReactNode; maintenance?: ReactNode; manage?: ReactNode; activity?: ReactNode;
-  migration?: ReactNode; notes?: ReactNode; records?: ReactNode;
+  migration?: ReactNode; notes?: ReactNode; records?: ReactNode; scratchpad?: ReactNode;
 }) {
   const [open, setOpen] = useState(false); const [tab, setTab] = useState<Tab>('info'); const [moving, setMoving] = useState(false);
+  const retainedScratchpad = useRef(scratchpad); if (scratchpad) retainedScratchpad.current = scratchpad;
+  const visibleTab = !scratchpad && tab === 'scratchpad' ? 'info' : tab;
   // Tab contents mount on first open and then stay: building them for every closed drawer on every update was slow.
   const [visited, setVisited] = useState(false); if (open && !visited) setVisited(true);
   const id = useId(); const root = useRef<HTMLDivElement>(null); const panel = useRef<HTMLElement>(null);
@@ -37,8 +39,8 @@ export function SessionPanel({ info, maintenance, manage, activity, migration, n
   const drawer = <aside ref={panel} id={id} className="nav-details-panel" aria-label="Session details panel" tabIndex={-1} hidden={!open}>
       <header className="sheet-header"><h2 className="nav-details-title">Session details</h2><IconButton icon="close" size="sm" label="Close session details" title="Close (Esc)" onClick={() => close()} /></header>
       <div className="sheet-body" hidden={moving}>
-        <Tabs label="Session detail sections" id={id} value={tab} onChange={setTab} tabs={TABS} />
-        <div className="sheet-panel" {...tabPanelProps(id, 'info')} hidden={tab !== 'info'}>{notes}{open && records}{visited && info}</div>
+        <Tabs label="Session detail sections" id={id} value={visibleTab} onChange={setTab} tabs={scratchpad ? [...TABS, { value: 'scratchpad' as const, label: 'Scratchpad' }] : TABS} />
+        <div className="sheet-panel" {...tabPanelProps(id, 'info')} hidden={visibleTab !== 'info'}>{notes}{open && records}{visited && info}</div>
         <div className="sheet-panel" {...tabPanelProps(id, 'manage')} hidden={tab !== 'manage'}>
           {(maintenance || migration) && <section className="sheet-section" aria-labelledby={`${id}-maintenance`}><h3 id={`${id}-maintenance`}>Maintenance</h3>
             <ReloadStatusTarget.Provider value={statusTarget}><div className="sheet-buttons">{maintenance}
@@ -48,6 +50,7 @@ export function SessionPanel({ info, maintenance, manage, activity, migration, n
           </section>}
           {visited && manage}
         </div>
+        {retainedScratchpad.current && <div className="sheet-panel" {...tabPanelProps(id, 'scratchpad')} hidden={!scratchpad || tab !== 'scratchpad'}>{visited && retainedScratchpad.current}</div>}
         <div className="sheet-panel" {...tabPanelProps(id, 'activity')} hidden={tab !== 'activity'}>{!visited ? null : activity || <p className="sheet-empty">No dashboard actions or activity for this session yet.</p>}</div>
       </div>
       <section ref={form} id={`${id}-migration`} className="sheet-panel sheet-migration" aria-label="Migration" tabIndex={-1} hidden={!moving}><CommandButton variant="ghost" size="sm" onClick={() => show(false)}><ActionIcon name="back" />Back</CommandButton>{migration}</section>

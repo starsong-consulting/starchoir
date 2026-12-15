@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { imageIdentity, thumbnail } from './thumbnail.ts';
 import { z } from 'zod';
 import { privateDir, readPrivate, writePrivate } from '../../protocol/src/local.ts';
-import { FILE_CHUNK_BYTES, FILE_UPLOAD_CHUNK_BYTES, FILE_MULTIPART_BYTES, SECRET_TTL_MS, fileOperation, type FileOperation, type FileResult } from '../../protocol/src/files.ts';
+import { FILE_CHUNK_BYTES, FILE_UPLOAD_CHUNK_BYTES, FILE_MULTIPART_BYTES, SECRET_TTL_MS, MAX_SCRATCHPAD_CHARS, fileOperation, type FileOperation, type FileResult } from '../../protocol/src/files.ts';
 /** The URL-safe form of a read `version`; see `fileToken` in the protocol. */
 export function versionToken(version: string) { return createHash('sha256').update(version).digest('hex').slice(0, 32); }
 const statVersion = (stat: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }) => `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
@@ -78,6 +78,7 @@ export function fileMime(bytes: Buffer, name: string): FileResult['mime'] {
 export class SessionFiles {
   private uploads = new Map<string, Upload>();
   readonly root: string;
+  readonly scratchpadPath: string;
   /** Directory for content-addressed thumbnails; hosts keep theirs in private state. */
   thumbnailCache?: string;
   private readonly privateState: string;
@@ -90,12 +91,15 @@ export class SessionFiles {
     stateDir = resolve(stateDir); this.privateState = stateDir; this.cwd = realpathSync(cwd);
     if (!this.access) this.thumbnailCache = join(stateDir, 'thumbnails');
     const conversation = createHash('sha256').update(localId).digest('hex');
+    this.scratchpadPath = join(stateDir, 'scratchpads', `${conversation}.md`);
     this.grantState = localId.startsWith('agy:') ? join(stateDir, 'session-grants', conversation) : stateDir;
     this.exportsFile = join(stateDir, `file-exports-${conversation}.json`);
     const uploads = join(stateDir, 'uploads'); this.root = join(uploads, conversation);
     const secrets = join(stateDir, 'secrets'); this.secretsRoot = join(secrets, conversation);
     if (this.access === true || this.access === 'preview') return;
     privateDir(stateDir); privateDir(uploads); privateDir(this.root);
+    privateDir(dirname(this.scratchpadPath));
+    try { writePrivate(this.scratchpadPath, '', true); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
     if (this.secrets) { privateDir(secrets); privateDir(this.secretsRoot); this.expireSecrets(); }
     this.expireUploads(new Set(this.references()));
     this.cleanupTimer = setInterval(() => { try { if (this.secrets) this.expireSecrets(); this.expireUploads(new Set(this.references())); } catch { /* Cleanup can retry on the next interval. */ } }, CLEANUP_INTERVAL_MS);
@@ -174,6 +178,8 @@ export class SessionFiles {
         !(this.access === 'attachments' && (raw.kind === 'upload' || raw.kind === 'upload_cancel' || raw.kind === 'secret'))) return { error: 'denied' };
     try {
       const operation = fileOperation.parse(raw);
+      if (operation.kind === 'scratchpad_read') { const text = readPrivate(this.scratchpadPath); return text.length <= MAX_SCRATCHPAD_CHARS ? { text } : { error: 'denied' }; }
+      if (operation.kind === 'scratchpad_write') { writePrivate(this.scratchpadPath, operation.text); return { complete: true }; }
       if (operation.kind === 'secret') {
         this.expireSecrets();
         if (readdirSync(this.secretsRoot).filter(name => name !== SECRET_INDEX).length >= 1000) return { error: 'denied' };

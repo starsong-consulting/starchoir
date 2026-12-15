@@ -6,7 +6,7 @@ import type { WakeupClient } from '../pi-extension/src/wakeups.ts';
 import type { HarnessKind } from '@starsong/agentic-toolkit/types';
 import type { NativeHarness } from '../protocol/src/native-harness.ts';
 
-export function nativeMessaging(options: Pick<StarchoirToolBackends, 'attention' | 'goals' | 'secret' | 'ask' | 'form' | 'focus' | 'workflows' | 'channels'> & {
+export function nativeMessaging(options: Pick<StarchoirToolBackends, 'attention' | 'goals' | 'secret' | 'ask' | 'form' | 'focus' | 'workflows' | 'channels' | 'sessionMail'> & {
   active(): boolean;
   harness?: NativeHarness;
   exportFolder?: (action: 'add' | 'remove' | 'list', path?: string) => string[];

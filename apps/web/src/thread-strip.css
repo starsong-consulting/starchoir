@@ -4,27 +4,27 @@
 .workspace-view[data-compact] .thread-menu-trigger { width:var(--h-sm); }
 .workspace-view[data-compact] .thread-menu-trigger > svg:last-child { display:none; }
 .thread-menu-trigger[data-unread]::after { content:''; position:absolute; inset-block-start:2px; inset-inline-end:2px; width:6px; height:6px; border-radius:50%; background:var(--accent); }
-.command-dialog.thread-family-sheet {
-  position:absolute; z-index:var(--layer-panel); display:flex; flex-direction:column; margin:0;
-  --dialog-w:31rem; width:min(var(--dialog-w),calc(100% - 2 * var(--s-2)));
+.command-popover.thread-family-sheet {
+  position:absolute; z-index:var(--layer-panel); display:flex; flex-direction:column; gap:var(--s-1); max-width:none;
+  --dialog-w:24rem; width:min(var(--dialog-w),calc(100% - 2 * var(--s-2)));
   right:clamp(var(--s-2),var(--anchor-end),calc(100% - var(--dialog-w) - var(--s-2)));
-  bottom:calc(var(--anchor-bottom) + var(--s-1)); max-height:calc(100% - var(--anchor-bottom) - var(--s-3));
-  border:1px solid var(--line-strong); border-radius:var(--r-2);
+  bottom:calc(var(--anchor-bottom) + var(--s-1)); max-height:min(24rem,calc(100% - var(--anchor-bottom) - var(--s-3)));
 }
-.thread-family-sheet .dialog-header h2 { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.thread-family-sheet .dialog-body { gap:var(--s-2); padding:var(--s-2) var(--s-3) max(var(--s-3),env(safe-area-inset-bottom)); }
+.thread-sheet-header { display:flex; align-items:center; gap:var(--s-1); padding:0 0 0 var(--s-2); }
+.thread-sheet-header h2 { flex:1; min-width:0; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:var(--t-sm); font-weight:var(--w-medium); }
+.thread-sheet-body { display:flex; flex-direction:column; gap:var(--s-1); min-height:0; overflow:auto; overscroll-behavior:contain; }
 .thread-family-sheet input[type=search] { position:sticky; top:0; z-index:1; width:100%; }
 .thread-sheet-tree,.thread-sheet-tree ul { margin:0; padding:0; list-style:none; }
-.thread-sheet-tree ul { margin-inline-start:var(--s-4); padding-inline-start:var(--s-2); border-inline-start:1px solid var(--line); }
+.thread-sheet-tree ul { margin-inline-start:var(--s-3); padding-inline-start:var(--s-1); border-inline-start:1px solid var(--line); }
 .thread-sheet-tree ul ul ul ul { margin-inline-start:0; }
-.thread-sheet-row { display:flex; align-items:center; gap:var(--s-3); width:100%; min-height:48px; padding:var(--s-2) var(--s-3); border:0; border-radius:var(--r-2); background:transparent; color:var(--text); text-align:start; }
-.thread-sheet-row:hover { background:var(--hover); }
+.thread-sheet-row { display:flex; align-items:center; gap:var(--s-2); width:100%; min-height:var(--h-md); padding:0 var(--s-2); border:0; border-radius:var(--r-1); background:transparent; color:var(--text); font:inherit; font-size:var(--t-sm); text-align:start; }
+.thread-sheet-row:is(:hover,:focus-visible) { background:var(--accent-tint); color:var(--accent-ink); }
 .thread-sheet-row[aria-current] { background:var(--selected); color:var(--accent-ink); }
-.thread-sheet-row .harness-mark { width:16px; height:16px; }
-.thread-sheet-identity { flex:1; display:grid; min-width:0; gap:var(--s-0); }
-.thread-sheet-title { font-weight:var(--w-medium); white-space:normal; overflow-wrap:anywhere; }
-.thread-sheet-identity small { display:flex; align-items:center; gap:var(--s-1); color:var(--muted); font-size:var(--t-xs); }
-.thread-sheet-identity .status-dot { flex:none; width:7px; height:7px; }
+.thread-sheet-row .harness-mark { flex:none; width:14px; height:14px; }
+.thread-sheet-row .status-dot { flex:none; width:7px; height:7px; }
+.thread-sheet-row .action-icon { flex:none; width:14px; height:14px; }
+.thread-sheet-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media (pointer:coarse) { .thread-sheet-row { min-height:var(--touch-target, 44px); } }
 @media (max-width:700px) {
   .thread-sheet-tree ul { margin-inline-start:var(--s-2); }
   .thread-family-sheet input[type=search] { font-size:1rem; }

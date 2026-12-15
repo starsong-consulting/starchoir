@@ -77,6 +77,10 @@ export interface WorkspaceView {
   expanded?: boolean;
   setExpanded?: (expanded: boolean) => void;
   close?: () => void;
+  /** Open this view in a browser window of its own; false when the browser blocked it. The pane then closes here. */
+  popOut?: () => boolean;
+  /** In a popped-out window: hand this view back to the window that opened it. */
+  popIn?: () => void;
 }
 
 export interface WorkspaceArrangement { id: number; mode: Arrangement | 'equalize-columns' | 'equalize-rows'; family?: { parent: string; threads: string[] } }
@@ -98,6 +102,7 @@ function reconcile(root: WorkspaceLayout, views: WorkspaceView[], focused: strin
     if (!tileFor(next, view.id)) {
       const requested = view.placement;
       const placement: PlacementRequest = requested && (requested.even || tileFor(next, requested.beside)) ? requested
+        : view.kind === 'file' && view.fileAsTab && tileFor(next, focused) ? { beside: focused, where: 'tab' }
         : view.kind === 'file' && previousFile ? { beside: previousFile, where: 'tab' }
         : { beside: view.kind === 'file' && tileFor(next, focused) ? focused : 'main', where: view.kind === 'file' && view.fileAsTab ? 'tab' : 'right' };
       next = applyPlacement(next, view.id, placement);
@@ -178,6 +183,11 @@ function WorkspaceSurface({ view, group, bounds, views, groups, focused, miniTar
     activate(id);
     if (focused) window.requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>('.workspace-tabs [role=tab]')].find(tab => tab.id === tabId('workspace', id) && !tab.closest('[hidden]'))?.focus());
   }
+  // Handing back the window's only view closes the window; otherwise just that view leaves.
+  function popInView(target: WorkspaceView) {
+    target.popIn?.();
+    if ([...views.values()].filter(item => !item.parked && item.id !== target.id).length) target.close?.(); else window.close();
+  }
   const acceptsDrop = (event: React.DragEvent) => event.dataTransfer.types.includes(VIEW_DRAG) || !!dropSession && hasSessionDrag(event.dataTransfer);
   function dragView(id: string, transfer: DataTransfer) { transfer.effectAllowed = 'move'; transfer.setData(VIEW_DRAG, id); }
   const [tabDrop, setTabDrop] = React.useState<{ target: string; after: boolean }>();
@@ -191,7 +201,11 @@ function WorkspaceSurface({ view, group, bounds, views, groups, focused, miniTar
   const openGroups: MenuGroup[] = [
 { label: 'Open another session', iconRow: true, entries: sessionDestinations.map(({ where, label, icon }) => ({ label, icon, run: () => add(view.id, where), furtherInput: true })) },
           ...(tabbed ? [{ label: 'Split this tab', iconRow: true, entries: splitDirections.map(where => ({ label: `Move tab ${where}`, icon: `move-tab-${where}` as const, run: () => move(view.id, view.id, where) })) }] : []),
-          ...(groups.length > 1 ? [{ label: 'Move to pane as tab', entries: groups.filter(item => item !== group).map(item => ({ label: views.get(item.active)!.title, run: () => move(view.id, item.active, 'tab') })) }] : [])
+          ...(groups.length > 1 ? [{ label: 'Move to pane as tab', entries: groups.filter(item => item !== group).map(item => ({ label: views.get(item.active)!.title, run: () => move(view.id, item.active, 'tab') })) }] : []),
+          ...(view.popOut || view.popIn ? [{ label: 'Window', entries: [
+            ...(view.popOut ? [{ label: 'Pop out to window', icon: 'open-window' as const, run: () => { if (view.popOut!()) view.close?.(); } }] : []),
+            ...(view.popIn ? [{ label: 'Pop in to the opening window', icon: 'pop-in' as const, run: () => popInView(view) }] : []),
+          ] }] : [])
   ];
   // With tabs the session's own actions sit in a row at the top of the tab's content; the header row holds tabs and pane controls.
   const [sessionSlot, setSessionSlot] = React.useState<HTMLElement | null>(null);
@@ -305,7 +319,8 @@ export function WorkspaceTiles({ views: incoming, onEmpty, restore, remember, co
   const expandedView = selectedTile?.views.map(id => byId.get(id)).find(view => view?.expanded);
   const expanded = selectedTile && (expandedView || selectedTile.id === maximized) ? selectedTile : undefined;
   const narrow = window.innerWidth <= MIN_PHONE_WIDTH;
-  const previewPlacement = narrow ? 'tab' : authored.length === 1 && bounds.width >= 780 ? 'split' : 'float';
+  // Previews open as a tab in the pane they were opened from, like any other view.
+  const previewPlacement: PreviewPlacement = 'tab';
   React.useLayoutEffect(() => { onPreviewPlacement?.(previewPlacement); }, [onPreviewPlacement, previewPlacement]);
   const { groups, dividers } = projectWorkspace(expanded ?? visible, bounds, preferred, narrow);
   const active = groups.some(group => group.tile.active === preferred) ? preferred : groups[0]?.tile.active ?? activeView(visible);

@@ -21,10 +21,18 @@ function SettingsDialog({ sections, returnFocus, close }: { sections: SettingsSe
   const [active, setActive] = React.useState(sections[0]?.id ?? ''); const id = React.useId();
   const current = sections.find(section => section.id === active) ?? sections[0];
   const openSession = React.useContext(OpenSessionLink);
+  const [narrow, setNarrow] = React.useState(() => window.innerWidth <= 700);
+  React.useEffect(() => {
+    const resize = () => setNarrow(window.innerWidth <= 700);
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
   return <CommandDialog title="Settings" size="lg" className="settings-dialog" returnFocus={returnFocus} onClose={close}>
-    <Tabs label="Settings sections" orientation="vertical" id={id} value={current?.id ?? ''} onChange={setActive}
-      tabs={sections.map(section => ({ value: section.id, label: section.label, icon: section.icon, badge: section.warning && <span className="sidebar-controls-warning" title="Needs attention"><span className="sr-only">Needs attention</span></span> }))} />
-    {current && <div key={current.id} className="settings-panel" {...tabPanelProps(id, current.id)}>
+    {narrow ? <label className="settings-jump">Section<select className="command-field" value={current?.id} onChange={event => setActive(event.target.value)}>
+      {sections.map(section => <option key={section.id} value={section.id}>{section.label}{section.warning ? ' (needs attention)' : ''}</option>)}
+    </select></label> : <Tabs label="Settings sections" orientation="vertical" manual id={id} value={current?.id ?? ''} onChange={setActive}
+      tabs={sections.map(section => ({ value: section.id, label: section.label, icon: section.icon, badge: section.warning && <span className="sidebar-controls-warning" title="Needs attention"><span className="sr-only">Needs attention</span></span> }))} />}
+    {current && <div key={current.id} className="settings-panel" {...(narrow ? { role: 'region', 'aria-label': current.label } : tabPanelProps(id, current.id))}>
       <OpenSessionLink.Provider value={(href, from) => {
         if (!openSession?.(href, from)) return false;
         close(); return true;

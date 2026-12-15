@@ -9,8 +9,8 @@ type Files = React.ContextType<typeof FileContext>;
  * A composer that sends one message to the Dispatcher. It keeps the text itself, so typing never re-renders the dashboard behind it.
  * `files` is the running Dispatcher's upload target; before it runs, attaching explains why it is unavailable.
  */
-export function DispatcherAsk({ ask, busy, close, files }: { ask: (text: string) => Promise<boolean>; busy: boolean; close: () => void; files: Files }) {
-  const [text, setText] = React.useState('');
+export function DispatcherAsk({ ask, busy, close, files, initialText = '' }: { ask: (text: string) => Promise<boolean>; busy: boolean; close: () => void; files: Files; initialText?: string }) {
+  const [text, setText] = React.useState(initialText);
   const submit = () => { const message = text.trim(); if (message && !busy) void ask(message).then(sent => { if (sent) close(); }); };
   return <CommandDialog title="Ask the Dispatcher" size="md" onClose={close}>
     <form className="dispatcher-ask" onSubmit={event => { event.preventDefault(); submit(); }}>

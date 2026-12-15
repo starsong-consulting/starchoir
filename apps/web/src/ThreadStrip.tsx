@@ -74,7 +74,6 @@ function ThreadFamilySheet<T extends ThreadSession>({ main, threads, selected, a
 }) {
   const pane = anchor.closest<HTMLElement>('.workspace-pane-body') ?? anchor.ownerDocument.body;
   const sheet = React.useRef<HTMLDivElement>(null);
-  const titleId = React.useId();
   React.useLayoutEffect(() => {
     const panel = sheet.current!;
     function place() {
@@ -117,24 +116,22 @@ function ThreadFamilySheet<T extends ThreadSession>({ main, threads, selected, a
     const label = [title, stateNames[state.kind], badge === 'Report' ? 'report pending' : badge?.toLowerCase(), row.thread?.ephemeral && 'ephemeral', row.thread?.done && 'reported done'].filter(Boolean).join(', ');
     return <li key={row.id}>
       <button type="button" className="thread-sheet-row" aria-current={current ? 'page' : undefined} data-initial-focus={current || undefined}
-        aria-label={label} title={creator ?? title} onClick={() => onSelect(row)}>
-        <HarnessMark harness={harness} />
-        <span className="thread-sheet-identity"><span className="thread-sheet-title">{title}</span>
-          <small><StatusDot status={state.kind} />{row === main && 'Main · '}{harnessLabel(harness)} · {threadStateName(state.kind)}{row.thread?.ephemeral && ' · Ephemeral'}{row.thread?.done && ' · Reported done'}</small>
-        </span>
+        aria-label={label} title={[title, `${row === main ? 'Main · ' : ''}${harnessLabel(harness)} · ${threadStateName(state.kind)}${row.thread?.ephemeral ? ' · Ephemeral' : ''}${row.thread?.done ? ' · Reported done' : ''}`, creator].filter(Boolean).join('\n')} onClick={() => onSelect(row)}>
+        <StatusDot status={state.kind} /><HarnessMark harness={harness} />
+        <span className="thread-sheet-title">{title}</span>
         {badge && <Chip tone="info">{badge}</Chip>}{current && <ActionIcon name="check" />}
       </button>
       {!!nested?.length && <ul>{nested}</ul>}
     </li>;
   }
   const root = branch(main);
-  return createPortal(<div ref={sheet} className="command-dialog thread-family-sheet" role="dialog" aria-labelledby={titleId}
+  return createPortal(<div ref={sheet} className="command-popover thread-family-sheet" role="dialog" aria-label={`Threads in ${threadTitle(main)}`}
     onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); close(); } }}>
-    <header className="dialog-header"><h2 id={titleId}>Threads in {threadTitle(main)}</h2>
-      {onNew && <CommandButton size="sm" onClick={onNew}><ActionIcon name="branch" />New thread</CommandButton>}
-      <IconButton icon="close" label="Close threads" size="sm" onClick={close} />
+    <header className="thread-sheet-header"><h2 aria-hidden="true" title={`Threads in ${threadTitle(main)}`}>Threads</h2>
+      {onNew && <CommandButton size="sm" variant="ghost" onClick={onNew}><ActionIcon name="branch" />New thread</CommandButton>}
+      <IconButton icon="close" label="Close threads" size="xs" onClick={close} />
     </header>
-    <div className="dialog-body">
+    <div className="thread-sheet-body">
     {threads.length > 5 && <input type="search" placeholder="Find a thread" aria-label="Find a thread" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => {
       if (event.key === 'ArrowDown') { event.preventDefault(); tree.current?.querySelector('button')?.focus(); }
     }} />}

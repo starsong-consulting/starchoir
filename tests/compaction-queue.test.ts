@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { AgentClient } from '../packages/pi-extension/src/client.ts';
 import { FakeAgent, harness, until } from '../packages/test-fixtures/fakes.ts';
 import { nextSteering } from '../apps/web/src/steering.ts';
 
@@ -45,4 +46,36 @@ test('completed compaction releases its guard when the invocation receipt arrive
     agent.result(agent.commands[0]); await until(() => h.app.inventory().commands.some(command => command.id === agent.commands[0].id && command.status === 'invoked'));
     assert.equal((await send('steer')).status, 202); await until(() => agent.commands.length === 2); agent.result(agent.commands[1]);
   } finally { agent.close(); await h.close(); }
+});
+
+test('agents that hold input through compaction receive steering and follow-ups while a prompt still waits', async () => {
+  const h = await harness(1000); const config = await h.enroll();
+  const agent = new FakeAgent(config, randomUUID(), { advancedControls: true, autoHeartbeat: false, headers: { 'x-starchoir-compaction-hold': '1' } });
+  try {
+    await until(() => agent.registered); await h.login(); const session = h.app.inventory().sessions[0].id;
+    const send = (kind: string) => h.request('/api/control', { id: randomUUID(), session, requestedAt: Date.now(), control: kind === 'compact' ? { kind } : { kind, text: 'Held through compaction' } });
+    assert.equal((await send('compact')).status, 202); await until(() => agent.commands.length === 1);
+    assert.equal((await send('prompt')).status, 409);
+    assert.equal((await send('steer')).status, 202); assert.equal((await send('follow_up')).status, 202);
+    await until(() => agent.commands.length === 3);
+    assert.deepEqual(agent.commands.slice(1).map(command => command.control.kind), ['steer', 'follow_up']);
+    for (const command of agent.commands) agent.result(command);
+  } finally { agent.close(); await h.close(); }
+});
+
+test('input an agent still holds after the command lifetime stays accepted until its result arrives', { timeout: 60_000 }, async () => {
+  const h = await harness(1000); const config = await h.enroll();
+  let release!: (outcome: 'invoked') => void; const held = new Set<string>();
+  const client = new AgentClient({ config, runtime: randomUUID(), status: () => {}, compactionHold: true, summary: () => ({ localId: 'held', cwd: '/held', name: 'Held', state: 'compacting', pending: true }),
+    execute: command => { held.add(command.id); return new Promise(resolve => { release = outcome => { held.delete(command.id); resolve(outcome); }; }); },
+    receipts: commands => commands.map(command => ({ ...command, outcome: held.has(command.id) ? null : 'invoked' as const })) });
+  try {
+    client.start(); await until(() => h.app.inventory().sessions.some(session => session.status === 'online'), 5000); await h.login();
+    const session = h.app.inventory().sessions[0].id, id = randomUUID();
+    assert.equal((await h.request('/api/control', { id, session, requestedAt: Date.now(), control: { kind: 'follow_up', text: 'Held past the lifetime' } })).status, 202);
+    await until(() => held.has(id), 5000);
+    const status = () => h.app.inventory().commands.find(command => command.id === id)?.status;
+    for (const end = Date.now() + 40_000; Date.now() < end;) { assert.equal(status(), 'accepted'); await new Promise(resolve => setTimeout(resolve, 250)); }
+    release('invoked'); await until(() => status() === 'invoked', 5000);
+  } finally { client.stop(); await h.close(); }
 });

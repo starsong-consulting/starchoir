@@ -34,6 +34,19 @@ export function projectPace(points: readonly PacePoint[], resetsAt: number, now:
     provisional: weight < 2 * PRIOR_WEIGHT, ...(runOutAt !== undefined && runOutAt < resetsAt ? { runOutAt } : {}) };
 }
 
+export function resetDelta(pace: PaceProjection, reset: number) {
+  if (pace.runOutAt !== undefined) {
+    if (!pace.rate) return 'Full';
+    const minutes = Math.max(1, Math.round((reset - pace.runOutAt) / 60_000));
+    if (minutes < 60) return `-${minutes}m`;
+    const hours = Math.round(minutes / 60);
+    if (hours < 24) return `-${hours}h`;
+    return `-${Math.floor(hours / 24)}d` + (hours % 24 ? ` ${hours % 24}h` : '');
+  }
+  const left = 100 - pace.atReset;
+  return left <= 0 ? '0%' : left < .5 ? '+<1%' : `+${Math.round(left)}%`;
+}
+
 export function forecastRange(pace: PaceProjection) {
   const low = Math.floor(Math.min(100, pace.lowAtReset)), high = Math.ceil(Math.min(100, pace.highAtReset));
   return low === high ? `${low}%` : `${low}–${high}%`;

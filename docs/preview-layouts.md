@@ -116,9 +116,8 @@ file to the layout: media joins the comparison, anything else gets its own frame
 A rearranged layout is remembered in the browser for its conversation and comes back
 when the layout is opened again, until the layout file itself changes.
 
-A layout opens docked beside the conversation, in the wider part of the
-split. "Expand preview" (or a double-click on the window's title bar) fills the
-workspace; undocked, it floats in a larger window than a single file.
+A layout opens as a tab in the pane it was opened from. "Expand preview" (or a
+double-click on the window's title bar) fills the workspace.
 
 Audio shows a waveform: click or drag it to seek, or focus it and use the arrow keys.
 The takes of a comparison share one time scale, and with "Same position" every waveform

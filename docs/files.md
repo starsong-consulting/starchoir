@@ -14,13 +14,28 @@ appears in your message right away, with a card showing progress. When you send,
 the markers become links to the uploaded files, and the message waits until the
 uploads finish. Uploading alone does not start a turn.
 
+Pasted and dropped PNG, JPEG, and WebP images over 2048 pixels on their longest
+edge or over 4 MiB are resized or recompressed in the browser when possible
+before upload starts. If the attachment is handed off before preparation finishes,
+the original is uploaded. GIFs, SVGs, and files chosen with the paperclip are
+unchanged.
+
 Uploads continue when you switch sessions, and can be paused and resumed. If the
 page reloads during an upload, the message is held: recall it, choose the same
-file again, and the upload resumes where it stopped.
+file again, and the upload resumes where it stopped. If the image was resized,
+the browser prepares it again and checks the resulting bytes before resuming.
 
 Uploaded files are private to the session user (mode 0600). Unfinished uploads
 are removed after ten minutes and finished ones after 24 hours, unless the Pi
 conversation still links them. Copy a file elsewhere if you need it longer.
+
+## Scratchpad
+
+Supported sessions have a Scratchpad tab in session details. The operator and
+agent can edit the same Markdown file in the agent's private state directory,
+outside the working repository. The agent receives its path in its Starchoir
+instructions. Save notes to write them; the last write wins. Unsaved editor text
+is not replaced by updates from the agent. Notes are limited to 32,768 characters.
 
 ## Previews
 
@@ -29,8 +44,17 @@ absolute path, opens a preview pane with a download button. Agents write these
 links when they mention files. Relative links inside a Markdown document resolve
 from the directory containing that document.
 
+**Refresh preview** in a file preview loads the file again. When the session that
+shares the file changes it after the preview loaded, the preview says "... has
+changed since you opened it" with a **Refresh** button. Write and edit tool calls
+count automatically; a session that changes files another way, such as a render
+or build, tells the dashboard with `mark_file_changed`.
+
 Select **Reply** in a file preview to comment on it. Open other files from the
-same session to add more comments. **Review others** lets you edit the batch.
+same session to add more comments. In an audio or video preview, each time you
+start writing the comment begins a new line with the playback position, such as
+`[1:15]`, so the session knows which moment you mean. **Review others** lets you
+edit the batch.
 Select **Send** or press Cmd/Ctrl+Enter to send one message with the file paths
 and comments to the session named beside the button. Send before reloading the
 page: unsent comments stay in the current tab's memory.

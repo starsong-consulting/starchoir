@@ -5,6 +5,7 @@ import { wakeupCapabilities, type WakeupClient } from '../../pi-extension/src/wa
 import { LINKED_FILE_GUIDANCE } from '../../pi-extension/src/file-presentation.ts';
 import { fitsPeerText, type PeerOperation, type PeerResult } from './peers.ts';
 import type { RecordResult } from './conversation-records.ts';
+import type { SessionMailResult } from './agent-mail.ts';
 import { MAX_WORKFLOW_BODY, WORKFLOW_SCOPES, type WorkflowResult } from './workflows.ts';
 import { CHANNEL_SEVERITIES, MAX_CHANNEL_NOTE, MAX_CHANNEL_SUMMARY, MAX_CHANNEL_TITLE, type ChannelResult } from './channels.ts';
 import { ATTENTION_DESCRIPTION } from '../../pi-extension/src/attention.ts';
@@ -47,6 +48,7 @@ export interface StarchoirToolBackends {
   peerReads?: boolean;
   intercom?(): IntercomBackend | undefined;
   records?(op: Record<string, unknown>, signal?: AbortSignal): Promise<RecordResult | undefined>;
+  sessionMail?(op: Record<string, unknown>, signal?: AbortSignal): Promise<SessionMailResult | undefined>;
   archive?(query: ArchiveQuery): unknown;
   /** Coordinator workflow library operations for this conversation. */
   workflows?(op: Record<string, unknown>, signal?: AbortSignal): Promise<WorkflowResult | undefined>;
@@ -101,6 +103,7 @@ const THREAD_NOTES = {
   family: { unsupported: THREADS_UNSUPPORTED },
   message: { unsupported: THREADS_UNSUPPORTED, not_found: NOT_IN_FAMILY, invalid: 'Not sent: the target is this session itself, or the localId exists on two machines and needs machine.' },
   report: { unsupported: THREADS_UNSUPPORTED, not_found: 'Not sent: this session has no parent session, so there is nobody to report to.' },
+  answer: { unsupported: THREADS_UNSUPPORTED, not_found: 'Not answered: that question is no longer open in one of your own threads.', invalid: 'Not answered: give either answers or forward=true, with option indexes that exist and custom text only where the question allows it.', unavailable: 'Not answered: the thread is not connected right now.' },
   move: { unsupported: THREADS_UNSUPPORTED, not_found: 'Not moved: that session is not below you in your thread family.', invalid: 'Not moved: the move would make a session its own ancestor, or a localId exists on two machines and needs machine.' },
   rename: { unsupported: THREADS_UNSUPPORTED, not_found: NOT_IN_FAMILY, invalid: 'Not renamed: that localId exists on two machines and needs machine.' },
   switch: { unsupported: 'This coordinator does not support session switching yet.', invalid: 'Specify another session and a harness, a provider/model, or both. Use hold only when changing harness. If models are listed, choose an exact name.', denied: 'The target must be a descendant or share your workspace or project.' },
@@ -121,6 +124,22 @@ export function starchoirCapabilities(backends: StarchoirToolBackends): Capabili
       value: { type: 'object', additionalProperties: false, required: ['workspaceId', 'boardId', 'cardId'], properties: { workspaceId: identifier, boardId: identifier, cardId: identifier, label: text } },
     }, ['action']),
     async (args, ctx) => await records(args, ctx.signal) ?? { kind: 'error', error: 'unavailable' }));
+  if (backends.sessionMail) {
+    const run = async (op: Args, signal?: AbortSignal) => await backends.sessionMail!(op, signal) ?? { error: 'unavailable' };
+    const recipients = { type: 'array', items: text } as const;
+    defs.push(
+      capability('mail_permissions', 'Check mail permissions', 'read',
+        'List direct send permissions for this Starchoir conversation only, or check a previous permission request by request_id. An empty recipient means all recipients on that account.',
+        object({ request_id: count(1) }), (args, ctx) => run(args.request_id ? { action: 'status', request_id: args.request_id } : { action: 'list' }, ctx.signal)),
+      capability('mail_request_permission', 'Request direct sending', 'write',
+        'Ask the operator to allow direct sending for this session on an Agent Mail account. Give the account alias, reason and one exact recipient. Omit recipient only when all recipients are needed. The operator chooses the duration, including until revoked. Check request_id with mail_permissions.',
+        object({ account: text, recipient: text, reason: { ...text, maxLength: 500 } }, ['account', 'reason']),
+        (args, ctx) => run({ ...args, action: 'request' }, ctx.signal)),
+      capability('mail_send', 'Send session email', 'write',
+        'Send a plain text email using the direct send permission of this session. All To, Cc and Bcc recipients need coverage. This sends immediately, without review. If uncertain, do not resend.',
+        object({ account: text, to: recipients, cc: recipients, bcc: recipients, subject: text, text }, ['account', 'to', 'subject', 'text']),
+        (args, ctx) => run({ ...args, action: 'send' }, ctx.signal)));
+  }
   if (backends.workflows) {
     const run = async (op: Record<string, unknown>, signal?: AbortSignal) => await backends.workflows!(op, signal) ?? { kind: 'error', error: 'unavailable' };
     const workflowName = { type: 'string', minLength: 1, maxLength: 64, pattern: '^[a-z0-9][a-z0-9-]*$' } as const satisfies JsonSchemaProperty;
@@ -224,6 +243,7 @@ export function starchoirCapabilities(backends: StarchoirToolBackends): Capabili
     );
     const thread = async (op: PeerOperation, signal: AbortSignal | undefined, notes: ThreadNotes) => {
       const value = await peer(op, signal);
+      if (value.kind === 'error' && value.profiles) return { ...value, note: 'Unknown repository profile. Choose one of the returned profile keys.' };
       return value.kind === 'error' && notes[value.error] ? { ...value, note: notes[value.error] } : value;
     };
     const member = { type: 'string', minLength: 1, maxLength: 128 } as const satisfies JsonSchemaProperty;
@@ -257,6 +277,10 @@ export function starchoirCapabilities(backends: StarchoirToolBackends): Capabili
         "Show the user a short notification in the Starchoir dashboard, and as a push notification on devices that enabled them when no dashboard is in front. Use it to report a result or that something is ready without opening a pane, for example \"Session Foo is ready\". text is plain, at most 300 characters. localId (and optionally machine) links a session the user can open from the notification. Returns pushed: true when it went out as a push.",
         object({ text: { type: 'string', minLength: 1, maxLength: 300 }, localId: text, machine: uuid }, ['text']),
         (args, ctx) => peer({ method: 'notify', text: args.text, ...(args.localId ? { localId: args.localId } : {}), ...(args.machine ? { machine: args.machine } : {}) }, ctx.signal)),
+      capability('mark_file_changed', 'Mark files changed', 'write',
+        'Tell the dashboard that files changed, so an open preview of them offers a refresh. Your write and edit tools do this automatically; use it after changing files another way, such as a render, build or script. Paths are absolute or relative to your working directory.',
+        object({ paths: { type: 'array', description: 'One to twenty file paths.', items: { type: 'string', minLength: 1, maxLength: 4096 } } }, ['paths']),
+        (args, ctx) => peer({ method: 'file_changed', id: ctx.invocationId, paths: args.paths }, ctx.signal)),
       capability('search_sessions', 'Search sessions', 'read',
         "Search all Starchoir conversations your workspace can see, running or stopped, by title, directory and transcript text: the same search as the dashboard search box. Use it to find an earlier session or where something was discussed. Returns a page of matches (limit per page, default 10), newest relevant first, each with localId, machine, whether it is running and a short excerpt; pass a returned nextOffset as offset for the next page. Follow up with open_session, resume_session or the peer history tools. hiddenByWorkspace counts sessions your workspace rules leave out: they exist, so ask the operator for access instead of concluding a session does not exist. Sessions of your own thread family are always included.",
         object({ query: text, limit: count(1), offset: count(0) }, ['query']),
@@ -271,10 +295,10 @@ export function starchoirCapabilities(backends: StarchoirToolBackends): Capabili
         (args, ctx) => peer({ method: 'status', id: args.id }, ctx.signal)),
       capability('thread_create', 'Start thread', 'write',
         `Start a child conversation visible in the dashboard. Durable by default. Choose ephemeral for a thread that should end and archive after its own explicit done report once idle. ${THREAD_CREATION_GUIDANCE} Never launch a standalone harness or native-host through the shell or tmux. mode=fork continues from this conversation's history (at: entry id, default latest), with an optional brief; a different harness uses a handoff. mode=brief starts fresh and requires brief. harness, model, and thinking are optional. status=starting means the process is launching, not that its model or brief was accepted. Check thread_family with startup=true for a rejected model. The brief is not sent on the default model if selection fails.`,
-        object({ role: { type: 'string', enum: ['implementation', 'research', 'review'], description: 'For an enabled lead profile, start a visible worker using its configured model and instructions. Use mode=brief and omit harness, model and thinking.' }, mode: { type: 'string', enum: ['fork', 'brief'] }, ephemeral: { type: 'boolean', description: 'Auto-end and archive after a done report and idle. History is kept.' }, id: uuid, title, at: identifier, brief: { type: 'string', minLength: 1, description: 'Required for mode=brief. NONSECRET text, at most 24 KiB.' },
+        object({ role: { type: 'string', enum: ['implementation', 'research', 'review'], description: 'For an enabled lead profile, start a visible worker using its configured model and instructions. Use mode=brief and omit harness, model and thinking.' }, profile: { type: 'string', minLength: 1, maxLength: 64, description: 'Repository profile key. Use mode=brief; omit role, harness, model and thinking.' }, mode: { type: 'string', enum: ['fork', 'brief'] }, ephemeral: { type: 'boolean', description: 'Auto-end and archive after a done report and idle. History is kept.' }, id: uuid, title, at: identifier, brief: { type: 'string', minLength: 1, description: 'Required for mode=brief. NONSECRET text, at most 24 KiB.' },
           harness: { type: 'string', enum: ['pi', ...nativeHarness.options], description: 'Defaults to your own harness, not Pi. Set pi for provider/model names such as openrouter/... or anthropic/....' }, model: { type: 'string', minLength: 3, maxLength: 600, description: 'provider/model, spelled exactly as the dashboard model picker lists it. An unknown name is refused with the closest valid models (models in the error); the thinking level is the separate thinking argument, never a suffix of the model. Choose the one that matches what the operator asked for and call again.' }, thinking: { type: 'string', enum: [...THINKING_LEVELS], description: 'Thinking level supported by the target model.' } }, ['mode']),
         (args, ctx) => args.mode === 'brief' && !args.brief ? { kind: 'error', error: 'invalid', note: 'mode=brief needs a brief.' }
-          : thread({ method: 'thread_create', id: messageId(args, ctx), mode: args.mode, ...(args.role ? { role: args.role } : {}), ...(args.ephemeral ? { ephemeral: true } : {}), ...(args.title ? { title: args.title } : {}), ...(args.at ? { at: args.at } : {}), ...(args.brief ? { brief: args.brief } : {}), ...(args.harness ? { harness: args.harness } : {}), ...(args.model ? { model: args.model } : {}), ...(args.thinking ? { thinking: args.thinking } : {}) } as PeerOperation, ctx.signal, THREAD_NOTES.create)),
+          : thread({ method: 'thread_create', id: messageId(args, ctx), mode: args.mode, ...(args.role ? { role: args.role } : {}), ...(args.profile ? { profile: args.profile } : {}), ...(args.ephemeral ? { ephemeral: true } : {}), ...(args.title ? { title: args.title } : {}), ...(args.at ? { at: args.at } : {}), ...(args.brief ? { brief: args.brief } : {}), ...(args.harness ? { harness: args.harness } : {}), ...(args.model ? { model: args.model } : {}), ...(args.thinking ? { thinking: args.thinking } : {}) } as PeerOperation, ctx.signal, THREAD_NOTES.create)),
       capability('thread_family', 'Thread family', 'read',
         "List this conversation's thread family: itself, its parent session, the root session, its own threads (children) and its sibling threads. Each entry has the address (machine, localId), name, title, harness, state (idle, working, waiting_for_user or ended), pending, lastActivity, the latest report (at, excerpt, seen), archived and tags (system tags the coordinator assigned, such as role; you cannot change them; threads inherit some), plus session and runtime for the current runtime only. machine + localId work with remote_message, remote_reply, remote_message_status, remote_history, resume_session and end_session. No transcripts.",
         object({ lifecycle: { type: 'boolean', description: 'Include ephemeral and reported-done flags.' }, startup: { type: 'boolean', description: 'Include the requested model on threads whose startup model could not be applied.' } }), (args, ctx) => thread({ method: 'thread_family', ...(args.lifecycle ? { lifecycle: true } : {}), ...(args.startup ? { startup: true } : {}) }, ctx.signal, THREAD_NOTES.family)),
@@ -286,6 +310,12 @@ export function starchoirCapabilities(backends: StarchoirToolBackends): Capabili
         "Report from a thread to its parent session: the result or the state of the work this thread was started for, in NONSECRET Markdown. Delivered to the parent as a follow-up and kept as this thread's latest report in the dashboard. Set done=true to say you think the assignment is complete. For an ephemeral thread this also requests idle-only end and archive. Leave done unset for blocked work. An ended parent is never resumed: the report is held until it runs again. Check remote_message_status with the returned id; retry with the same id after checking status, since ids make retries safe.",
         object({ text, id: uuid, done: { type: 'boolean', description: 'The assignment is complete.' } }, ['text']),
         (args, ctx) => message({ method: 'thread_report', ...(args.done ? { done: true } : {}), id: messageId(args, ctx), text: args.text, requestedAt: Date.now() }, ctx.signal, THREAD_NOTES.report)),
+      capability('thread_answer', 'Answer thread question', 'write',
+        "Answer the open question of one of your own threads, which it sent you as a message naming the question id, or forward it to the operator with forward=true when the decision is theirs. answers holds one entry per question you answer: questionIndex, selected option indexes, and custom text where no option fits. The operator can also answer the question in the dashboard; the first answer wins.",
+        object({ to: member, machine: uuid, question: uuid,
+          answers: { type: 'array', description: 'One to four entries.', items: { type: 'object', additionalProperties: false, required: ['questionIndex', 'selected'], properties: { questionIndex: { type: 'integer', minimum: 0, maximum: 3 }, selected: { type: 'array', description: 'Up to four option indexes.', items: { type: 'integer', minimum: 0, maximum: 3 } }, custom: { type: 'string', maxLength: 4000 } } } },
+          forward: { type: 'boolean', description: 'Pass the question to the operator instead of answering it.' } }, ['to', 'question']),
+        (args, ctx) => thread({ method: 'thread_answer', to: args.to, ...(args.machine ? { machine: args.machine } : {}), question: args.question, ...(args.answers ? { answers: args.answers } : {}), ...(args.forward ? { forward: true } : {}) } as PeerOperation, ctx.signal, THREAD_NOTES.answer)),
       capability('switch_session', 'Switch session harness or model', 'write',
         'Change the harness, model, or both for another running session in your workspace or project, or one of your descendant threads. Same localId and machine as open_session. With a new harness, the requested model is applied before the conversation is handed over. hold=true defers the handoff prompt until the user writes. With only a model, the current harness stays in place. switching and model_requested mean accepted, not completed. If the model is unknown, use the suggested names; never append a thinking level.',
         object({ localId: member, machine: uuid, harness: { type: 'string', enum: ['pi', ...nativeHarness.options] }, model: { type: 'string', minLength: 3, maxLength: 600, description: 'provider/model, spelled exactly as the dashboard model picker lists it.' }, hold: { type: 'boolean', description: 'Start the new harness but wait for the first user message before sending context.' } }, ['localId']),

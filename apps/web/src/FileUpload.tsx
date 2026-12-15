@@ -12,6 +12,7 @@ import { LocalFileDialog } from './ImagePreview.tsx';
 import { PersistentFilePreview } from './FilePreviewDialog.tsx';
 import { newUploads, type UploadAttachment } from './upload-draft.ts';
 import { startUpload, type UploadSource } from './background-uploads.ts';
+import { resizeUpload } from './resize-upload.ts';
 export interface FileUploadHandle { paste: (files: File[]) => void; drop: (data: FileTransfer) => void; discard: (id: string) => void; handoff: (ids: string[]) => Map<string, UploadSource>; }
 interface Props {
   session: string; available: boolean; resumable?: boolean; multipart?: boolean; largeFiles?: boolean; attachments?: UploadAttachment[];
@@ -26,7 +27,7 @@ interface State { phase: 'queued' | 'uploading' | 'paused' | 'failed' | 'ready';
 export function FileUpload({ session, available, resumable = false, multipart = false, largeFiles = false, attachments, onAdd, onChange, onRemove, onAnchor, onUploaded, onBusyChange, rowsTarget = 'composer-attachments', unavailableReason = 'Reconnect or reload Pi with content sharing enabled to attach files.', onEnable, ref }: Props) {
   const [own, setOwn] = React.useState<UploadAttachment[]>([]); const items = attachments ?? own;
   const current = React.useRef(items); current.current = items;
-  const files = React.useRef(new Map<string, File>()); const hashes = React.useRef(new WeakMap<File, string>());
+  const files = React.useRef(new Map<string, File>()); const hashes = React.useRef(new WeakMap<File, string>()); const resize = React.useRef(new Set<string>());
   const queue = React.useRef<string[]>([]); const active = React.useRef<ReturnType<typeof startUpload> | undefined>(undefined); const draining = React.useRef(false); const generation = React.useRef(0);
   const [states, setStates] = React.useState<Record<string, State>>({}); const [busy, setBusy] = React.useState(false); const [notice, setNotice] = React.useState(''); const [issues, setIssues] = React.useState<string[]>([]); const [enabling, setEnabling] = React.useState(false); const [preview, setPreview] = React.useState<{ file: File; label: string }>();
   const picker = React.useRef<HTMLInputElement>(null); const picking = React.useRef<string | undefined>(undefined); const cancelled = React.useRef(new Set<string>()); const handedOff = React.useRef(new Set<string>()); const id = React.useId();
@@ -44,7 +45,17 @@ export function FileUpload({ session, available, resumable = false, multipart = 
     const version = generation.current; draining.current = true; notify(true);
     while (generation.current === version && queue.current.length) {
       if (!callbacks.current.available) { for (const key of queue.current) state(key, { phase: 'paused', progress: 0 }); queue.current = []; setNotice(unavailableReason); break; }
-      const key = queue.current.shift()!; const item = current.current.find(item => item.id === key); const file = files.current.get(key); if (!item || item.path || !file) continue;
+      const key = queue.current[0]; let item = current.current.find(item => item.id === key); let file = files.current.get(key);
+      if (!item || item.path || !file) { queue.current.shift(); continue; }
+      if (resize.current.delete(key) && item.offset === 0 && !item.digest) {
+        const original = file; const prepared = await resizeUpload(original);
+        if (generation.current !== version) return;
+        if (queue.current[0] !== key || files.current.get(key) !== original || handedOff.current.has(key)) continue;
+        item = current.current.find(row => row.id === key);
+        if (!item || item.path || item.offset !== 0 || item.digest) continue;
+        if (prepared !== original) { files.current.set(key, prepared); patch(key, { size: prepared.size, type: prepared.type, lastModified: prepared.lastModified }); file = prepared; item = current.current.find(row => row.id === key)!; }
+      }
+      queue.current.shift();
       state(key, { phase: 'uploading', progress: item.size ? item.offset / item.size : 0 });
       const job = startUpload(session, item, file, hashes.current.get(file), multipart, (changes, progress) => {
         if (changes.digest) hashes.current.set(file, changes.digest);
@@ -63,7 +74,7 @@ export function FileUpload({ session, available, resumable = false, multipart = 
     if (generation.current !== version) return;
     draining.current = false; notify(false);
   }
-  function enqueue(incoming: File[], resume?: string) {
+  function enqueue(incoming: File[], resume?: string, prepareImages = false) {
     if (!incoming.length) return;
     if (!available) { setNotice(unavailableReason); return; }
     const limit = largeFiles ? Infinity : LEGACY_MAX_FILE_BYTES;
@@ -79,7 +90,12 @@ export function FileUpload({ session, available, resumable = false, multipart = 
     const accepted = valid.slice(0, Math.max(0, 100 - current.current.length)); if (accepted.length !== valid.length) issue('The upload queue holds 100 files. Remove attachments before adding more.'); if (!accepted.length) return;
     const added = onAdd ? onAdd(accepted) : newUploads('', current.current, accepted); if (!added.length) return;
     current.current = [...current.current, ...added.filter(item => !current.current.some(row => row.id === item.id))]; if (!onAdd) setOwn(current.current);
-    added.forEach((item, index) => { files.current.set(item.id, accepted[index]); queue.current.push(item.id); state(item.id, { phase: 'queued', progress: 0 }); }); setNotice(''); void drain();
+    added.forEach((item, index) => { files.current.set(item.id, accepted[index]); if (prepareImages) resize.current.add(item.id); queue.current.push(item.id); state(item.id, { phase: 'queued', progress: 0 }); }); setNotice(''); void drain();
+  }
+  async function recover(incoming: File[], resume: string) {
+    const version = generation.current;
+    const file = await resizeUpload(incoming[0]);
+    if (version === generation.current) enqueue([file], resume);
   }
   function pause() {
     for (const key of [...queue.current, ...(active.current ? [active.current.id] : [])]) { const item = current.current.find(item => item.id === key); state(key, { phase: 'paused', progress: item?.size ? item.offset / item.size : 0 }); }
@@ -116,7 +132,7 @@ export function FileUpload({ session, available, resumable = false, multipart = 
       handedOff.current.add(id); files.current.delete(id); state(id, { phase: 'paused', progress: 0 });
     }
     return result;
-  }, discard(id) { const item = current.current.find(row => row.id === id); if (item) discard(item); }, paste(incoming) { enqueue(incoming.map(file => pastedImageFile(file))); }, drop(data) { if (!available) { setNotice(unavailableReason); return; } const result = droppedFiles(data); if (result.skipped) issue('Folders or unreadable items were skipped. Drop individual files.'); enqueue(result.files); } }));
+  }, discard(id) { const item = current.current.find(row => row.id === id); if (item) discard(item); }, paste(incoming) { enqueue(incoming.map(file => pastedImageFile(file)), undefined, true); }, drop(data) { if (!available) { setNotice(unavailableReason); return; } const result = droppedFiles(data); if (result.skipped) issue('Folders or unreadable items were skipped. Drop individual files.'); enqueue(result.files, undefined, true); } }));
   React.useEffect(() => {
     const keep = new Set(items.map(item => item.id)); queue.current = queue.current.filter(key => keep.has(key)); for (const key of files.current.keys()) if (!keep.has(key)) files.current.delete(key);
     if (active.current && !keep.has(active.current.id)) active.current.controller.abort();
@@ -138,11 +154,11 @@ export function FileUpload({ session, available, resumable = false, multipart = 
     try {
       const incoming = await readClipboardImages();
       if (!incoming.length) { setNotice('No image found on the clipboard.'); return; }
-      enqueue(incoming.map(file => pastedImageFile(file)));
+      enqueue(incoming.map(file => pastedImageFile(file)), undefined, true);
     } catch (error) { setNotice((error as Error).message || 'Could not read an image from the clipboard.'); }
   }
   const showMobilePaste = buttonOnlyComposer() && typeof navigator !== 'undefined' && typeof navigator.clipboard?.read === 'function';
-  return <span className="file-upload">{showMobilePaste && <button type="button" className="icon-button paste-image-button" aria-label="Paste image" aria-disabled={!available} title={available ? 'Paste an image from the clipboard' : unavailableReason} onClick={() => void pasteFromClipboard()}><ActionIcon name="paste" /></button>}<button type="button" className="icon-button attachment-button" aria-label="Attach file" aria-controls={id} aria-disabled={!available} title={available ? `Attach files, drop files here, or paste images (up to ${largeFiles ? '200' : '20'} MiB each)` : unavailableReason} onClick={() => choose()}><ActionIcon name="attach" /></button><input ref={picker} id={id} aria-label="File to attach" type="file" multiple hidden disabled={!available} onChange={event => { const incoming = Array.from(event.target.files ?? []); event.target.value = ''; const resume = picking.current; picking.current = undefined; enqueue(incoming, resume); }} />
+  return <span className="file-upload">{showMobilePaste && <button type="button" className="icon-button paste-image-button" aria-label="Paste image" aria-disabled={!available} title={available ? 'Paste an image from the clipboard' : unavailableReason} onClick={() => void pasteFromClipboard()}><ActionIcon name="paste" /></button>}<button type="button" className="icon-button attachment-button" aria-label="Attach file" aria-controls={id} aria-disabled={!available} title={available ? `Attach files, drop files here, or paste images (up to ${largeFiles ? '200' : '20'} MiB each)` : unavailableReason} onClick={() => choose()}><ActionIcon name="attach" /></button><input ref={picker} id={id} aria-label="File to attach" type="file" multiple hidden disabled={!available} onChange={event => { const incoming = Array.from(event.target.files ?? []); event.target.value = ''; const resume = picking.current; picking.current = undefined; const item = resume && current.current.find(row => row.id === resume); if (item && incoming.length === 1 && incoming[0].name === item.name && incoming[0].size !== item.size) void recover(incoming, item.id); else enqueue(incoming, resume); }} />
     {items.length > 0 && createPortal(rows, document.getElementById(rowsTarget) ?? document.body)}
     {(notice || issues.length > 0) && createPortal(<span className="upload-feedback" role="status"><span className="upload-feedback-text">{[notice, ...issues].filter(Boolean).join(' ')}</span><button type="button" className="upload-feedback-dismiss" aria-label="Dismiss file notice" title="Dismiss" onClick={() => { setNotice(''); setIssues([]); }}><ActionIcon name="close" /></button>{!available && onEnable && <button type="button" className="upload-feedback-action" disabled={enabling} onClick={async () => { setEnabling(true); try { setNotice(await onEnable() ? 'Reload requested. Wait for Pi to reconnect, then choose your file.' : 'Reload not confirmed. Check Pi before retrying.'); } catch { setNotice('Reload not confirmed. Check the Pi terminal.'); } finally { setEnabling(false); } }}>Reload idle Pi</button>}</span>, document.body)}
     {preview && <PersistentFilePreview dispose={() => {}}><LocalFileDialog file={preview.file} label={preview.label} close={() => setPreview(undefined)} /></PersistentFilePreview>}

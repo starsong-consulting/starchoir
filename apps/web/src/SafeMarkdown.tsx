@@ -3,6 +3,7 @@ import { SessionAnchor } from './SessionNavigation.tsx';
 import { Marked, type Token, type Tokens } from 'marked';
 import { decodeHTML } from 'entities';
 import { MathExpression } from './MathExpression.tsx';
+import { MermaidDiagram } from './MermaidDiagram.tsx';
 import { FileLink } from './FileAttachment.tsx';
 import { FolderLink } from './FolderBrowser.tsx';
 import { localFileReference } from './files.ts';
@@ -49,7 +50,7 @@ function documentFile(raw: string, documentPath?: string) {
   const base = /^[A-Za-z]:[\\/]/.test(documentPath) ? documentPath.replaceAll('\\', '/') : documentPath;
   return { ...file, path: base.slice(0, base.lastIndexOf('/') + 1) + file.path };
 }
-interface Budget { math: number; tokens: number; preview?: boolean; documentPath?: string; }
+interface Budget { math: number; tokens: number; diagrams?: number; preview?: boolean; documentPath?: string; }
 function CopyableCode({ text }: { text: string }) {
   const [status, setStatus] = useState<'ready' | 'copied' | 'failed'>('ready');
   React.useEffect(() => { if (status === 'ready') return; const timer = setTimeout(() => setStatus('ready'), 2000); return () => clearTimeout(timer); }, [status]);
@@ -67,16 +68,16 @@ function CopyBlock({ text, quote = false }: { text: string; quote?: boolean }) {
     void copyTextToClipboard(text).then(() => { if (current.current === text) setStatus('copied'); }, () => { if (current.current === text) setStatus('failed'); });
   }}><ActionIcon name={status === 'copied' ? 'copied' : quote ? 'markdown' : 'copy'} /></button>{status !== 'ready' && <span data-markdown-control className={status === 'copied' ? 'sr-only' : 'code-block-error'} role={status === 'copied' ? 'status' : 'alert'}>{status === 'copied' ? quote ? 'Quote copied as Markdown.' : 'Code block copied.' : quote ? 'Could not copy the quote.' : 'Could not copy. Select the code instead.'}</span>}</>;
 }
-function SessionMentionLink({ raw, address, children }: React.PropsWithChildren<{ raw: string; address: SessionMentionAddress }>) {
+export function SessionMentionLink({ raw, address, children }: React.PropsWithChildren<{ raw?: string; address: SessionMentionAddress }>) {
   const source = React.useContext(SessionMentionSource);
   const title = `Open session ${address.machine}/${address.localId}`;
-  const href = `/?${new URLSearchParams({ conversation: raw })}`;
+  const href = `/?${new URLSearchParams({ conversation: raw ?? `starchoir-session:${address.machine}/${encodeURIComponent(address.localId)}` })}`;
   const attributes = { className: 'internal-ref session-mention', title };
   return <SessionAnchor {...attributes} href={href} draggable={source && finePointer() ? true : undefined} onDragStart={event => {
     // Resolve at drag time: Pi may have reloaded since the message was rendered.
     const session = source && sessionForAddress(address, source.sessions);
     if (session && finePointer()) setSessionDrag(event.dataTransfer, session.id);
-  }}><span aria-hidden="true">@</span>{children}</SessionAnchor>;
+  }}>{raw && <span aria-hidden="true">@</span>}{children}</SessionAnchor>;
 }
 function render(tokens: Token[], budget: Budget, depth = 0, inLink = false): React.ReactNode[] {
   return tokens.map((token, key) => {
@@ -96,7 +97,16 @@ function render(tokens: Token[], budget: Budget, depth = 0, inLink = false): Rea
       case 'blockquote': return <blockquote className="copyable-quote" key={key}>{children()}<CopyBlock quote text={(token as Tokens.Blockquote).text.replace(/\n+$/, '')} /></blockquote>;
       case 'hr': return <hr key={key} />;
       case 'br': return <br key={key} />;
-      case 'code': return <div className="code-block" key={key}><pre><code>{(token as Tokens.Code).text}</code></pre><CopyBlock text={(token as Tokens.Code).text} /></div>;
+      case 'code': {
+        const code = token as Tokens.Code;
+        const fallback = <div className="code-block"><pre><code>{code.text}</code></pre><CopyBlock text={code.text} /></div>;
+        const closedFence = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*\n {0,3}\1[ \t]*(?:\n|$)/.test(code.raw);
+        if (code.lang?.trim().toLowerCase() === 'mermaid' && closedFence && code.text.length <= 8192 && (budget.diagrams ?? 0) > 0) {
+          budget.diagrams!--;
+          return <MermaidDiagram key={key} source={code.text} fallback={fallback} />;
+        }
+        return <React.Fragment key={key}>{fallback}</React.Fragment>;
+      }
       case 'codespan': return inLink || budget.preview ? <code key={key}>{(token as Tokens.Codespan).text}</code> : <CopyableCode key={key} text={(token as Tokens.Codespan).text} />;
       // Only tokens become React nodes. Marked's generated HTML is never used.
       case 'html': return token.raw;
@@ -170,6 +180,6 @@ export function InlineMarkdown({ text }: { text: string }) {
   catch { return <>{text}</>; }
 }
 export const SafeMarkdown = React.memo(function SafeMarkdown({ text, documentPath }: { text: string; documentPath?: string }) {
-  try { return <PreviewGroup><MarkdownSurface>{render(lexer.lexer(text), { math: 64, tokens: 0, documentPath })}</MarkdownSurface></PreviewGroup>; }
+  try { return <PreviewGroup><MarkdownSurface>{render(lexer.lexer(text), { math: 64, tokens: 0, diagrams: 8, documentPath })}</MarkdownSurface></PreviewGroup>; }
   catch { return <div className="markdown">{text}</div>; }
 });

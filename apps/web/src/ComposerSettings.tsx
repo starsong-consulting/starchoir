@@ -41,7 +41,7 @@ export function PendingSettingsBar({ session, pending, available, clear }: { ses
  * The toolbar under a composer: harness, model, thinking, delivery, approvals, activity and context window.
  * Every lane renders it for its own session; changes go to that session.
  */
-export function ComposerSettings({ session, stale, closing = false, busy = false, navigating = false, pending, queueSetting, send, request, commands, claudeTarget, claudeAvailable, modelLists, pinnedModels, onPinnedChange, stageAgySkip, delivery, threadMenu }: {
+export function ComposerSettings({ session, stale, closing = false, busy = false, navigating = false, pending, queueSetting, send, request, commands, claudeTarget, claudeAvailable, modelLists, pinnedModels, onPinnedChange, stageAgySkip, delivery }: {
   session: SettingsSession; stale: boolean;
   /** The session is being ended or replaced. */
   closing?: boolean;
@@ -57,7 +57,7 @@ export function ComposerSettings({ session, stale, closing = false, busy = false
   claudeTarget?: SettingsSession; claudeAvailable?: boolean;
   modelLists?: Record<string, string[]>; pinnedModels?: string[]; onPinnedChange?: (models: string[]) => Promise<void>;
   stageAgySkip?: (enabled: boolean) => void;
-  delivery?: React.ReactNode; threadMenu?: React.ReactNode;
+  delivery?: React.ReactNode;
 }) {
   const native = nativeIdentity(session.localId), harnessName = harnessLabel(native?.harness);
   const available = session.controllable && !stale && !closing;
@@ -89,7 +89,7 @@ export function ComposerSettings({ session, stale, closing = false, busy = false
       {delivery}
       {mode}
     </div>
-    <div className="composer-readout">{threadMenu}<ComposerStatus question={!!session.question} summary={session.summary} available={available} stale={stale} status={session.status} subagents={session.subagents} />
+    <div className="composer-readout"><ComposerStatus question={!!session.question} summary={session.summary} available={available} stale={stale} status={session.status} subagents={session.subagents} />
       <ContextWindow key={session.id} summary={session.summary} harness={harnessName} confirmed={available} disabled={!canManage || busy || !!pending || navigating} onModel={value => queueSetting('model', value)} onBudget={(model, tokens) => void send({ kind: 'context_budget', model, tokens })} /></div>
   </div>;
 }

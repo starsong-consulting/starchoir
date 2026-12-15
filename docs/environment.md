@@ -8,6 +8,8 @@ Restart the process after a change.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `STARCHOIR_AGENT_MAIL_KEY_FILE` | Unset (off) | Path to a private 0600 file with a dedicated random 32-byte key as lowercase hex. Set `AGENT_MAIL_STARCHOIR_KEY_FILE` on the local Agent Mail service to the same protected key. This lets dashboard administrators review and release mail and manage direct send permissions. Sessions can request permission and send with a grant. Keep untrusted agents under separate OS accounts. |
+| `STARCHOIR_AGENT_MAIL_PORT` | `8025` | Agent Mail operator bridge on `127.0.0.1` only. Restart both services after setup. |
 | `STARCHOIR_ORIGIN` | `http://localhost:8787` | The exact HTTPS origin browsers and agents use, without path, query or credentials |
 | `STARCHOIR_PORT` | `8787` | Port the coordinator listens on |
 | `STARCHOIR_VOICE_ORIGIN` | Same as `STARCHOIR_ORIGIN` | Optional separate HTTPS origin for [Voice pairing and agent traffic](machines.md#pair-a-local-computer-with-starchoir-voice), never dashboard access |

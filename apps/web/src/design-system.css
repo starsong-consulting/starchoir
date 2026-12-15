@@ -1,0 +1,54 @@
+/* Common information hierarchy. Component layouts react to the space they get, not the device. */
+.ui-section { min-width:0; display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:var(--space-content); }
+.ui-section-head, .ui-tools, .ui-actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-related); min-width:0; }
+.ui-section-head { gap:var(--s-3) var(--s-4); }
+.ui-section-head .ui-tools { margin-inline-start:auto; }
+.ui-section .ui-section-head h3 { margin:0; color:var(--text); font:var(--type-heading); letter-spacing:-.015em; }
+.ui-total { color:var(--muted); font:var(--type-body); font-variant-numeric:tabular-nums; }
+.ui-meta, .ui-time { font:var(--type-caption); color:var(--muted); overflow-wrap:anywhere; }
+.ui-time { font-variant-numeric:tabular-nums; }
+.ui-actions { width:100%; justify-content:flex-end; gap:var(--s-3); }
+.ui-actions > :first-child:not(:only-child) { margin-inline-end:auto; }
+.ui-tools > *, .ui-actions > * { max-width:100%; }
+.ui-outcome { display:inline-flex; gap:var(--s-2); align-items:baseline; color:var(--text-2); font:var(--type-label); }
+.ui-outcome::before { content:''; flex:none; width:.5em; height:.5em; background:currentColor; align-self:center; }
+.ui-outcome[data-tone=success] { color:var(--success); }
+.ui-outcome[data-tone=info] { color:var(--info); }
+.ui-outcome[data-tone=warn] { color:var(--warn); }
+.ui-outcome[data-tone=danger] { color:var(--danger); }
+.ui-outcome[data-tone=attention] { color:var(--attention); }
+.ui-records { container:records / inline-size; border-top:1px solid var(--line-strong); }
+.ui-record { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2) var(--s-5); padding-block:var(--space-content); border-bottom:1px solid var(--line); font:var(--type-body); color:var(--text); overflow-wrap:anywhere; }
+.ui-record-info { flex:1 1 14rem; min-width:0; display:grid; gap:var(--s-1); }
+.ui-record-info strong { font-weight:var(--w-bold); }
+.ui-record-status { max-width:38%; }
+.ui-record-detail { flex-basis:100%; min-width:0; }
+@container records (max-width:29rem) {
+  .ui-record-info { flex-basis:100%; }
+  .ui-record-status { max-width:100%; }
+  .ui-record .ui-tools { margin-inline-start:auto; }
+}
+.ui-facts { display:block; margin:0; font:var(--type-body); }
+.ui-facts > div { display:grid; grid-template-columns:minmax(0,min(28%,10rem)) minmax(0,1fr); gap:var(--s-4); padding-block:var(--s-3); border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.ui-facts dt { color:var(--muted); font:var(--type-caption); }
+.ui-facts dd { margin:0; }
+.ui-table-wrap { container:records-table / inline-size; min-width:0; }
+.ui-table { table-layout:fixed; width:100%; border-collapse:collapse; text-align:start; font:var(--type-caption); color:var(--text); }
+.ui-table :is(th,td) { text-align:start; vertical-align:top; padding:var(--s-3) var(--s-4) var(--s-3) 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.ui-table :is(th,td):last-child { padding-inline-end:0; }
+.ui-table th { font-weight:var(--w-medium); color:var(--muted); border-color:var(--line-strong); }
+.ui-cell-label { display:none; }
+.ui-table tbody tr:focus-within { background:var(--accent-tint); }
+@media (hover:hover) { .ui-table tbody tr:hover { background:var(--hover); } }
+@container records-table (max-width:37rem) {
+  .ui-table, .ui-table tbody { display:block; }
+  .ui-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .ui-table colgroup { display:none; }
+  .ui-table tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s-3); padding-block:var(--s-4); border-top:1px solid var(--line); }
+  .ui-table td { min-width:0; border:0; display:block; padding:0; font:var(--type-body); }
+  .ui-cell-label { display:block; font:var(--type-caption); color:var(--muted); }
+}
+@media (pointer:coarse), (max-width:700px) {
+  :is(.ui-tools,.ui-actions) :is(.command-button,.command-field,.command-select-trigger) { min-height:var(--touch-target); }
+}
+@media (forced-colors:active) { .ui-outcome::before { border:1px solid currentColor; } }

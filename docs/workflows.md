@@ -14,11 +14,52 @@ Under **Model roles**, configure a harness, provider/model, optional thinking le
 
 A lead can call `thread_create` with `mode=brief`, `role=implementation`, `research` or `review`, and a concrete brief instead of specifying a model. These are visible threads, not forks. The coordinator counts pending launches and online unfinished workers against the lead's parallel limit. It waits for model selection before delivering the brief. Check the thread's startup status if a model is unavailable. Workers report with `thread_report(done=true)` and by default archive after going idle. The lead owns integration and verification.
 
+### Repository profiles
+
+A repository can offer profiles to Pi sessions started in its working directory.
+Create `.starchoir/profiles.json` in that directory, for example:
+
+```json
+{
+  "profiles": [
+    {
+      "key": "frontend",
+      "label": "Frontend developer",
+      "description": "Use for accessible web interface changes.",
+      "harness": "pi",
+      "model": "openai-codex/gpt-6.1-terra",
+      "thinking": "high",
+      "instructions": "Follow the web design system and check keyboard access."
+    }
+  ]
+}
+```
+
+Each key uses letters, digits, underscores or hyphens and must be unique. The
+label and one-line description are required. Harness, model, thinking and
+instructions are optional. Profiles are solo by default. To define a lead, set
+`mode` to `ask`, `adaptive` or `orchestrator` and optionally set `parallel`.
+Keep secrets out of this file.
+
+Settings lists repository profiles before the shared library. They can be
+assigned only to the current session. Starchoir saves the selected profile as a
+snapshot, so editing or removing the file does not change the running session's
+role. To use changed instructions, save a different assignment, then select and
+save the repository profile again. An invalid file is reported
+in Settings and offers no repository profiles. Older agents need a reload to
+report the file.
+
+A lead sees repository profile keys and descriptions in its instructions. It can
+start a worker with `thread_create`, `mode=brief` and `profile` set to a key.
+Omit `role`, harness, model and thinking when choosing a repository profile.
+The worker uses a snapshot of the profile at launch, including after resume.
+Unknown keys are refused with the available keys.
+
 ### Try a lead in one session
 
 1. Open a session and go to **Settings > Agent profiles**. Set **Apply to**
-   to `session` and **Active profile** to `Tech Lead`.
-2. Expand **Model roles**. Pick models available on the session's machine for
+   to **This session** and **Active profile** to **Tech Lead**.
+2. Under **Shared profile library**, expand **Model roles**. Pick models available on the session's machine for
    implementation, research and review. Check **Effective instructions**.
    If you see Developer instead of Tech Lead, the current model is on the
    compact list. Choose another lead model to keep the shared list unchanged.

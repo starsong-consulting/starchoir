@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { privateDir, privateFile, writePrivate, hash } from '../../protocol/src/local.ts';
-import { COMMAND_TTL, type Command, type Outcome } from '../../protocol/src/index.ts';
+import { command, COMMAND_TTL, type Command, type Outcome } from '../../protocol/src/index.ts';
 
 /** Durable intent before invocation. High-water marks outlive evicted individual results. */
 export class Ledger {
@@ -24,6 +24,9 @@ export class Ledger {
         'CREATE TABLE IF NOT EXISTS pi_context(session TEXT NOT NULL,model TEXT NOT NULL,tokens INTEGER NOT NULL,PRIMARY KEY(session,model))',
         'CREATE TABLE IF NOT EXISTS runtimes(id TEXT PRIMARY KEY,high INTEGER NOT NULL,seen INTEGER NOT NULL)',
         'CREATE TABLE IF NOT EXISTS ledger(runtime TEXT NOT NULL,id TEXT NOT NULL,seq INTEGER NOT NULL,hash TEXT NOT NULL,outcome TEXT,PRIMARY KEY(runtime,id))',
+        'CREATE TABLE IF NOT EXISTS held_peers(runtime TEXT NOT NULL,id TEXT NOT NULL,frame TEXT NOT NULL,started INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(runtime,id))',
+        `CREATE TRIGGER IF NOT EXISTS release_peer AFTER UPDATE OF outcome ON ledger WHEN NEW.outcome IS NOT NULL AND NEW.outcome <> 'uncertain'
+          BEGIN DELETE FROM held_peers WHERE runtime=NEW.runtime AND id=NEW.id; END`,
       ]) {
         for (;;) {
           const remaining = Math.max(0, Math.ceil(deadline - performance.now()));
@@ -43,7 +46,7 @@ export class Ledger {
     const lookup = this.db.prepare('SELECT outcome FROM ledger WHERE runtime=? AND id=? AND seq=?');
     return commands.flatMap(command => { const row = lookup.get(runtime, command.id, command.seq) as { outcome: Outcome | null } | undefined; return row ? [{ ...command, outcome: row.outcome }] : []; });
   }
-  private reserve(frame: Command, runtime: string, localId: string, now: number): Outcome | undefined {
+  private reserve(frame: Command, runtime: string, localId: string, now: number, holdPeer = false): Outcome | undefined {
     if (frame.runtime !== runtime || frame.localId !== localId) return 'rejected_scope';
     const fingerprint = hash(JSON.stringify(frame));
     this.db.exec('BEGIN IMMEDIATE');
@@ -57,13 +60,34 @@ export class Ledger {
       const row = this.db.prepare('SELECT high FROM runtimes WHERE id=?').get(runtime) as { high: number } | undefined;
       if (row && frame.seq <= row.high) { this.db.exec('COMMIT'); return 'rejected_replay'; }
       // Retired runtime data may expire; live runtime UUIDs are never reused after shutdown.
-      this.db.prepare('DELETE FROM runtimes WHERE seen<? AND id<>?').run(now - 30 * 86400_000, runtime);
+      this.db.prepare('DELETE FROM runtimes WHERE seen<? AND id<>? AND id NOT IN (SELECT runtime FROM held_peers)').run(now - 30 * 86400_000, runtime);
       this.db.exec('DELETE FROM ledger WHERE runtime NOT IN (SELECT id FROM runtimes)');
       this.db.prepare('INSERT INTO runtimes VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET high=excluded.high,seen=excluded.seen').run(runtime, frame.seq, now);
       this.db.prepare('INSERT INTO ledger VALUES (?,?,?,?,NULL)').run(runtime, frame.id, frame.seq, fingerprint);
-      this.db.prepare('DELETE FROM ledger WHERE runtime=? AND id NOT IN (SELECT id FROM ledger WHERE runtime=? ORDER BY seq DESC LIMIT ?)').run(runtime, runtime, this.capacity);
+      if (holdPeer) this.db.prepare('INSERT INTO held_peers(runtime,id,frame) VALUES (?,?,?)').run(runtime, frame.id, JSON.stringify(frame));
+      this.db.prepare('DELETE FROM ledger WHERE runtime=? AND id NOT IN (SELECT id FROM ledger WHERE runtime=? ORDER BY seq DESC LIMIT ?) AND id NOT IN (SELECT id FROM held_peers WHERE runtime=?)').run(runtime, runtime, this.capacity, runtime);
       this.db.exec('COMMIT');
     } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+  }
+  holdPeer(frame: Command, runtime: string, localId: string) {
+    if (!frame.peer || frame.peer.id !== frame.id || (frame.control.kind !== 'steer' && frame.control.kind !== 'follow_up')) return 'rejected_scope';
+    return this.reserve(frame, runtime, localId, Date.now(), true);
+  }
+  deliverHeldPeer(ref: Pick<Command, 'runtime' | 'id' | 'seq'>, machine: string, localId: string, invoke: (frame: Command) => Outcome): Outcome | null {
+    const { runtime, id, seq } = ref;
+    const row = this.db.prepare(`SELECT l.hash,l.outcome,h.frame,h.started FROM ledger l LEFT JOIN held_peers h USING(runtime,id)
+      WHERE l.runtime=? AND l.id=? AND l.seq=?`).get(runtime, id, seq) as { hash: string; outcome: Outcome | null; frame: string | null; started: number | null } | undefined;
+    if (!row?.frame || row.started || row.outcome) return row?.outcome ?? null;
+    if (hash(row.frame) !== row.hash) return null;
+    const frame = command.parse(JSON.parse(row.frame));
+    if (frame.runtime !== runtime || frame.id !== id || frame.seq !== seq || frame.localId !== localId || frame.peer?.id !== id ||
+        frame.peer.recipient.machine !== machine || frame.peer.recipient.localId !== localId || frame.peer.recipient.runtime !== runtime ||
+        (frame.control.kind !== 'steer' && frame.control.kind !== 'follow_up')) return null;
+    // Commit the handoff boundary before calling Pi. A crash from here on must never trigger a second invocation.
+    if (!this.db.prepare('UPDATE held_peers SET started=1 WHERE runtime=? AND id=? AND started=0').run(runtime, id).changes) return null;
+    let outcome: Outcome;
+    try { outcome = invoke(frame); } catch { outcome = 'uncertain'; }
+    return this.finish(frame, runtime, outcome);
   }
   private finish(frame: Command, runtime: string, result: Outcome): Outcome {
     this.db.prepare('UPDATE ledger SET outcome=? WHERE runtime=? AND id=?').run(result, runtime, frame.id);

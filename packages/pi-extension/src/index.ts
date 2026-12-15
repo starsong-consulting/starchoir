@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { machineConfig, questionRequest, type Activity, type QuestionRequest } from '../../protocol/src/index.ts';
 import { readPrivate, writePrivate, agentStateDir } from '../../protocol/src/local.ts';
 import { AgentClient } from './client.ts';
+import { readRepoProfiles } from './repo-profiles.ts';
 import { inspectLaunchDirectory } from '../../protocol/src/launch-directory.ts';
 import { migrationPlanTool } from './migration-plan.ts';
 import { SessionMigration } from './migration.ts';
@@ -30,7 +31,7 @@ import { canResumeSessions, resumeSession } from './resume.ts';
 import { launchPi } from '../../protocol/src/launch.ts';
 import { sessionTree } from './tree.ts';
 import { HistoryReader } from './history.ts';
-import { applyNewSession, captureSessionName, restoreSessionName } from './new-session.ts';
+import { applyNewSession, captureSessionName, clearContext, contextRoot, restoreSessionName } from './new-session.ts';
 import { requiresUserInput } from './ui-prompt.ts';
 import { CompactionState } from './compaction-state.ts';
 import { NativeDialogs } from './native-dialogs.ts';
@@ -42,7 +43,7 @@ import { clawTool } from './claw.ts';
 import { releaseIdleWake } from './idle-wake.ts';
 export { coordinatorPeers, requestPeer } from './peers.ts';
 import type { Control } from '../../protocol/src/index.ts';
-import type { Command } from '../../protocol/src/index.ts';
+import type { Command, Outcome } from '../../protocol/src/index.ts';
 import { Ledger } from './ledger.ts';
 import { PiBudgets } from './context-budget.ts';
 import { refreshModelCatalog, getSummary, invokeControl } from './adapter.ts';
@@ -78,12 +79,14 @@ export default function remoteAgent(pi: ExtensionAPI) {
   fileTools(pi, () => files);
   plotGraphTool(pi);
   filePresentation(pi, () => client?.isStopped === false ? files : undefined);
-  starchoirUsage(pi, () => !managedRpc && client?.isStopped === false, model => client?.agentProfile(model));
+  starchoirUsage(pi, () => !managedRpc && client?.isStopped === false, model => client?.agentProfile(model), () => files?.scratchpadPath);
   let subagents: SubagentMonitor | undefined;
   let current: ExtensionContext | undefined;
   let runtime = '';
   let waiting = false;
   let running = false;
+  // Steering and follow-ups that arrived while Pi could not take input.
+  let heldInputs = 0, heldInput: Promise<void> = Promise.resolve();
   // Identifies the current agent run, so a redirect cancels only the turn the operator saw.
   let turnId: string | undefined;
   let redirecting = false;
@@ -121,6 +124,8 @@ export default function remoteAgent(pi: ExtensionAPI) {
   let reloadPending = false;
   let pendingNavigation: Command | undefined;
   let pendingNew: Command | undefined;
+  let pendingClear: { frame: Command; leaf: string | null; target: string } | undefined;
+  let clearing = false;
   let pendingNewName: { name?: string } | undefined;
   let navigationTimer: ReturnType<typeof setTimeout> | undefined;
   let navigation: { command: string; source: string } | undefined;
@@ -131,14 +136,14 @@ export default function remoteAgent(pi: ExtensionAPI) {
   function navigationPath(file: string) { return join(stateDir, `navigation-${createHash('sha256').update(file).digest('hex')}.json`); }
   function show(value: string) { status = value; if (current?.hasUI) current.ui.setStatus('starchoir', `Remote: ${value}`); }
   let releaseSessionLock: (() => void) | undefined;
-  function stop() { releaseSessionLock?.(); releaseSessionLock = undefined; toolCancellation.dispose(); secrets.cancel(); forms.cancel(); terminalUi = undefined; nativeDialogs?.dispose(); nativeDialogs = undefined; compaction.finish(); subagents?.stop(); subagents = undefined; clearTimeout(lifecycleTimer); lifecycleTimer = undefined; lifecyclePending = false; clearTimeout(navigationTimer); navigationTimer = undefined; pendingNavigation = undefined; pendingNew = undefined; if (reloadTimer) clearTimeout(reloadTimer); reloadTimer = undefined; reloadPending = false; client?.stop(); client = undefined; files?.dispose(); files = undefined; void migration?.dispose(); migration = undefined; pendingQuestion = undefined; budgets = undefined; ledger?.close(); ledger = undefined; }
+  function stop() { releaseSessionLock?.(); releaseSessionLock = undefined; toolCancellation.dispose(); secrets.cancel(); forms.cancel(); terminalUi = undefined; nativeDialogs?.dispose(); nativeDialogs = undefined; compaction.finish(); subagents?.stop(); subagents = undefined; clearTimeout(lifecycleTimer); lifecycleTimer = undefined; lifecyclePending = false; clearTimeout(navigationTimer); navigationTimer = undefined; pendingNavigation = undefined; pendingNew = undefined; pendingClear = undefined; if (reloadTimer) clearTimeout(reloadTimer); reloadTimer = undefined; reloadPending = false; client?.stop(); client = undefined; files?.dispose(); files = undefined; void migration?.dispose(); migration = undefined; pendingQuestion = undefined; budgets = undefined; ledger?.close(); ledger = undefined; }
   function scheduleReload() {
     if (!reloadPending || reloadTimer) return;
     const generation = runtime; const localId = current?.sessionManager.getSessionId();
     reloadTimer = setTimeout(() => {
       reloadTimer = undefined;
       if (!reloadPending || !current || runtime !== generation || current.sessionManager.getSessionId() !== localId) { reloadPending = false; return; }
-      if (!current.isIdle() || current.hasPendingMessages() || waiting || pendingQuestion || compaction.active || lifecyclePending || pendingNavigation || pendingNew) { scheduleReload(); return; }
+      if (!current.isIdle() || (current.hasPendingMessages() || heldInputs > 0) || waiting || pendingQuestion || compaction.active || lifecyclePending || pendingNavigation || pendingNew) { scheduleReload(); return; }
       pi.sendUserMessage('/starchoir-apply-reload', { expandPromptTemplates: true });
     }, 250);
   }
@@ -155,9 +160,31 @@ export default function remoteAgent(pi: ExtensionAPI) {
       if (!managedRpc) { releaseSessionLock?.(); releaseSessionLock = acquireSessionLock(stateDir, localId); }
       if (!managedRpc) budgets = new PiBudgets(pi, ledger.db, localId);
       const history = new HistoryReader();
+      const sessionLedger = ledger;
+      const inScope = () => ledger === sessionLedger && !!current && runtime === generation && current.sessionManager.getSessionId() === localId;
+      const inputBlocked = (peer: boolean) => !!current && ((peer || managedRpc) && compaction.active || !running && (compaction.active || !current.isIdle()));
+      function enqueue(peer: boolean, deliver: () => Outcome): Promise<Outcome> {
+        heldInputs++; client?.refresh();
+        const turn = heldInput.then(async (): Promise<Outcome> => {
+          const deadline = Date.now() + 30 * 60_000;
+          while (inScope() && inputBlocked(peer) && (peer || Date.now() < deadline)) await new Promise(resolve => setTimeout(resolve, 100));
+          return inScope() ? deliver() : 'rejected_scope';
+        });
+        const release = () => { heldInputs--; client?.refresh(); };
+        heldInput = turn.then(release, release);
+        return turn;
+      }
+      const deliverPeer = (ref: Pick<Command, 'runtime' | 'id' | 'seq'>) => enqueue(true, () =>
+        sessionLedger.deliverHeldPeer(ref, config.machine, localId, frame => {
+          if (lifecyclePending || redirecting) return 'rejected_busy';
+          if (managedRpc) return managedInput(frame, managedHost) ?? 'rejected_scope';
+          return invokeControl(pi, current!, frame.control, undefined, frame.peer, message => {
+            capture?.message(message, 'start'); capture?.message(message, 'end');
+          });
+        }) ?? 'uncertain');
       if (!managedRpc && canResumeSessions() && contentEnabled) migration = new SessionMigration(join(stateDir, 'migrations'), () => current, { stateDir });
       if (contentEnabled && !managedRpc) { try { files = new SessionFiles(stateDir, context.cwd, localId, () => referencedUploadPaths(context.sessionManager.getEntries())); } catch { files = undefined; } }
-      client = new AgentClient({ config, runtime, ...(!managedRpc && canResumeSessions() ? {providerLogin:new ProviderLogin(), claudeLogin:new ClaudeLogin()} : {}), sourceArchive: !managedRpc, exactSourceArchive: !managedRpc, version: VERSION, receipts: commands => current && runtime === generation && current.sessionManager.getSessionId() === localId ? ledger?.receipts(runtime, commands) ?? [] : [], peers: true, harnesses: !managedRpc && canResumeSessions() ? configuredHarnesses() : [], messageChannels: typeof pi.sendMessage === 'function', resumeSessions: !managedRpc && canResumeSessions(), branchSessions: !managedRpc && contentEnabled && context.hasUI && canResumeSessions(), ...(!managedRpc ? { launchDirectories: inspectLaunchDirectory } : {}), namedLaunchSessions: !managedRpc && canResumeSessions(), descriptiveTmux: !managedRpc && canResumeSessions(), cancelTools: toolCancellationSupported(), redirect: !managedRpc, summary: () => { const target = current ?? context; const sessionFile = client?.supportsSessionFile ? target.sessionManager.getSessionFile() : undefined; return { ...getSummary(pi, target, waitingForInput || !!pendingQuestion, compaction.active, client?.supportsPiBudgets ? budgets?.settings(target) : undefined), ...(running && turnId ? { activeTurnId: turnId } : {}), ...(client?.supportsBackgroundActivity ? { background: background?.snapshot(target.sessionManager.getSessionId()) } : {}), ...(sessionFile ? { sessionFile } : {}), ...(contentEnabled && client?.supportsGoals ? {goal:currentGoal()} : {}), ...(attention.active ? { needsAttention: true } : {}), ...(focus.current ? { focus: focus.current } : {}), ...(terminalUi ? { terminalUi } : {}), ...usage.summary(target) }; }, providerUsage: signal => usage.account(current ?? context, signal), models: signal => refreshModelCatalog(current ?? context, signal), status: show,
+      client = new AgentClient({ config, runtime, compactionHold: true, resumePeer: deliverPeer, ...(!managedRpc ? { repoProfiles: () => readRepoProfiles((current ?? context).cwd) } : {}), ...(!managedRpc && canResumeSessions() ? {providerLogin:new ProviderLogin(), claudeLogin:new ClaudeLogin()} : {}), sourceArchive: !managedRpc, exactSourceArchive: !managedRpc, version: VERSION, receipts: commands => current && runtime === generation && current.sessionManager.getSessionId() === localId ? ledger?.receipts(runtime, commands) ?? [] : [], peers: true, harnesses: !managedRpc && canResumeSessions() ? configuredHarnesses() : [], messageChannels: typeof pi.sendMessage === 'function', resumeSessions: !managedRpc && canResumeSessions(), branchSessions: !managedRpc && contentEnabled && context.hasUI && canResumeSessions(), ...(!managedRpc ? { launchDirectories: inspectLaunchDirectory } : {}), namedLaunchSessions: !managedRpc && canResumeSessions(), descriptiveTmux: !managedRpc && canResumeSessions(), cancelTools: toolCancellationSupported(), redirect: !managedRpc, summary: () => { const target = current ?? context; const sessionFile = client?.supportsSessionFile ? target.sessionManager.getSessionFile() : undefined; return { ...getSummary(pi, target, waitingForInput || !!pendingQuestion, compaction.active, client?.supportsPiBudgets ? budgets?.settings(target) : undefined), ...(heldInputs > 0 ? { pending: true } : {}), ...(running && turnId ? { activeTurnId: turnId } : {}), ...(client?.supportsBackgroundActivity ? { background: background?.snapshot(target.sessionManager.getSessionId()) } : {}), ...(sessionFile ? { sessionFile } : {}), ...(contentEnabled && client?.supportsGoals ? {goal:currentGoal()} : {}), ...(attention.active ? { needsAttention: true } : {}), ...(focus.current ? { focus: focus.current } : {}), ...(terminalUi ? { terminalUi } : {}), ...usage.summary(target) }; }, providerUsage: signal => usage.account(current ?? context, signal), models: signal => refreshModelCatalog(current ?? context, signal), status: show,
         ...(migration ? { migration: (operation: import('../../protocol/src/migration.ts').MigrationOperation) => {
           if (!current || runtime !== generation || current.sessionManager.getSessionId() !== localId) return Promise.resolve({ error: 'denied' as const });
           if (['prepare', 'check'].includes(operation.kind) && (terminalUi || pendingQuestion || compaction.active || lifecyclePending || reloadPending || pendingNavigation || pendingNew)) return Promise.resolve({ error: 'busy' as const });
@@ -177,9 +204,10 @@ export default function remoteAgent(pi: ExtensionAPI) {
           return findToolRows(ids, required, any, id => capture?.detail(id) ?? recovered?.get(id));
         } } : {}),
         ...(navigation ? { navigation } : {}),
-        ...(files ? { imageThumbnails:true, uploadResume: true, largeFileReads: true, largeFiles: true, localFileImport: true, localFileState: createHash('sha256').update(`${resolve(stateDir)}\0${realpathSync(stateDir)}`).digest('hex'), localFileProof: (id: string) => { const value = readPrivate(join(stateDir, 'incoming', `probe-${id}`)); return /^[a-f0-9]{64}$/.test(value) ? createHash('sha256').update(value).digest('hex') : undefined; }, files: (operation: import('../../protocol/src/files.ts').FileOperation, requestedId: string) => current && runtime === generation && current.sessionManager.getSessionId() === requestedId && requestedId === localId ? operation.kind === 'secret' || operation.kind === 'secrets' ? secrets.submit(operation, files!) : operation.kind === 'thumbnail' ? files!.imageThumbnail(operation.path, operation.digest, operation.version) : files!.execute(operation) : { error: 'denied' as const } } : {}),
+        ...(files ? { scratchpad: true, imageThumbnails:true, uploadResume: true, largeFileReads: true, largeFiles: true, localFileImport: true, localFileState: createHash('sha256').update(`${resolve(stateDir)}\0${realpathSync(stateDir)}`).digest('hex'), localFileProof: (id: string) => { const value = readPrivate(join(stateDir, 'incoming', `probe-${id}`)); return /^[a-f0-9]{64}$/.test(value) ? createHash('sha256').update(value).digest('hex') : undefined; }, files: (operation: import('../../protocol/src/files.ts').FileOperation, requestedId: string) => current && runtime === generation && current.sessionManager.getSessionId() === requestedId && requestedId === localId ? operation.kind === 'secret' || operation.kind === 'secrets' ? secrets.submit(operation, files!) : operation.kind === 'thumbnail' ? files!.imageThumbnail(operation.path, operation.digest, operation.version) : files!.execute(operation) : { error: 'denied' as const } } : {}),
         subagents: contentEnabled && !managedRpc,
         slashCommands: managedRpc ? [] : slashCommands(pi, context),
+        clearContext: !managedRpc && context.mode === 'tui',
         lifecycle: { detach: true, end: !managedRpc && typeof context.shutdown === 'function', newSession: !managedRpc, restart: !managedRpc && canResumeSessions() && typeof context.shutdown === 'function' },
         modelWhileBusy: typeof pi.setModel === 'function',
         thinkingControls: typeof pi.getThinkingLevel === 'function' && typeof pi.setThinkingLevel === 'function',
@@ -226,7 +254,7 @@ export default function remoteAgent(pi: ExtensionAPI) {
               finally { clearTimeout(timer); if (release) settleWaiters.delete(release); redirecting = false; client?.refresh(); }
             });
           }
-          return ledger!.execute(frame, runtime, localId, () => {
+          const invoke = (): Outcome => {
             if (frame.control.kind === 'clear_attention') { attention.clear(); return 'invoked'; }
             if (managedRpc) {
               if (['prompt', 'steer', 'follow_up'].includes(frame.control.kind) && (compaction.active || !current!.isIdle() && !running)) return 'rejected_busy';
@@ -235,7 +263,7 @@ export default function remoteAgent(pi: ExtensionAPI) {
             if (lifecyclePending) return 'rejected_busy';
             let control: Control = frame.control;
             if (control.kind === 'source_archive') {
-              if (!current!.isIdle() || current!.hasPendingMessages() || waiting || pendingQuestion || compaction.active) return 'rejected_busy';
+              if (!current!.isIdle() || (current!.hasPendingMessages() || heldInputs > 0) || waiting || pendingQuestion || compaction.active) return 'rejected_busy';
               const tail = vibeHandoff(control.source, control.instruction, control.recent);
               if (tail) control = { kind: 'prompt', text: tail };
               else {
@@ -245,7 +273,7 @@ export default function remoteAgent(pi: ExtensionAPI) {
               }
             }
             if (control.kind === 'slash') {
-              if (!current!.isIdle() || current!.hasPendingMessages() || waiting || pendingQuestion || reloadPending || pendingNavigation) return 'rejected_busy';
+              if (!current!.isIdle() || (current!.hasPendingMessages() || heldInputs > 0) || waiting || pendingQuestion || reloadPending || pendingNavigation) return 'rejected_busy';
               const text = control.text; const name = text.slice(1).split(' ')[0];
               const command = slashCommands(pi, current!).find(command => command.name === name);
               if (!command) return 'rejected_scope';
@@ -257,23 +285,36 @@ export default function remoteAgent(pi: ExtensionAPI) {
                 lifecycleTimer = setTimeout(() => {
                   lifecycleTimer = undefined; lifecyclePending = false;
                   if (!current || runtime !== generation || current.sessionManager.getSessionId() !== localId || Date.now() > frame.expiresAt) return;
-                  if (!current.isIdle() || current.hasPendingMessages() || waiting || pendingQuestion || reloadPending || pendingNavigation || !slashCommands(pi, current).some(command => command.name === name)) { current.ui.notify('Remote command declined: Pi is not ready or the command is unavailable.', 'warning'); return; }
+                  if (!current.isIdle() || (current.hasPendingMessages() || heldInputs > 0) || waiting || pendingQuestion || reloadPending || pendingNavigation || !slashCommands(pi, current).some(command => command.name === name)) { current.ui.notify('Remote command declined: Pi is not ready or the command is unavailable.', 'warning'); return; }
                   try { pi.sendUserMessage(text, { expandPromptTemplates: true }); } catch { current.ui.notify('Remote command did not complete. Check the terminal.', 'warning'); }
                 }, 250);
                 return 'invoked';
               }
             }
+            if (control.kind === 'clear_context') {
+              if (current!.mode !== 'tui' || managedRpc) return 'rejected_scope';
+              if (!current!.isIdle() || (current!.hasPendingMessages() || heldInputs > 0) || waiting || pendingQuestion || reloadPending || pendingNavigation || compaction.active || running) return 'rejected_busy';
+              const target = contextRoot(current!.sessionManager);
+              if (!target) return 'rejected_scope';
+              pendingClear = { frame, target, leaf: current!.sessionManager.getLeafId() }; lifecyclePending = true;
+              lifecycleTimer = setTimeout(() => {
+                lifecycleTimer = undefined;
+                if (!current || runtime !== generation || current.sessionManager.getSessionId() !== localId || Date.now() > frame.expiresAt || !current.isIdle() || (current.hasPendingMessages() || heldInputs > 0) || waiting || pendingQuestion) { pendingClear = undefined; lifecyclePending = false; return; }
+                pi.sendUserMessage('/starchoir-history', { expandPromptTemplates: true });
+              }, 250);
+              return 'invoked';
+            }
             if (control.kind === 'new_session') {
-              if (!current!.isIdle() || current!.hasPendingMessages() || waiting || pendingQuestion || reloadPending || pendingNavigation || pendingNew) return 'rejected_busy';
+              if (!current!.isIdle() || (current!.hasPendingMessages() || heldInputs > 0) || waiting || pendingQuestion || reloadPending || pendingNavigation || pendingNew) return 'rejected_busy';
               pendingNew = frame; lifecyclePending = true;
-              lifecycleTimer = setTimeout(() => { lifecycleTimer = undefined; if (!current || runtime !== generation || current.sessionManager.getSessionId() !== localId || Date.now() > frame.expiresAt || !current.isIdle() || current.hasPendingMessages() || waiting || pendingQuestion) { pendingNew = undefined; lifecyclePending = false; return; } pi.sendUserMessage('/starchoir-new-session', { expandPromptTemplates: true }); }, 250);
+              lifecycleTimer = setTimeout(() => { lifecycleTimer = undefined; if (!current || runtime !== generation || current.sessionManager.getSessionId() !== localId || Date.now() > frame.expiresAt || !current.isIdle() || (current.hasPendingMessages() || heldInputs > 0) || waiting || pendingQuestion) { pendingNew = undefined; lifecyclePending = false; return; } pi.sendUserMessage('/starchoir-new-session', { expandPromptTemplates: true }); }, 250);
               return 'invoked';
             }
             if (control.kind === 'detach' || control.kind === 'end') {
               const kind = control.kind;
               if (kind === 'end' && typeof current!.shutdown !== 'function') return 'failed';
               const force = kind === 'end' && !!control.force;
-              if (kind === 'end' && !force && (!current!.isIdle() || current!.hasPendingMessages() || waiting || pendingQuestion || reloadPending || pendingNavigation)) return 'rejected_busy';
+              if (kind === 'end' && !force && (!current!.isIdle() || (current!.hasPendingMessages() || heldInputs > 0) || waiting || pendingQuestion || reloadPending || pendingNavigation)) return 'rejected_busy';
               if (force) {
                 // Pi can wait indefinitely for an aborted shell stuck in kernel I/O.
                 // Only an explicit force quit may terminate the TUI without settling the turn.
@@ -296,13 +337,13 @@ export default function remoteAgent(pi: ExtensionAPI) {
                 lifecycleTimer = undefined; lifecyclePending = false;
                 if (!current || runtime !== generation || current.sessionManager.getSessionId() !== localId || Date.now() > frame.expiresAt) return;
                 if (kind === 'detach') { stop(); show('disconnected; use /starchoir connect to reconnect'); }
-                else if (current.isIdle() && !current.hasPendingMessages() && !waiting && !pendingQuestion && !reloadPending && !pendingNavigation) { try { current.shutdown(); } catch { current.ui.notify('Remote end did not complete. Check the terminal.', 'warning'); } }
+                else if (current.isIdle() && !(current.hasPendingMessages() || heldInputs > 0) && !waiting && !pendingQuestion && !reloadPending && !pendingNavigation) { try { current.shutdown(); } catch { current.ui.notify('Remote end did not complete. Check the terminal.', 'warning'); } }
                 else current.ui.notify('Remote end declined: Pi is not idle or has pending work.', 'warning');
               }, 250);
               return 'invoked';
             }
             if (frame.control.kind === 'navigate' || frame.control.kind === 'fork') {
-              if (!contentEnabled || !current!.isIdle() || current!.hasPendingMessages()) return 'rejected_busy';
+              if (!contentEnabled || !current!.isIdle() || (current!.hasPendingMessages() || heldInputs > 0)) return 'rejected_busy';
               const target = current!.sessionManager.getEntry(frame.control.target);
               if (current!.sessionManager.getLeafId() !== frame.control.leaf || !target || (frame.control.kind === 'fork' && (target.type !== 'message' || target.message.role !== 'user'))) return 'rejected_scope';
               if (pendingNavigation) return 'rejected_busy';
@@ -310,19 +351,19 @@ export default function remoteAgent(pi: ExtensionAPI) {
               navigationTimer = setTimeout(() => { navigationTimer = undefined; pi.sendUserMessage('/starchoir-history', { expandPromptTemplates: true }); }, 250);
               return 'invoked';
             }
-            if (['prompt', 'steer', 'follow_up'].includes(control.kind) && (compaction.active || redirecting || !current!.isIdle() && !running)) return 'rejected_busy';
+            if (['prompt', 'steer', 'follow_up'].includes(control.kind) && (redirecting || !running && (compaction.active || !current!.isIdle()))) return 'rejected_busy';
             if (control.kind === 'cancel_tools') {
               if (waiting || pendingQuestion || compaction.active || !running) return 'rejected_busy';
               return toolCancellation.request(control.tool, current!);
             }
             if (control.kind === 'restart') {
               if (!canResumeSessions() || typeof current!.shutdown !== 'function') return 'rejected_scope';
-              if (!current!.isIdle() || current!.hasPendingMessages() || waiting || pendingQuestion || reloadPending || pendingNavigation || pendingNew) return 'rejected_busy';
+              if (!current!.isIdle() || (current!.hasPendingMessages() || heldInputs > 0) || waiting || pendingQuestion || reloadPending || pendingNavigation || pendingNew) return 'rejected_busy';
               lifecyclePending = true;
               lifecycleTimer = setTimeout(async () => {
                 lifecycleTimer = undefined; lifecyclePending = false;
                 if (!current || runtime !== generation || current.sessionManager.getSessionId() !== localId || Date.now() > frame.expiresAt) return;
-                if (!current.isIdle() || current.hasPendingMessages() || waiting || pendingQuestion || reloadPending || pendingNavigation || pendingNew) { current.ui.notify('Remote restart declined: Pi is not idle or has pending work.', 'warning'); return; }
+                if (!current.isIdle() || (current.hasPendingMessages() || heldInputs > 0) || waiting || pendingQuestion || reloadPending || pendingNavigation || pendingNew) { current.ui.notify('Remote restart declined: Pi is not idle or has pending work.', 'warning'); return; }
                 const target = current; const sessionFile = target.sessionManager.getSessionFile();
                 if (!sessionFile || !existsSync(sessionFile)) { target.ui.notify('Remote restart failed: no saved session file is available.', 'warning'); return; }
                 try {
@@ -333,7 +374,7 @@ export default function remoteAgent(pi: ExtensionAPI) {
               return 'invoked';
             }
             if (control.kind === 'compact') {
-              if (!current!.isIdle() || current!.hasPendingMessages() || waiting || pendingQuestion || compaction.active) return 'rejected_busy';
+              if (!current!.isIdle() || (current!.hasPendingMessages() || heldInputs > 0) || waiting || pendingQuestion || compaction.active) return 'rejected_busy';
               if (typeof current!.compact !== 'function') return 'failed';
               const finish = () => { if (runtime === generation && current?.sessionManager.getSessionId() === localId) { compaction.finish(); client?.refresh(); } };
               compaction.request(); client?.refresh();
@@ -348,7 +389,13 @@ export default function remoteAgent(pi: ExtensionAPI) {
             }
             return invokeControl(pi, current!, control, () => {
             reloadPending = true; scheduleReload();
-          }, frame.peer, message => { capture?.message(message, 'start'); capture?.message(message, 'end'); }); });
+          }, frame.peer, message => { capture?.message(message, 'start'); capture?.message(message, 'end'); }); };
+          // Keep peer input outside Pi's volatile run queue until automatic or manual compaction finishes.
+          if ((frame.control.kind === 'steer' || frame.control.kind === 'follow_up') && (heldInputs > 0 || inputBlocked(!!frame.peer))) {
+            if (frame.peer) return sessionLedger.holdPeer(frame, runtime, localId) ?? deliverPeer(frame);
+            return sessionLedger.executeAsync(frame, runtime, localId, () => enqueue(false, invoke));
+          }
+          return ledger!.execute(frame, runtime, localId, invoke);
         } });
       navigation = undefined;
       if (contentEnabled && context.hasUI && context.mode === 'tui') nativeDialogs = new NativeDialogs(context.ui, request => {
@@ -403,7 +450,10 @@ export default function remoteAgent(pi: ExtensionAPI) {
     if (tool?.phase === 'ended') { toolCancellation.end(tool.id); client?.event('tool_ended', tool); capture?.toolUpdate(tool.id, event.result, tool); }
     client?.refresh();
   });
-  pi.on('session_tree', (_event, ctx) => { stop(); current = ctx; usage.seed(ctx); runtime = randomUUID(); waiting = false; waitingForInput = false; tools = new ToolActivityTracker(); background = new BackgroundActivity(ctx.sessionManager.getSessionId(), pi.events); return connect(); });
+  function reconnectTree(ctx: ExtensionContext) {
+    stop(); current = ctx; usage.seed(ctx); runtime = randomUUID(); waiting = false; waitingForInput = false; tools = new ToolActivityTracker(); background = new BackgroundActivity(ctx.sessionManager.getSessionId(), pi.events); return connect();
+  }
+  pi.on('session_tree', (_event, ctx) => { if (!clearing) return reconnectTree(ctx); });
   pi.on('session_before_compact', (event, ctx) => { current = ctx; compaction.begin(event.signal); client?.refresh(); });
   pi.on('session_compact', (event, ctx) => { compaction.finish(); report('compacted')(event, ctx); });
   pi.on('session_compact_failed', (_event, ctx) => { current = ctx; compaction.finish(); client?.refresh(); });
@@ -426,9 +476,24 @@ export default function remoteAgent(pi: ExtensionAPI) {
   pi.on('thinking_level_select', (_event, ctx) => { current = ctx; client?.refresh(); });
   pi.on('session_info_changed', () => client?.refresh());
   pi.registerCommand('starchoir-history', { description: 'Apply a pending remote conversation navigation', handler: async (_args, ctx) => {
+    if (pendingClear) {
+      const { frame, target, leaf } = pendingClear; pendingClear = undefined;
+      try {
+        if (frame.runtime !== runtime || frame.localId !== ctx.sessionManager.getSessionId() || frame.expiresAt <= Date.now() || !ctx.isIdle() || (ctx.hasPendingMessages() || heldInputs > 0) || waiting || pendingQuestion || compaction.active || ctx.sessionManager.getLeafId() !== leaf) return;
+        clearing = true;
+        if (await clearContext(pi, ctx, target)) navigation = { command: frame.id, source: frame.localId };
+        else ctx.ui.notify('Context reset not confirmed. Check the current branch.', 'warning');
+      } catch { ctx.ui.notify('Context reset did not complete. Check the current branch.', 'warning'); }
+      finally {
+        clearing = false; lifecyclePending = false;
+        if (frame.runtime === runtime && frame.localId === ctx.sessionManager.getSessionId() && ctx.sessionManager.getLeafId() !== leaf) reconnectTree(ctx);
+        navigation = undefined;
+      }
+      return;
+    }
     const frame = pendingNavigation; pendingNavigation = undefined;
     if (!frame || (frame.control.kind !== 'navigate' && frame.control.kind !== 'fork')) return;
-    if (frame.runtime !== runtime || frame.localId !== ctx.sessionManager.getSessionId() || frame.expiresAt <= Date.now() || !ctx.isIdle() || ctx.hasPendingMessages() || ctx.sessionManager.getLeafId() !== frame.control.leaf) { ctx.ui.notify('Remote history navigation skipped: session changed or is busy.', 'warning'); return; }
+    if (frame.runtime !== runtime || frame.localId !== ctx.sessionManager.getSessionId() || frame.expiresAt <= Date.now() || !ctx.isIdle() || (ctx.hasPendingMessages() || heldInputs > 0) || ctx.sessionManager.getLeafId() !== frame.control.leaf) { ctx.ui.notify('Remote history navigation skipped: session changed or is busy.', 'warning'); return; }
     const target = ctx.sessionManager.getEntry(frame.control.target);
     if (!target || (frame.control.kind === 'fork' && (target.type !== 'message' || target.message.role !== 'user'))) return;
     navigation = { command: frame.id, source: frame.localId };
@@ -457,7 +522,7 @@ export default function remoteAgent(pi: ExtensionAPI) {
   pi.registerCommand('starchoir-apply-reload', { description: 'Apply a pending remote extension reload', handler: async (_args, ctx) => {
     if (!reloadPending) return;
     if (ctx.mode !== 'tui') { reloadPending = false; return; }
-    if (!ctx.isIdle() || ctx.hasPendingMessages() || waiting || pendingQuestion || compaction.active || lifecyclePending || pendingNavigation || pendingNew) { scheduleReload(); return; }
+    if (!ctx.isIdle() || (ctx.hasPendingMessages() || heldInputs > 0) || waiting || pendingQuestion || compaction.active || lifecyclePending || pendingNavigation || pendingNew) { scheduleReload(); return; }
     reloadPending = false;
     await ctx.reload();
   } });

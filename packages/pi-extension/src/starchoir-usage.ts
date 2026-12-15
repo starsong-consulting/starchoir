@@ -24,11 +24,13 @@ function patch(prompt: string, enabled: boolean, guidance: string) {
   return enabled ? `${base}\n\n<${STARCHOIR_USAGE_SECTION}>\n${guidance}\n</${STARCHOIR_USAGE_SECTION}>` : base;
 }
 
-export function starchoirUsage(pi: Pick<ExtensionAPI, 'on'>, connected: () => boolean, profile?: (model?: string) => { text: string; solo: boolean } | undefined) {
+export function starchoirUsage(pi: Pick<ExtensionAPI, 'on'>, connected: () => boolean, profile?: (model?: string) => { text: string; solo: boolean } | undefined, scratchpad?: () => string | undefined) {
   pi.on('before_agent_start', (event, ctx) => {
     const enabled = connected() && ctx.mode === 'tui';
     const active = enabled ? profile?.(ctx.model && `${ctx.model.provider}/${ctx.model.id}`) : undefined;
-    const guidance = active ? STARCHOIR_USAGE_GUIDANCE.replace(LAUNCH_GUIDANCE, () => active.text) : STARCHOIR_USAGE_GUIDANCE;
+    const base = active ? STARCHOIR_USAGE_GUIDANCE.replace(LAUNCH_GUIDANCE, () => active.text) : STARCHOIR_USAGE_GUIDANCE;
+    const path = enabled ? scratchpad?.() : undefined;
+    const guidance = path ? `${base}\nThis conversation has a shared Markdown scratchpad at ${path}. You and the operator can edit it with normal file tools. Last write wins.` : base;
     const apply = (prompt: string) => patch(prompt, enabled, guidance);
     if (event.systemPromptOptions?.sections) {
       if (enabled) event.systemPromptOptions.sections[STARCHOIR_USAGE_SECTION] = guidance;

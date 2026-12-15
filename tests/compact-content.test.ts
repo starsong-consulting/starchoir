@@ -162,6 +162,26 @@ test('new agents publish only tool metadata and retain bounded details for on-de
   assert.equal(capture.find([id], ['private-output'], ['host', 'private-output']).match?.rowId, id); assert.deepEqual(capture.find([id], ['missing'], ['private-output']), { match: null, partial: false }); assert.deepEqual(capture.find(['f'.repeat(64)], ['missing'], ['missing']), { match: null, partial: true });
 });
 
+test('compact file previews preserve the filename before discarding the arguments', () => {
+  const path = '/work/' + 'projects/'.repeat(25) + 'März 05.mp3';
+  const rows: ContentRow[] = [];
+  const capture = new LiveCapture(row => rows.push(row), () => {}, true);
+  const store = new LiveContentStore(), generation = store.begin('files', 'live');
+  for (const [index, name] of ['read', 'write', 'edit'].entries()) {
+    const id = String(index).repeat(64);
+    capture.toolStart({ id, name, phase: 'started' }, { path });
+    const row = rows.at(-1)!;
+    assert.ok(row.kind === 'tool' && !row.input && row.preview?.startsWith('…') && row.preview.endsWith('März 05.mp3') && row.preview.length <= 160);
+    store.apply('files', generation, index + 1, 0, { ...row, name: 'Read', input: JSON.stringify({ file_path: path }), preview: path.slice(0, 160) });
+  }
+  const group = store.compactView('files')!.rows[0].row;
+  assert.ok(group.kind === 'tool' && group.groupId);
+  const members = store.toolGroup('files', group.groupId)!;
+  assert.equal(members.length, 3);
+  assert.ok(members.every(({ row }) => row.kind === 'tool' && !row.input && row.preview?.endsWith('März 05.mp3')));
+  store.disconnect('files');
+});
+
 test('backfill preserves conversation across large tool runs and history details resolve both id forms', () => {
   const tracker = new ToolActivityTracker();
   const branch: any[] = [{ id: 'before', type: 'message', message: { role: 'user', timestamp: 1, content: 'before' } }];

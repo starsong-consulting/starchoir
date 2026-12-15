@@ -4,9 +4,10 @@ import { claudeLoginOperation, claudeLoginResult } from './claude-login-schema.t
 import { recordOperation, recordResult } from './conversation-records.ts';
 import { workflowOperation, workflowResult } from './workflows.ts';
 import { channelOperation, channelResult } from './channels.ts';
+import { sessionMailOperation, sessionMailResult } from './agent-mail.ts';
 import { permissionReceipt } from './claude-receipt.ts';
 import { approvalMode, approvalModes } from './approval-mode.ts';
-import { profileContext } from './agent-profiles.ts';
+import { profileContext, repoProfilesReport } from './agent-profiles.ts';
 import { contextSettings, windowSize } from './context-settings.ts';
 import { bodyRequest, bodyResponse, messageBody } from './message-body.ts';
 import { nativeSessionId, nativeHarness, launchIdentity } from './native-harness.ts';
@@ -84,6 +85,7 @@ export const control = z.discriminatedUnion('kind', [
   // force ends a busy session too: the harness is stopped mid-turn and queued input is dropped.
   z.object({ kind: z.literal('end'), force: z.literal(true).optional() }).strict(),
   z.object({ kind: z.literal('new_session') }).strict(),
+  z.object({ kind: z.literal('clear_context') }).strict(),
   z.object({ kind: z.literal('navigate'), target: entryId, leaf: entryId.nullable() }).strict(),
   z.object({ kind: z.literal('fork'), target: entryId, leaf: entryId.nullable() }).strict(),
   z.object({ kind: z.literal('branch_session'), target: entryId.optional(), tmuxName: z.string().regex(/^pi-[a-z0-9-]{1,32}-[a-f0-9-]{36}$/) }).strict(),
@@ -149,6 +151,7 @@ export const agentFrame = z.discriminatedUnion('type', [
   z.object({ v: z.literal(VERSION), type: z.literal('hello'), machine: uuid, runtime: uuid, signature: z.string().max(128), piVersion: label, summary, peers: z.boolean().optional(), messageChannels: z.boolean().optional(), content: z.boolean().optional(), providerUsage: z.boolean().optional(), advancedControls: z.boolean().optional(), modelWhileBusy: z.boolean().optional(), resumeSessions: z.boolean().optional(), branchSessions: z.boolean().optional(), receiptLookup: z.boolean().optional(), launchSessions: z.boolean().optional(), launchDirectories: z.boolean().optional(), linkedSessions: z.boolean().optional(), namedLaunchSessions: z.boolean().optional(), descriptiveTmux: z.boolean().optional(), migration: z.boolean().optional(), cancelTools: z.boolean().optional(), backgroundTools: z.boolean().optional(), toolDetails: z.boolean().optional(), thinkingControls: z.boolean().optional(), thinkingWhileBusy: z.boolean().optional(), modelCatalog: z.boolean().optional(), files: z.boolean().optional(), largeFileReads: z.boolean().optional(), largeFiles: z.boolean().optional(), localFileImport: z.boolean().optional(), localFileState: z.string().regex(/^[a-f0-9]{64}$/).optional(), uploadResume: z.boolean().optional(), folderApproval: z.boolean().optional(), folderBrowsing: z.boolean().optional(), attention: z.boolean().optional(), tree: z.boolean().optional(), history: z.boolean().optional(), subagents: z.boolean().optional(), wakeups: z.boolean().optional(), slashCommands: z.array(slashDescriptor).optional(), lifecycle: z.object({ detach: z.boolean(), end: z.boolean(), newSession: z.boolean().optional(), restart: z.boolean().optional(), compact: z.boolean().optional() }).strict().optional(), navigation: navigationReceipt.optional() }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('local_file_proof'), id: uuid, proof: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('heartbeat'), summary }).strict(),
+  z.object({ v: z.literal(VERSION), type: z.literal('repo_profiles'), report: repoProfilesReport }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('archive_ready') }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('content'), generation: uuid, seq: z.number().int().positive().safe(), dropped: z.number().int().min(0).max(1_000_000), row: contentRow, history: z.literal(true).optional(), at: z.number().int().nonnegative().optional() }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('content_batch'), generation: uuid, seq: z.number().int().positive().safe(), dropped: z.number().int().min(0).max(1_000_000), rows: z.array(captureEntry).min(1).max(20) }).strict(),
@@ -177,6 +180,7 @@ export const agentFrame = z.discriminatedUnion('type', [
   z.object({ v: z.literal(VERSION), type: z.literal('receipt_response'), id: uuid, receipts: z.array(z.object({ id: uuid, seq: z.number().int().positive().safe(), outcome: outcome.nullable() }).strict()).max(20) }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('record_request'), id: uuid, operation: recordOperation }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('workflow_request'), id: uuid, operation: workflowOperation }).strict(),
+  z.object({ v: z.literal(VERSION), type: z.literal('mail_request'), id: uuid, operation: sessionMailOperation }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('channel_request'), id: uuid, operation: channelOperation }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('project_state_request'), id: uuid }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('project_apply_request'), id: uuid, plan: projectPlan }).strict(),
@@ -194,9 +198,10 @@ export const agentFrame = z.discriminatedUnion('type', [
 });
 export const serverFrame = z.discriminatedUnion('type', [
   z.object({ v: z.literal(VERSION), type: z.literal('agent_profile'), context: profileContext.nullable() }).strict(),
+  z.object({ v: z.literal(VERSION), type: z.literal('resume_peers'), id: uuid, commands: z.array(z.object({ runtime: uuid, id: uuid, seq: z.number().int().positive().safe() }).strict()).min(1).max(20) }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('receipt_request'), id: uuid, runtime: uuid, localId: z.string().min(1).max(128), commands: z.array(z.object({ id: uuid, seq: z.number().int().positive().safe() }).strict()).min(1).max(20) }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('challenge'), nonce: z.string().length(64) }).strict(),
-  z.object({ v: z.literal(VERSION), type: z.literal('registered'), records: z.literal(true).optional(), threads: z.literal(true).optional(), sessionArchive: z.literal(true).optional(), sessionSwitch: z.literal(true).optional(), heartbeatMs: z.number().int().positive(), claudeModes:z.literal(true).optional(), agyPolicy:z.literal(true).optional(), agyForms:z.literal(true).optional(), approvalModes:z.literal(true).optional(), backgroundActivity: z.literal(true).optional(), contextSettings: z.literal(true).optional(), piBudgets: z.literal(true).optional(), goals:z.boolean().optional(), focus: z.literal(true).optional(), sessionFile: z.boolean().optional(), attention: z.boolean().optional(), localFileProbe: uuid.optional(), peers: z.boolean().optional(), toolDetails: z.boolean().optional(), wakeups: z.boolean().optional(), wakeupRepeat: z.literal(true).optional(), operatorRelay: z.literal(true).optional(), secretForms: z.literal(true).optional(), forms: z.literal(true).optional(), capture: z.object({ generation: uuid, restore: z.literal(true).optional(), messageBodies: z.literal(true).optional(), approvalToolIds: z.literal(true).optional(), permissionReceipts: z.literal(true).optional() }).strict().optional() }).strict(),
+  z.object({ v: z.literal(VERSION), type: z.literal('registered'), repoProfiles: z.literal(true).optional(), records: z.literal(true).optional(), threads: z.literal(true).optional(), sessionArchive: z.literal(true).optional(), /** The coordinator accepts the 0.6 peer methods thread_answer and file_changed. */ threadAnswers: z.literal(true).optional(), fileChanges: z.literal(true).optional(), sessionSwitch: z.literal(true).optional(), heartbeatMs: z.number().int().positive(), claudeModes:z.literal(true).optional(), agyPolicy:z.literal(true).optional(), agyForms:z.literal(true).optional(), approvalModes:z.literal(true).optional(), backgroundActivity: z.literal(true).optional(), contextSettings: z.literal(true).optional(), piBudgets: z.literal(true).optional(), goals:z.boolean().optional(), focus: z.literal(true).optional(), sessionFile: z.boolean().optional(), attention: z.boolean().optional(), localFileProbe: uuid.optional(), peers: z.boolean().optional(), toolDetails: z.boolean().optional(), wakeups: z.boolean().optional(), wakeupRepeat: z.literal(true).optional(), operatorRelay: z.literal(true).optional(), secretForms: z.literal(true).optional(), forms: z.literal(true).optional(), capture: z.object({ generation: uuid, restore: z.literal(true).optional(), messageBodies: z.literal(true).optional(), approvalToolIds: z.literal(true).optional(), permissionReceipts: z.literal(true).optional() }).strict().optional() }).strict(),
   command,
   z.object({ v: z.literal(VERSION), type: z.literal('human_input_batch'), commands: z.array(command).min(2).max(20) }).strict(),
   usageRequestFrame,
@@ -221,6 +226,8 @@ export const serverFrame = z.discriminatedUnion('type', [
   z.object({ v: z.literal(VERSION), type: z.literal('workflows_ready') }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('channel_response'), id: uuid, result: channelResult }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('channels_ready') }).strict(),
+  z.object({ v: z.literal(VERSION), type: z.literal('mail_ready') }).strict(),
+  z.object({ v: z.literal(VERSION), type: z.literal('mail_response'), id: uuid, result: sessionMailResult }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('project_state_response'), id: uuid, state: projectAgentState }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('project_apply_response'), id: uuid, result: projectApplyResult.or(z.object({ error: z.enum(['denied', 'invalid', 'unavailable']) }).strict()) }).strict(),
   z.object({ v: z.literal(VERSION), type: z.literal('wakeup_response'), ...wakeupResponse.shape }).strict(),

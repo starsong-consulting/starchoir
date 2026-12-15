@@ -38,6 +38,7 @@ async function mount(url: string, { pins, extra = [], desktop = false, phone = f
     if (target.includes('/workflows')) return Response.json({ workflows: [] });
     if (init?.method === 'POST') {
       const body = JSON.parse(String(init.body)); requests.push({ path: target, body });
+      if (target.endsWith('/search')) return Response.json({ matches: [{ session: 'other', source: 'title', excerpt: 'Unrelated', at: 1 }], external: [], hasMore: false });
       if (target.endsWith('/tree') && overrides[body.session]?.forkEntries) return Response.json({ page: { leaf: 'latest', revision: 'a'.repeat(64), total: 2, offset: 0, truncated: false, nodes: ['earlier', 'latest'].map((id, i) => ({ id, parent: i ? 'earlier' : null, depth: i, type: 'assistant', at: '', label: '', excerpt: i ? 'Transcript of child' : 'Earlier response', messageAt: 10 + i, forkable: false })) } });
       if (target.endsWith('/switch-input')) return Response.json({ id: body.id, status: 'queued' });
       if (target.endsWith('/switch-inputs')) return Response.json({ inputs: [] });
@@ -73,9 +74,9 @@ test('Voice pairing strips public link data, matches the local fingerprint and w
 
 function threadTrigger(lane: Element) {
   assert.equal(lane.querySelector('.thread-strip, [role=tablist][aria-label=Threads]'), null);
-  const trigger = lane.querySelector<HTMLButtonElement>('.composer-toolbar button[aria-label=Threads]');
-  assert.ok(trigger, 'the thread picker shares the composer toolbar');
-  assert.ok(trigger.nextElementSibling?.matches('.composer-status'));
+  const trigger = lane.querySelector<HTMLButtonElement>('.composer-path > button[aria-label=Threads]');
+  assert.ok(trigger, 'the thread picker leads the family line above the composer');
+  assert.ok(trigger.nextElementSibling?.matches('nav[aria-label="Thread path"]'));
   return trigger;
 }
 
@@ -311,6 +312,44 @@ test('the phone message menu copies the selected Markdown even after menu focus 
   }
 });
 
+test('sidebar controls share order and shortcuts, and rail search opens a pane tab', async () => {
+  const { dom, ui, fireEvent, waitFor, restore } = await mount('https://coordinator.example/s/root', { desktop: true });
+  try {
+    await ui.findByRole('button', { name: 'Hide sessions' });
+    const labels = ['Work overview', 'Jump to session', 'Search sessions', 'Ask the Dispatcher'];
+    const keys = ['Meta+Shift+O Control+Shift+O Alt+W', 'Meta+K Control+K', 'Meta+Shift+K Control+Shift+K', 'Meta+/ Control+/ Alt+D'];
+    const titles = ['Work overview (Cmd/Ctrl+Shift+O or Alt+W)', 'Jump to session (Cmd/Ctrl+K)', 'Search sessions (Cmd/Ctrl+Shift+K)', 'Ask the Dispatcher (Cmd/Ctrl+/ or Alt+D)'];
+    const controls = (selector: string) => [...dom.window.document.querySelectorAll(`${selector} button`)] as HTMLButtonElement[];
+    const check = (selector: string) => {
+      const buttons = controls(selector);
+      assert.deepEqual(buttons.map(button => button.getAttribute('aria-label')), labels);
+      assert.deepEqual(buttons.map(button => button.getAttribute('aria-keyshortcuts')), keys);
+      assert.deepEqual(buttons.map(button => button.title), titles);
+    };
+    check('.sidebar-global-tools');
+    const icons = controls('.sidebar-global-tools').map(button => button.querySelector('svg')?.innerHTML);
+    const inline = dom.window.document.querySelector<HTMLTextAreaElement>('.sidebar-dispatcher textarea')!;
+    assert.equal(dom.window.document.querySelector('.sidebar-global-tools')?.nextElementSibling?.classList.contains('sidebar-dispatcher'), true);
+    fireEvent.change(inline, { target: { value: 'Keep this draft' } });
+    fireEvent.click(controls('.sidebar-global-tools')[3]);
+    const dialogInput = await ui.findByLabelText('Message to the Dispatcher') as HTMLTextAreaElement;
+    assert.equal(dialogInput.value, 'Keep this draft');
+    fireEvent.click(ui.getByRole('button', { name: 'Close dialog' }));
+    assert.equal(inline.value, 'Keep this draft');
+    fireEvent.click(ui.getByRole('button', { name: 'Hide sessions' }));
+    check('.sidebar-rail-tools');
+    assert.deepEqual(controls('.sidebar-rail-tools').map(button => button.querySelector('svg')?.innerHTML), icons);
+    fireEvent.click(dom.window.document.querySelector<HTMLButtonElement>('.sidebar-rail-tools [aria-label="Search sessions"]')!);
+    const search = await waitFor(() => { const input = dom.window.document.querySelector<HTMLInputElement>('#session-search'); assert.ok(input); return input; });
+    fireEvent.change(search, { target: { value: 'Unrelated' } });
+    const result = await waitFor(() => { const link = dom.window.document.querySelector<HTMLAnchorElement>('.search-results a.session-row'); assert.ok(link); return link; });
+    fireEvent.click(result);
+    await waitFor(() => assert.ok(ui.getByRole('tab', { name: /Unrelated/ })));
+    assert.equal(dom.window.location.pathname, '/s/root');
+    assert.equal(dom.window.document.getElementById('session-sidebar')!.hasAttribute('inert'), true);
+  } finally { await restore(); }
+});
+
 test('the desktop sidebar stays closed or open across reloads', async () => {
   const { dom, ui, fireEvent, waitFor, reload, restore } = await mount('https://coordinator.example/s/root', { desktop: true });
   try {
@@ -496,7 +535,7 @@ test('session alerts float in the window and open the alerted conversation in an
   } finally { await restore(); }
 });
 
-test('a floating file can dock and split beside both conversations, and another session can join the main pane as a tab', async () => {
+test('a file tab can split beside both conversations, and another session can join the main pane as a tab', async () => {
   const project = { id: '00000000-0000-4000-8000-000000000001', parentId: null, name: 'Platform', description: '', revision: 1, updated: 1, source: 'manual' as const };
   const uploads = { ...project, id: '00000000-0000-4000-8000-000000000002', parentId: project.id, name: 'Uploads' };
   const label = { id: '00000000-0000-4000-8000-000000000003', name: 'Work label', color: '#a03d20', revision: 1 };
@@ -508,11 +547,12 @@ test('a floating file can dock and split beside both conversations, and another 
   try {
     fireEvent.click(await ui.findByRole('button', { name: 'Open or arrange sessions: Flaky test' }));
     fireEvent.click(await ui.findByRole('menuitem', { name: 'Move tab right' }));
-    fireEvent.click(await ui.findByText('Open guide'));
+    const guide = await ui.findByText('Open guide');
+    fireEvent.pointerDown(guide); fireEvent.click(guide);
     await ui.findByRole('article', { name: 'Markdown preview' });
-    const floating = await ui.findByRole('dialog', { name: 'File preview' });
-    assert.ok(floating.closest('[data-floating-preview]'));
-    fireEvent.click(within(floating).getByRole('button', { name: 'Dock preview' }));
+    // A preview opens as a tab in the pane it was opened from.
+    const tab = await ui.findByRole('dialog', { name: 'File preview' });
+    assert.equal(tab.closest('[data-floating-preview]'), null);
     fireEvent.click(await ui.findByRole('button', { name: /^Open or arrange sessions: guide\.md/ }));
     fireEvent.click(ui.getByRole('menuitem', { name: 'Move tab right' }));
     const shown = () => [...dom.window.document.querySelectorAll<HTMLElement>('.workspace-view:not([hidden])')];
@@ -698,7 +738,8 @@ test('the URL restores resized splits, focus and tabs without session storage, k
     fireEvent.click(await ui.findByRole('button', { name: 'Open or arrange sessions: Flaky test' }));
     fireEvent.click(ui.getByRole('menuitem', { name: 'Move tab below' }));
     fireEvent.keyDown(ui.getByRole('separator', { name: 'Resize stacked panes' }), { key: 'ArrowDown', shiftKey: true });
-    fireEvent.click(await ui.findByText('Open guide'));
+    const guide = await ui.findByText('Open guide');
+    fireEvent.pointerDown(guide); fireEvent.click(guide);
     await ui.findByRole('article', { name: 'Markdown preview' });
     const child = ui.getByText('Transcript of child').closest<HTMLElement>('.workspace-view')!;
     fireEvent.click(within(child).getByRole('button', { name: 'Open or arrange sessions: Flaky test' }));
@@ -707,7 +748,7 @@ test('the URL restores resized splits, focus and tabs without session storage, k
     await ui.findByText('Transcript of other');
     const layout = () => [...dom.window.document.querySelectorAll<HTMLElement>('.workspace-view')].map(view => [view.dataset.view, view.hidden, view.dataset.focused, view.style.cssText, view.querySelector('.workspace-tabs')?.textContent]);
     const before = layout();
-    assert.ok(dom.window.document.querySelector('.workspace-view[data-floating-preview]'));
+    assert.equal(dom.window.document.querySelector('.workspace-view[data-floating-preview]'), null);
     assert.equal(dom.window.document.querySelector('.workspace-view[data-focused]')?.getAttribute('data-kind'), 'session');
     shared = dom.window.location.href;
     assert.match(dom.window.location.hash, /^#layout=[\w-]{12}$/);
@@ -807,11 +848,16 @@ test('session mentions, sidebar sessions and the active thread can be dropped in
     await ui.findByText('Transcript of other');
     assert.equal(main.hidden, true);
     fireEvent.click(ui.getByRole('tab', { name: 'Upload pipeline' }));
-    drop(dom.window.document.querySelector('.session-list a[href="/s/child"]')!, 390, 'right');
+    const card = ui.getByRole('button', { name: 'Open thread Flaky test' });
+    drop(card, 390, 'right');
     await ui.findByText('Transcript of child');
     assert.equal(main.hidden, false);
     assert.ok(ui.getByRole('separator', { name: 'Resize side-by-side panes' }));
     const childPane = ui.getByText('Transcript of child').closest<HTMLElement>('.workspace-view')!;
+    fireEvent.click(card);
+    assert.equal(childPane.hasAttribute('data-focused'), true);
+    assert.equal(ui.getAllByText('Transcript of child').length, 1);
+    drop(dom.window.document.querySelector('.session-list a[href="/s/child"]')!, 390, 'right');
     function checkFamily() {
       fireEvent.click(threadTrigger(childPane));
       const picker = ui.getByRole('dialog');
@@ -1004,6 +1050,8 @@ test('the switch dialog can choose a catalog model or type an unlisted one befor
     fireEvent.click(dialog.getByRole('checkbox'));
     fireEvent.click(dialog.getByText('Switch harness'));
     await waitFor(() => assert.deepEqual(requests.filter(row => row.path.endsWith('/launch')).map(({ body }) => [body.handoffFrom, body.harness, body.model, body.hold]), [['root', 'codex', 'codex/new', true]]));
+    await waitFor(() => assert.ok(!Object.keys(window.sessionStorage).some(key => key.startsWith('starchoir-switch:'))));
+    assert.equal(ui.queryByText(/Switch requested\. Waiting for coordinator status/), null);
   } finally { await restore(); }
 });
 
@@ -1338,6 +1386,24 @@ test('the thread lane has its own model chooser, and a model picked there goes t
     const option = await waitFor(() => { const item = [...lane.querySelectorAll<HTMLElement>('[role=listbox] [role=option]')].find(element => element.textContent?.includes('model-b')); assert.ok(item); return item!; });
     fireEvent.click(option);
     await waitFor(() => assert.deepEqual(requests.filter(request => request.path.endsWith('/control') && request.body.control.kind === 'model').map(request => [request.body.session, request.body.control]), [['child', { kind: 'model', provider: 'prov', modelId: 'model-b' }]]), { timeout: 6000 });
+  } finally { await restore(); }
+});
+
+test('Clear conversation targets only the active thread, keeps drafts and never falls back to new_session', async () => {
+  const fields = { advancedControls: true, lifecycle: { detach: true, end: true, newSession: true, clearContext: true } };
+  const { dom, ui, requests, waitFor, fireEvent, restore } = await mount('https://coordinator.example/s/root?thread=child', { overrides: { root: { fields: { ...fields, lifecycle: { newSession: true } } }, child: { fields } } });
+  try {
+    dom.window.confirm = text => { assert.match(text ?? '', /Flaky test/); return true; };
+    await ui.findByText('Transcript of child');
+    const child = dom.window.document.querySelector<HTMLElement>('.workspace-view[data-kind=thread]')!;
+    const draft = child.querySelector('textarea')!;
+    fireEvent.change(draft, { target: { value: 'Save for later' } });
+    assert.equal(dom.window.document.querySelector('.workspace-view[data-view=main] button[aria-label="Clear conversation"]'), null);
+    fireEvent.click(child.querySelector<HTMLButtonElement>('button[aria-label="Thread actions: Flaky test"]')!);
+    fireEvent.click(await ui.findByRole('menuitem', { name: 'Clear conversation' }));
+    await waitFor(() => assert.deepEqual(requests.filter(request => request.path.endsWith('/control')).map(request => [request.body.session, request.body.control.kind]), [['child', 'clear_context']]));
+    assert.equal(draft.value, 'Save for later');
+    assert.equal(dom.window.location.search, '?thread=child');
   } finally { await restore(); }
 });
 

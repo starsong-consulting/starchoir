@@ -1,5 +1,5 @@
 import React from 'react';
-import { forecastBand, forecastRange, projectPace, friendlyWhen, type PacePoint, type PaceProjection } from './usage-pace.ts';
+import { forecastBand, forecastRange, projectPace, resetDelta, friendlyWhen, type PacePoint, type PaceProjection } from './usage-pace.ts';
 import { IconButton } from './CommandControls.tsx';
 
 type Bucket = { at: number; total: number };
@@ -48,6 +48,11 @@ const Curves = React.memo(function Curves({ all, now, activity, selected, height
     {visibleActivity?.map(b => <rect key={b.at} fill="var(--muted)" x={x(b.at)} y={height-2-22*b.total/peak} width={Math.max(1, x(b.at+3600000)-x(b.at))} height={22*b.total/peak}><title>{resetTime(b.at)}: {Math.round(b.total).toLocaleString()} weighted tokens</title></rect>)}
   </svg></>;
 });
+function legendUsage(a: Account, now: number) {
+  const pace = projectPace(a.points, a.resetsAt, now);
+  return <>{pace && <small className="usage-legend-delta">{resetDelta(pace, a.resetsAt)} </small>}{a.points.at(-1)?.percent.toFixed(0)}%</>;
+}
+
 /** Overview: one meter per account with the used share, the projected share at reset, and when it runs out. */
 function Meters({ accounts, now, label }: { accounts: Account[]; now: number; label: (a: Account) => string }) {
   return <div className="usage-meters">{accounts.map((a, i) => {
@@ -60,6 +65,7 @@ function Meters({ accounts, now, label }: { accounts: Account[]; now: number; la
         <span className="usage-meter-used" style={{ width: `${Math.min(100, used)}%`, background: colors[i % colors.length] }} />
       </span>
       <span className="usage-meter-value">{used.toFixed(0)}%</span>
+      {pace && <span className="usage-meter-value" style={{ color: pace.runOutAt !== undefined ? 'var(--danger)' : undefined }} title={pace.runOutAt !== undefined ? (pace.rate ? 'Estimated time short of reset' : 'Allowance exhausted') : 'Estimated allowance left at reset'}>{resetDelta(pace, a.resetsAt)}</span>}
       <small className="usage-meter-detail">Resets {resetTime(a.resetsAt)}{pace && ` · est. ${forecastRange(pace)}`}</small>
     </div>;
   })}</div>;
@@ -148,7 +154,7 @@ export const SidebarUsage = React.memo(function SidebarUsage({ visible, load, bu
               {key === 'spend' ? <><div className="usage-chart">{Math.abs(i-index) <= 1 && <SpendCurves spend={spend} now={data.at} />}</div><div className="usage-legend">{spend.map((item, j) => <span key={item.provider}><i style={{ background:colors[j%colors.length] }} />{providerLabel(item.provider)} {dollars(item.total)}</span>)}</div></> : !accounts.length ? <small>No current weekly allowance readings.</small> : <div className="usage-chart" data-tall={key === 'curves' || undefined} data-overview={!i || undefined}>{!i ? <Meters accounts={accounts} now={data.at} label={label} /> : Math.abs(i-index) <= 1 && (key === 'curves' ? <FillingCurves all={accounts} now={data.at} activity={data.activity} /> : <Curves all={accounts} selected={selected} now={data.at} activity={selected ? selected.activity : data.activity} />)}</div>}
               {selected && <div className="usage-observed">{Math.abs(i-index) <= 1 && selected.points.length > 0 && <ObservedUsage points={selected.points} color={colors[accounts.indexOf(selected) % colors.length]} />}</div>}
               {/* The combined curves use a compact legend so the chart gets the room. */}
-              {!i ? null : key === 'curves' ? <div className="usage-legend">{accounts.map((a,j) => <span key={id(a)} title={`${label(a)}: resets ${resetTime(a.resetsAt)}`}><i style={{ background:colors[j%colors.length] }} />{label(a)} {a.points.at(-1)?.percent.toFixed(0)}%</span>)}</div> : shown.map(a => { const last = a.points.at(-1), pace = projectPace(a.points,a.resetsAt,data.at); return <div key={id(a)}><i style={{ background:colors[accounts.indexOf(a) % colors.length] }} />{label(a)}: {last?.percent.toFixed(1)}% · resets {resetTime(a.resetsAt)}{pace && <small>{forecast(pace,data.at)}</small>}</div>; })}
+              {!i ? null : key === 'curves' ? <div className="usage-legend">{accounts.map((a,j) => <span key={id(a)} title={`${label(a)}: resets ${resetTime(a.resetsAt)}`}><i style={{ background:colors[j%colors.length] }} />{label(a)} {legendUsage(a, data.at)}</span>)}</div> : shown.map(a => { const last = a.points.at(-1), pace = projectPace(a.points,a.resetsAt,data.at); return <div key={id(a)}><i style={{ background:colors[accounts.indexOf(a) % colors.length] }} />{label(a)}: {last?.percent.toFixed(1)}% · resets {resetTime(a.resetsAt)}{pace && <small>{forecast(pace,data.at)}</small>}</div>; })}
             </div>;
           })}
         </div>
@@ -241,7 +247,7 @@ export function UsagePane({ load }: { load: (signal: AbortSignal) => Promise<Sna
     {accounts.length ? <>
       <section className="usage-pane-section"><h3>Weekly allowances</h3><Meters accounts={accounts} now={data.at} label={label} /></section>
       <section className="usage-pane-section usage-pane-curves"><h3>Account curves</h3><AxisChart accounts={accounts} now={data.at} activity={data.activity} label={label} />
-        <div className="usage-legend">{accounts.map((a, j) => <span key={id(a)}><i style={{ background: colors[j % colors.length] }} />{label(a)} {a.points.at(-1)?.percent.toFixed(0)}% · resets {resetTime(a.resetsAt)}</span>)}</div></section>
+        <div className="usage-legend">{accounts.map((a, j) => <span key={id(a)}><i style={{ background: colors[j % colors.length] }} />{label(a)} {legendUsage(a, data.at)} · resets {resetTime(a.resetsAt)}</span>)}</div></section>
       <div className="usage-pane-grid">{accounts.map((a, j) => { const pace = projectPace(a.points, a.resetsAt, data.at); return <section key={id(a)} className="usage-pane-section"><h3><i style={{ background: colors[j % colors.length] }} />{label(a)}</h3>
         <AxisChart accounts={[a]} now={data.at} label={label} colorAt={j} />
         <p className="usage-pane-facts">{a.points.at(-1)?.percent.toFixed(1)}% used · resets {resetTime(a.resetsAt)}{pace && ` · ${forecast(pace, data.at)}`}</p>

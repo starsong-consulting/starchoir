@@ -4,7 +4,8 @@ import { CommandMenu } from './CommandMenu.tsx';
 import { FolderApproval } from './FolderApproval.tsx';
 import React from 'react';
 import { usePreviewComments } from './PreviewComments.tsx';
-import type { SavedPreview, PreviewLocation } from './workspace-memory.ts';
+import { workspaceRoute, type SavedPreview, type PreviewLocation } from './workspace-memory.ts';
+import { canPopIn, popIn, popOut, usePopIn } from './popout.ts';
 import { useMediaMiniBounds } from './media-mini-bounds.ts';
 import { createPortal } from 'react-dom';
 import { ActionIcon } from './ActionIcon.tsx';
@@ -186,7 +187,7 @@ function SourceBadge({ session, done, omitVisibleMain }: { session?: string; don
 export function FilePreviewHost({ children, tiled = false, initialPreviews, restorePreview }: { children: React.ReactNode; tiled?: boolean; initialPreviews?: SavedPreview[]; restorePreview?: (preview: SavedPreview, close: () => void) => React.ReactNode }) {
   const target = React.useRef<HTMLDivElement>(null);
   const [windows, setWindows] = React.useState<PreviewEntry[]>(() => (initialPreviews ?? []).map((p, index) => ({
-    restored: p, location: p, key: p.id, source: p.session, label: p.kind === 'layout' ? 'Layout' : p.path, layout: { docked: !p.floating, expanded: p.expanded },
+    restored: p, location: p, key: p.id, source: p.session, label: p.kind === 'layout' ? 'Layout' : p.path, layout: { docked: tiled || !p.floating, expanded: p.expanded },
     minimized: p.minimized, mini: p.mini, asTab: p.floating, zIndex: 81 + index, offset: 0, owner: {}, geometry: { position: p.position, size: p.size }, node: null, dispose: () => {},
   })));
   const openListeners = React.useRef(new Set<() => void>());
@@ -249,6 +250,14 @@ export function FilePreviewHost({ children, tiled = false, initialPreviews, rest
     onOpen(listener) { openListeners.current.add(listener); return () => { openListeners.current.delete(listener); }; },
   }), [tiled]);
   React.useEffect(() => () => { for (const entry of current.current) entry.dispose(); }, []);
+  // A preview handed back from a window this one opened returns as a tab.
+  usePopIn('preview', message => {
+    if (message.kind !== 'preview' || !tiled) return;
+    const saved = message.preview, key = `preview-${++nextKey.current}`;
+    const entry: PreviewEntry = { restored: { ...saved, id: key, minimized: false, mini: false, floating: undefined }, location: saved, key, source: saved.session, label: saved.kind === 'layout' ? 'Layout' : saved.path,
+      layout: { docked: true, expanded: false }, minimized: false, mini: false, asTab: true, zIndex: ++nextZ.current, offset: 0, owner: {}, geometry: {}, node: null, dispose: () => {} };
+    const next = [...current.current, entry]; current.current = next; setWindows(next);
+  });
   React.useEffect(() => {
     const back = () => {
       if (ownPops.current) { ownPops.current--; return; }
@@ -299,10 +308,16 @@ export function FilePreviewHost({ children, tiled = false, initialPreviews, rest
       setLabel: label => host.setLabel(entry.owner, label), setSource: (source, location) => host.setSource(entry.owner, source, location),
     }}>{entry.restored ? restorePreview?.(entry.restored, () => host.dismiss(entry.owner)) : entry.node}</PreviewWindowContext.Provider>;
   }
+  const poppedOut = canPopIn();
   const views: WorkspaceView[] | undefined = tiled ? windows.map(entry => {
     const detached = !inPane(layoutOf(entry));
+    const preview: SavedPreview = { ...(entry.location ?? { kind: 'attachment', path: entry.label }), id: entry.key, session: entry.source ?? '', expanded: entry.layout.expanded, minimized: entry.minimized, mini: !!entry.mini, floating: !entry.layout.docked || undefined, position: entry.geometry.position, size: entry.geometry.size };
+    // Only a preview that can be opened again from its location moves between windows.
+    const movable = !!entry.location && !!entry.source;
     return {
-      preview: { ...(entry.location ?? { kind: 'attachment', path: entry.label }), id: entry.key, session: entry.source ?? '', expanded: entry.layout.expanded, minimized: entry.minimized, mini: !!entry.mini, floating: !entry.layout.docked || undefined, position: entry.geometry.position, size: entry.geometry.size },
+      preview,
+      popOut: movable ? () => popOut(workspaceRoute(), preview) : undefined,
+      popIn: movable && poppedOut ? () => popIn({ kind: 'preview', preview }) : undefined,
       id: entry.key, kind: 'file', title: entry.label.split(' · ')[0], body: renderWindow(entry), organization: entry.source ? sessions?.organization?.(entry.source) : undefined, close: () => close(entry),
       parked: entry.minimized || !!entry.mini || detached, floating: detached && !entry.minimized && !entry.mini, fileAsTab: entry.asTab, mini: entry.mini, expanded: entry.layout.expanded,
       setExpanded: expanded => setLayout(entry.owner, { ...entry.layout, expanded }),
@@ -388,8 +403,10 @@ export function PersistentFilePreview({ children, dispose, owner: providedOwner 
   }, [host, children, dispose, owner]);
   return host ? null : children;
 }
-export function FilePreviewDialog({ sessionId, reopen, reference, label, modified, fileName, filePath, busy, downloadable, download, downloadHref, copy, copyLabel = 'Copy file text', viewMode, sessionGrant, approvalTarget, directory, approveFolder, retry, interactiveHref, survey, close, children, notice, restoreFocus, navigation, expandedState, mediaKind }: { reopen?: PreviewLocation; mediaKind?: 'audio' | 'video'; sessionId?: string; reference?: () => string; label: string; modified?: number; fileName?: string; filePath?: string; busy: boolean; downloadable: boolean; download: () => void; downloadHref?: string; copy?: () => void; copyLabel?: string; viewMode?: { label: string; mode: 'source' | 'preview' | 'split'; select: (mode: 'source' | 'preview' | 'split') => void }; sessionGrant?: boolean; approvalTarget?: string; directory?: boolean; approveFolder?: (folder: string) => void; retry?: () => void; interactiveHref?: string; /** Opens the group's files side by side, `count` from this one or all of them. This window closes after it. */ survey?: (count: number | 'all') => void; close: () => void; children: React.ReactNode; notice: string; restoreFocus?: React.RefObject<HTMLElement | null>; navigation?: PreviewNavigation; expandedState?: React.RefObject<boolean> }) {
+export function FilePreviewDialog({ refresh, changed, sessionId, reopen, reference, label, modified, fileName, filePath, busy, downloadable, download, downloadHref, copy, copyLabel = 'Copy file text', viewMode, sessionGrant, approvalTarget, directory, approveFolder, retry, interactiveHref, survey, close, children, notice, restoreFocus, navigation, expandedState, mediaKind }: { /** Load the file again. */ refresh?: () => void; /** The session changed the file since this preview loaded. */ changed?: boolean; reopen?: PreviewLocation; mediaKind?: 'audio' | 'video'; sessionId?: string; reference?: () => string; label: string; modified?: number; fileName?: string; filePath?: string; busy: boolean; downloadable: boolean; download: () => void; downloadHref?: string; copy?: () => void; copyLabel?: string; viewMode?: { label: string; mode: 'source' | 'preview' | 'split'; select: (mode: 'source' | 'preview' | 'split') => void }; sessionGrant?: boolean; approvalTarget?: string; directory?: boolean; approveFolder?: (folder: string) => void; retry?: () => void; interactiveHref?: string; /** Opens the group's files side by side, `count` from this one or all of them. This window closes after it. */ survey?: (count: number | 'all') => void; close: () => void; children: React.ReactNode; notice: string; restoreFocus?: React.RefObject<HTMLElement | null>; navigation?: PreviewNavigation; expandedState?: React.RefObject<boolean> }) {
   const [referenceError,setReferenceError] = React.useState('');
+  const [changeDismissed, dismissChange] = React.useState(false);
+  React.useEffect(() => { if (!changed) dismissChange(false); }, [changed]);
   const [dismissedNotice, setDismissedNotice] = React.useState('');
   React.useEffect(() => {
     setDismissedNotice('');
@@ -398,7 +415,13 @@ export function FilePreviewDialog({ sessionId, reopen, reference, label, modifie
     return () => clearTimeout(timer);
   }, [notice, retry, approveFolder]);
   const resolvedPath = filePath || approvalTarget;
-  const comments = usePreviewComments(sessionId, directory ? undefined : resolvedPath);
+  // The playing audio or video, else the one paused part way through: its position goes into each comment.
+  const mediaTime = () => {
+    const media = [...(dialog.current?.querySelectorAll<HTMLMediaElement>('.file-preview-body audio, .file-preview-body video') ?? [])];
+    const chosen = media.find(item => !item.paused) ?? media.find(item => item.currentTime > 0) ?? (media.length === 1 ? media[0] : undefined);
+    return chosen && Number.isFinite(chosen.currentTime) ? chosen.currentTime : undefined;
+  };
+  const comments = usePreviewComments(sessionId, directory ? undefined : resolvedPath, mediaTime);
   const resolvedName = fileName || (resolvedPath ? resolvedPath.replace(/\/+$/, '').split('/').at(-1) : undefined);
   async function copyMeta(value: string, what: string) {
     try { if (!navigator.clipboard?.writeText) throw new Error(); await navigator.clipboard.writeText(value); toast(`${what} copied.`, { tone: 'success', timeout: 3500 }); }
@@ -567,6 +590,7 @@ export function FilePreviewDialog({ sessionId, reopen, reference, label, modifie
         {resolvedPath && <CommandButton variant="ghost" size="sm" aria-label="Copy full path" title={resolvedPath} onClick={() => { done(); void copyMeta(resolvedPath, 'Path'); }}><span>Full path</span><small>{resolvedPath}</small></CommandButton>}
       </div>}
     </Popover>}
+    {refresh && <IconButton icon="refresh-preview" size="sm" label="Refresh preview" title="Load the file again" disabled={busy} onClick={refresh} />}
     {copy && <IconButton icon="copy" size="sm" label={copyLabel} disabled={busy || !downloadable} onClick={copy} />}
     {!directory && (downloadHref && downloadable && !busy ? <a className="command-icon-button" data-variant="ghost" data-size="sm" href={downloadHref} download aria-label="Download file" title="Download file"><ActionIcon name="download" /></a> : <IconButton icon="download" size="sm" label="Download file" disabled={busy || !downloadable} onClick={download} />)}
     {comments?.button ?? (reference && <IconButton icon="reply" size="sm" label="Reply" title="Reply to this file in your draft" onClick={replyToFile} />)}
@@ -579,7 +603,7 @@ export function FilePreviewDialog({ sessionId, reopen, reference, label, modifie
     {viewMode && <Segmented size="sm" label={viewMode.label} value={viewMode.mode} onChange={viewMode.select} options={[{ value: 'source', label: 'Source' }, { value: 'preview', label: 'Preview' }, { value: 'split', label: 'Side by side' }]} />}
   </div>;
   const windowActions = <>
-    {windowInfo?.canDock && !windowInfo.fixedDock && !expanded && <IconButton icon={docked ? 'undock' : 'dock'} size="sm" label={docked ? 'Undock preview' : 'Dock preview'} pressed={docked} onClick={() => windowInfo.setLayout({ docked: !docked, expanded: false })} />}
+    {windowInfo?.canDock && !windowInfo.fixedDock && !windowInfo.tiled && !expanded && <IconButton icon={docked ? 'undock' : 'dock'} size="sm" label={docked ? 'Undock preview' : 'Dock preview'} pressed={docked} onClick={() => windowInfo.setLayout({ docked: !docked, expanded: false })} />}
     {mediaKind && windowInfo?.canDock && <IconButton data-mini-toggle icon="miniplayer" size="sm" label="Open miniplayer" onClick={windowInfo.toggleMini} />}
     <IconButton icon="minimize" size="sm" label="Minimize preview" onClick={toggleMinimized} />
     {!windowInfo?.tiled && <IconButton data-action="expand" icon={expanded ? 'restore' : 'expand'} size="sm" label={expanded ? 'Restore preview size' : 'Expand preview'} title={expanded ? 'Restore preview size' : 'Expand preview to full content area'} pressed={expanded} onClick={toggleExpanded} />}
@@ -599,6 +623,7 @@ export function FilePreviewDialog({ sessionId, reopen, reference, label, modifie
     {!paned && !mini && !minimized && windowInfo?.canDock && EDGES.map(edge => <span key={edge} className="file-preview-resize" data-edge={edge} aria-hidden={edge === 'se' ? undefined : true} {...(edge === 'se' ? { role: 'button', tabIndex: 0, 'aria-label': 'Resize preview', 'aria-description': 'Arrow keys resize; hold Shift for larger steps', onKeyDown: resizeByKey } : {})} onPointerDown={event => startResize(edge, event)} onPointerMove={moveResize} onPointerUp={stopResize} onPointerCancel={stopResize} />)}
     <div className={`file-preview-body${fitted ? ' swipe-ready' : ''}`} onPointerDown={mini ? undefined : pointerDown} onPointerUp={mini ? undefined : pointerUp} onPointerCancel={mini ? undefined : pointerUp}>
       <MediaMiniContext.Provider value={mini ? { restore: windowInfo!.toggleMini, close } : null}><PreviewInfoContext.Provider value={setInfo}><PreviewFitContext.Provider value={reportFit}><PreviewToolbarContext.Provider value={toolbar}>{children}</PreviewToolbarContext.Provider></PreviewFitContext.Provider></PreviewInfoContext.Provider></MediaMiniContext.Provider>
+      {changed && !changeDismissed && refresh && <div className="file-preview-callout"><Callout tone="info" action={<><CommandButton size="sm" disabled={busy} onClick={refresh}>Refresh</CommandButton><IconButton icon="close" size="xs" label="Dismiss change notice" onClick={() => dismissChange(true)} /></>}>{resolvedName ?? 'This file'} has changed since you opened it.</Callout></div>}
       {referenceError && <div className="file-preview-callout"><Callout tone="danger">{referenceError}</Callout></div>}
       {retry ? <div className="file-preview-callout"><Callout tone="warn" action={<CommandButton size="sm" disabled={busy} onClick={retry}>Try again</CommandButton>}>{notice || 'The preview could not be loaded.'}{approval}</Callout></div>
         : <>{activeNotice && <div className="file-preview-callout"><Callout tone="info" action={<IconButton icon="close" size="xs" label="Dismiss notice" onClick={() => setDismissedNotice(notice)} />}>{activeNotice}</Callout></div>}{approval && <div className="file-preview-callout"><Callout tone="warn">{approval}</Callout></div>}</>}

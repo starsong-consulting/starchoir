@@ -37,7 +37,7 @@ test('an image card preserves text and selection through upload, retry and send'
     const mention = '[Side](starchoir-session:host/other)';
     const input = ui.getByLabelText('Message') as HTMLTextAreaElement; t.fireEvent.change(input, { target: { value: `Before ${mention} after` } }); input.focus(); input.setSelectionRange('Before @Side '.length, 'Before @Side '.length);
     t.fireEvent.change(ui.getByLabelText('File to attach'), { target: { files: [photo] } }); assert.equal(input.value, 'Before @Side [Image 1] after'); await t.waitFor(() => { assert.equal(input.selectionStart, 'Before @Side [Image 1] '.length); assert.equal(h.uploads.length, 1); }); assert.equal((ui.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled, false);
-    t.fireEvent.click(ui.getByRole('button', { name: 'Preview Image 1: photo.png' })); const dialog = ui.getByRole('dialog', { name: 'File preview' }); assert.ok(dialog.querySelector('img[src^="blob:"]')); assert.equal(h.uploads.length, 1); t.fireEvent.click(ui.getByRole('button', { name: 'Close preview' }));
+    t.fireEvent.click(ui.getByRole('button', { name: 'Preview Image 1: photo.png' })); const dialog = ui.getByRole('dialog', { name: 'File preview' }); assert.ok(dialog.querySelector('img[src^="blob:"]')); assert.equal(h.uploads.length, 1); t.fireEvent.click(ui.getByRole('button', { name: /^Close (?:preview|tab: .*photo\.png)/ }));
     const typed = 'Before @Side after, and more typing'; t.fireEvent.change(input, { target: { value: typed } }); h.holds.get(1)!.fail(); await t.waitFor(() => assert.ok(ui.getByRole('button', { name: 'Retry upload Image 1' })));
     t.fireEvent.click(ui.getByRole('button', { name: 'Retry upload Image 1' })); await t.waitFor(() => assert.equal(h.uploads.length, 3)); assert.equal(h.uploads[0].id, h.uploads[1].id); assert.equal(h.uploads[1].offset, 0); assert.equal(h.uploads[2].offset, FILE_CHUNK_BYTES);
     input.focus(); input.setSelectionRange(2, 5); h.holds.get(3)!.success(); await t.waitFor(() => assert.equal(ui.container.querySelectorAll('.upload-ready').length, 1)); assert.equal(input.value, typed); assert.equal(input.selectionStart, 2); assert.equal(input.selectionEnd, 5); assert.equal(h.dom.window.document.activeElement, input); assert.equal(h.controls.length, 0);
@@ -143,7 +143,7 @@ test('agy picker, drop and WebP paste share one path-only submission queue', asy
     assert.match(h.uploads[2].name, /^pasted-image-.*\.webp$/); assert.equal(h.controls.length, 0);
     const card = ui.getByRole('button', { name: /Preview Image 1: pasted-image-.*\.webp/ }); assert.ok(card.querySelector('.attachment-thumbnail'));
     t.fireEvent.click(card); assert.ok(ui.getByRole('dialog', { name: 'File preview' }).querySelector('img[src^="blob:"]'));
-    t.fireEvent.click(ui.getByRole('button', { name: 'Close preview' }));
+    t.fireEvent.click(ui.getByRole('button', { name: /^Close (?:preview|tab: .*pasted-image-)/ }));
     t.fireEvent.click(ui.getByRole('button', { name: 'Send' })); assert.equal(h.holds.get(3)?.signal?.aborted, false);
     assert.equal(h.controls.length, 0); h.holds.get(3)!.success();
     await t.waitFor(() => assert.equal(h.controls.length, 1));
